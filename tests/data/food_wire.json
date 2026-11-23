@@ -1,0 +1,66 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "protocol_sha256": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+  "cases": [
+    {
+      "class": "EntityEffect",
+      "id": 132,
+      "args": {
+        "entity_id": 300,
+        "effect_id": 17,
+        "amplifier": 2,
+        "duration": 600,
+        "flags": 6
+      },
+      "hex": "ac021102d80406"
+    },
+    {
+      "class": "EntityEffect",
+      "id": 132,
+      "args": {
+        "entity_id": 1,
+        "effect_id": 0,
+        "amplifier": 0,
+        "duration": -1,
+        "flags": 1
+      },
+      "hex": "010000ffffffff0f01"
+    },
+    {
+      "class": "RemoveEntityEffect",
+      "id": 78,
+      "args": {
+        "entity_id": 300,
+        "effect_id": 17
+      },
+      "hex": "ac0211"
+    },
+    {
+      "class": "SetCooldown",
+      "id": 22,
+      "args": {
+        "group": "minecraft:chorus_fruit",
+        "ticks": 20
+      },
+      "hex": "166d696e6563726166743a63686f7275735f667275697414"
+    },
+    {
+      "class": "NamedSound",
+      "id": 117,
+      "args": {
+        "sound": "minecraft:entity.generic.eat",
+        "category": 7,
+        "position": [
+          -1.25,
+          64.0,
+          2.5
+        ],
+        "volume": 1.0,
+        "pitch": 0.9,
+        "seed": 123
+      },
+      "hex": "001c6d696e6563726166743a656e746974792e67656e657269632e6561740007fffffff600000200000000143f8000003f666666000000000000007b"
+    }
+  ]
+}

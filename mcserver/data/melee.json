@@ -1,0 +1,86 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "protocol_sha256": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+  "enchantments": {
+    "sharpness": {
+      "maximum": 5,
+      "base": 1.0,
+      "per_level": 0.5
+    },
+    "smite": {
+      "maximum": 5,
+      "base": 2.5,
+      "per_level": 2.5
+    },
+    "knockback": {
+      "maximum": 2,
+      "base": 1.0,
+      "per_level": 1.0
+    }
+  },
+  "smite_types": [
+    "bogged",
+    "camel_husk",
+    "drowned",
+    "husk",
+    "parched",
+    "phantom",
+    "skeleton",
+    "skeleton_horse",
+    "stray",
+    "wither",
+    "wither_skeleton",
+    "zoglin",
+    "zombie",
+    "zombie_horse",
+    "zombie_nautilus",
+    "zombie_villager",
+    "zombified_piglin"
+  ],
+  "climbable": [
+    "cave_vines",
+    "cave_vines_plant",
+    "ladder",
+    "scaffolding",
+    "twisting_vines",
+    "twisting_vines_plant",
+    "vine",
+    "weeping_vines",
+    "weeping_vines_plant"
+  ],
+  "glide_through": [
+    "cave_vines",
+    "cave_vines_plant",
+    "twisting_vines",
+    "twisting_vines_plant",
+    "vine",
+    "weeping_vines",
+    "weeping_vines_plant"
+  ],
+  "sprint_actions": {
+    "start": 1,
+    "stop": 2
+  },
+  "critical_animation": 4,
+  "enchanted_animation": 5,
+  "critical_multiplier": 1.5,
+  "strong_threshold": 0.8999999761581421,
+  "partial_tick": 0.5,
+  "base_scale": 0.20000000298023224,
+  "charge_scale": 0.800000011920929,
+  "sprint_knockback": 0.5,
+  "resources": {
+    "data/minecraft/enchantment/sharpness.json": "3207d40f8205a97deffcd7cb95c60d8fae2e10fb4321e882a5df8ba6a8d97ef4",
+    "data/minecraft/enchantment/smite.json": "e3d33299d7746b02c602acf994101258bad119df6ffcd482f6606b8bbf6cc597",
+    "data/minecraft/enchantment/knockback.json": "7892a8396728dac97b7b2601d7c88a2c657ffcd7dca171334ef48e2f75b2a746",
+    "data/minecraft/tags/entity_type/sensitive_to_smite.json": "122b4847efb57ff8c7e092c2f994cae66be780c145cf0593774943283a824bbc",
+    "data/minecraft/tags/entity_type/undead.json": "c929c7cfe35af23aee730d4bfa89ce89bbcc4709de173f2fdd06c17293030fe6",
+    "data/minecraft/tags/entity_type/skeletons.json": "33046daddcee0e6caea619db924b35a6c31be459231137af464eb20fb88aa966",
+    "data/minecraft/tags/entity_type/zombies.json": "e1bfab99ed3e049048e1ed871feb7fe1a679efd7efb77f901f41bbac08efb6f3",
+    "data/minecraft/tags/block/climbable.json": "d0e3e76d7457f3f3f3d7219fe218c7746e4b2e7626d5c388fcf193089069e365",
+    "data/minecraft/tags/block/can_glide_through.json": "e1b304a494b93be2a3280ea6cc7c73ebc0fd76e21654af801d5e4359e94232a8",
+    "data/minecraft/tags/block/cave_vines.json": "b936bbb57d972003dda38f1d3584e3749915f26220843b941fc2571ef901c75a"
+  }
+}

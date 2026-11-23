@@ -1,0 +1,102 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "species": {
+    "pig": [
+      [
+        "porkchop",
+        "cooked_porkchop",
+        1,
+        3,
+        true
+      ]
+    ],
+    "cow": [
+      [
+        "leather",
+        null,
+        0,
+        2,
+        true
+      ],
+      [
+        "beef",
+        "cooked_beef",
+        1,
+        3,
+        true
+      ]
+    ],
+    "mooshroom": [
+      [
+        "leather",
+        null,
+        0,
+        2,
+        true
+      ],
+      [
+        "beef",
+        "cooked_beef",
+        1,
+        3,
+        true
+      ]
+    ],
+    "sheep": [
+      [
+        "mutton",
+        "cooked_mutton",
+        1,
+        2,
+        true
+      ],
+      [
+        "white_wool",
+        null,
+        1,
+        1,
+        false
+      ]
+    ],
+    "chicken": [
+      [
+        "feather",
+        null,
+        0,
+        2,
+        true
+      ],
+      [
+        "chicken",
+        "cooked_chicken",
+        1,
+        1,
+        true
+      ]
+    ]
+  },
+  "xp_min": 1,
+  "xp_max": 3,
+  "sources": {
+    "data/minecraft/tags/enchantment/smelts_loot.json": "7c3274f03f4ae2912358dbf6fd960bd2983190fcc97411675612a70799ebfdb2",
+    "data/minecraft/recipe/cooked_beef.json": "45b4493ec3e69b5275fde59892400a30d37f1d8d6eebdf2a5badfad95c4bb8ea",
+    "data/minecraft/recipe/cooked_chicken.json": "65672713903ef837951ee26afbbe39e9ef8eabf29baed6715aeda803d137ef6b",
+    "data/minecraft/recipe/cooked_mutton.json": "06f765f1be94a2a006d727a6698b8b4353907cfb49fe47261364bd1e66f9d571",
+    "data/minecraft/recipe/cooked_porkchop.json": "9fa6256b3c365638380bba1aeba79bedcd20d97f662a086fe516870b809d6e32",
+    "data/minecraft/loot_table/entities/pig.json": "e38231836b8cd3e27358afa87e46e47462da4f9386403edddb37ffe620076bb3",
+    "data/minecraft/loot_table/entities/cow.json": "b4fed92e5c0068f160f28e54bfcf52120dc97646d202244420ebf24600cf5a28",
+    "data/minecraft/loot_table/entities/mooshroom.json": "191b9ac7a38b5ec06740bf35805495a8eb48c0b9a13f464cbea59bec87057e27",
+    "data/minecraft/loot_table/entities/sheep.json": "9b318fad39f79226914f78c563c7a164bbddec6be0b96e11ad7668c312bf3de6",
+    "data/minecraft/loot_table/entities/sheep/white.json": "1c13c13f4e007353699e79fcab99dc6d5c3857bd7518b38c2d79fec2b91227a6",
+    "data/minecraft/loot_table/entities/chicken.json": "543b217521a757bb96e19eb1a6ee6b03b71b3afcdad249bde853d901fdb55ef9",
+    "net/minecraft/world/entity/animal/Animal.class": "09dc1f620085c68797847badce0cdce14206a93e5eaeb1fede4b03667a9c0f3b",
+    "net/minecraft/world/entity/LivingEntity.class": "b1a68c8942ebdac98b65ce281692491e637b37948649b1e36a8d9a1f1abdcb6e",
+    "net/minecraft/world/level/storage/loot/providers/number/UniformGenerator.class": "31a8964812d659aa5b09337ae3f8ef5af3dc87636f38c949d534ecac01f050ab",
+    "net/minecraft/world/level/storage/loot/functions/EnchantedCountIncreaseFunction.class": "2fba67fb356660fed3f9d51ecd71d993069d93f7535c963db28c823424b25cb5"
+  },
+  "probe_sha256": "f14f228abef5c5432666ef136675f51bd22dd6dd3a543d4b5196acc123be6169",
+  "output_sha256": "771c571ec77b11f4fa0d4da0a6a61faf90b2fc132aca976bfd0d019a057ee438",
+  "scope": "Default adult pig/cow/mooshroom/chicken and white unsheared sheep. Native tables, real uniform and enchanted-count functions, controlled Animal XP. Not a complete native loot context/world."
+}

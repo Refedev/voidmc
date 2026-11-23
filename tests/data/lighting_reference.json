@@ -1,0 +1,6160 @@
+{
+  "sources": {
+    "client_jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+    "version_manifest_sha256": "d63c16888c78337e48a18393b8068a9373903dc662880b3f5ca510731df6215e",
+    "exporter_sha256": "edd86a04a0c162f7fec1cbc40b126c740f0ad33b48e77933b09154fc5f6ddc7a",
+    "native_edges_verified": 537714,
+    "method": "Executed26.1 block registry bootstrap and metadata predicates; no world/server/GUI or native world light-engine simulation; ordinary JDK, no REA Evidence"
+  },
+  "heightmap_types": [
+    {
+      "name": "WORLD_SURFACE",
+      "wire_id": 1
+    },
+    {
+      "name": "MOTION_BLOCKING",
+      "wire_id": 4
+    },
+    {
+      "name": "MOTION_BLOCKING_NO_LEAVES",
+      "wire_id": 5
+    }
+  ],
+  "fixtures": [
+    {
+      "id": 0,
+      "state": "Block{minecraft:air}",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 0,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1,
+      "state": "Block{minecraft:stone}",
+      "dampening": 15,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 86,
+      "state": "Block{minecraft:water}[level=0]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 87,
+      "state": "Block{minecraft:water}[level=1]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 88,
+      "state": "Block{minecraft:water}[level=2]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 89,
+      "state": "Block{minecraft:water}[level=3]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 90,
+      "state": "Block{minecraft:water}[level=4]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 91,
+      "state": "Block{minecraft:water}[level=5]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 92,
+      "state": "Block{minecraft:water}[level=6]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 93,
+      "state": "Block{minecraft:water}[level=7]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 94,
+      "state": "Block{minecraft:water}[level=8]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 95,
+      "state": "Block{minecraft:water}[level=9]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 96,
+      "state": "Block{minecraft:water}[level=10]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 97,
+      "state": "Block{minecraft:water}[level=11]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 98,
+      "state": "Block{minecraft:water}[level=12]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 99,
+      "state": "Block{minecraft:water}[level=13]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 100,
+      "state": "Block{minecraft:water}[level=14]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 101,
+      "state": "Block{minecraft:water}[level=15]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 102,
+      "state": "Block{minecraft:lava}[level=0]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 103,
+      "state": "Block{minecraft:lava}[level=1]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 104,
+      "state": "Block{minecraft:lava}[level=2]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 105,
+      "state": "Block{minecraft:lava}[level=3]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 106,
+      "state": "Block{minecraft:lava}[level=4]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 107,
+      "state": "Block{minecraft:lava}[level=5]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 108,
+      "state": "Block{minecraft:lava}[level=6]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 109,
+      "state": "Block{minecraft:lava}[level=7]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 110,
+      "state": "Block{minecraft:lava}[level=8]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 111,
+      "state": "Block{minecraft:lava}[level=9]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 112,
+      "state": "Block{minecraft:lava}[level=10]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 113,
+      "state": "Block{minecraft:lava}[level=11]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 114,
+      "state": "Block{minecraft:lava}[level=12]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 115,
+      "state": "Block{minecraft:lava}[level=13]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 116,
+      "state": "Block{minecraft:lava}[level=14]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 117,
+      "state": "Block{minecraft:lava}[level=15]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 163,
+      "state": "Block{minecraft:mangrove_roots}[waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 164,
+      "state": "Block{minecraft:mangrove_roots}[waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 252,
+      "state": "Block{minecraft:oak_leaves}[distance=1,persistent=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 253,
+      "state": "Block{minecraft:oak_leaves}[distance=1,persistent=true,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 254,
+      "state": "Block{minecraft:oak_leaves}[distance=1,persistent=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 255,
+      "state": "Block{minecraft:oak_leaves}[distance=1,persistent=false,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 256,
+      "state": "Block{minecraft:oak_leaves}[distance=2,persistent=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 257,
+      "state": "Block{minecraft:oak_leaves}[distance=2,persistent=true,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 258,
+      "state": "Block{minecraft:oak_leaves}[distance=2,persistent=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 259,
+      "state": "Block{minecraft:oak_leaves}[distance=2,persistent=false,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 260,
+      "state": "Block{minecraft:oak_leaves}[distance=3,persistent=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 261,
+      "state": "Block{minecraft:oak_leaves}[distance=3,persistent=true,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 262,
+      "state": "Block{minecraft:oak_leaves}[distance=3,persistent=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 263,
+      "state": "Block{minecraft:oak_leaves}[distance=3,persistent=false,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 264,
+      "state": "Block{minecraft:oak_leaves}[distance=4,persistent=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 265,
+      "state": "Block{minecraft:oak_leaves}[distance=4,persistent=true,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 266,
+      "state": "Block{minecraft:oak_leaves}[distance=4,persistent=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 267,
+      "state": "Block{minecraft:oak_leaves}[distance=4,persistent=false,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 268,
+      "state": "Block{minecraft:oak_leaves}[distance=5,persistent=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 269,
+      "state": "Block{minecraft:oak_leaves}[distance=5,persistent=true,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 270,
+      "state": "Block{minecraft:oak_leaves}[distance=5,persistent=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 271,
+      "state": "Block{minecraft:oak_leaves}[distance=5,persistent=false,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 272,
+      "state": "Block{minecraft:oak_leaves}[distance=6,persistent=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 273,
+      "state": "Block{minecraft:oak_leaves}[distance=6,persistent=true,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 274,
+      "state": "Block{minecraft:oak_leaves}[distance=6,persistent=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 275,
+      "state": "Block{minecraft:oak_leaves}[distance=6,persistent=false,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 276,
+      "state": "Block{minecraft:oak_leaves}[distance=7,persistent=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 277,
+      "state": "Block{minecraft:oak_leaves}[distance=7,persistent=true,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 278,
+      "state": "Block{minecraft:oak_leaves}[distance=7,persistent=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 279,
+      "state": "Block{minecraft:oak_leaves}[distance=7,persistent=false,waterlogged=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 3,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 562,
+      "state": "Block{minecraft:glass}",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 3370,
+      "state": "Block{minecraft:torch}",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 3907,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=straight,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        19,
+        2,
+        2,
+        20,
+        21,
+        21
+      ]
+    },
+    {
+      "id": 3908,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=straight,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        19,
+        2,
+        2,
+        20,
+        21,
+        21
+      ]
+    },
+    {
+      "id": 3909,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=inner_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        22,
+        2,
+        2,
+        23,
+        2,
+        21
+      ]
+    },
+    {
+      "id": 3910,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=inner_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        22,
+        2,
+        2,
+        23,
+        2,
+        21
+      ]
+    },
+    {
+      "id": 3911,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=inner_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        21,
+        2,
+        2,
+        24,
+        21,
+        2
+      ]
+    },
+    {
+      "id": 3912,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=inner_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        21,
+        2,
+        2,
+        24,
+        21,
+        2
+      ]
+    },
+    {
+      "id": 3913,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=outer_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        25,
+        2,
+        23,
+        20,
+        21,
+        26
+      ]
+    },
+    {
+      "id": 3914,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=outer_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        25,
+        2,
+        23,
+        20,
+        21,
+        26
+      ]
+    },
+    {
+      "id": 3915,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=outer_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        27,
+        2,
+        24,
+        20,
+        26,
+        21
+      ]
+    },
+    {
+      "id": 3916,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=top,shape=outer_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        27,
+        2,
+        24,
+        20,
+        26,
+        21
+      ]
+    },
+    {
+      "id": 3917,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=straight,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        19,
+        2,
+        19,
+        22,
+        22
+      ]
+    },
+    {
+      "id": 3918,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=straight,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        19,
+        2,
+        19,
+        22,
+        22
+      ]
+    },
+    {
+      "id": 3919,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=inner_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        22,
+        2,
+        22,
+        2,
+        22
+      ]
+    },
+    {
+      "id": 3920,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=inner_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        22,
+        2,
+        22,
+        2,
+        22
+      ]
+    },
+    {
+      "id": 3921,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=inner_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        21,
+        2,
+        21,
+        22,
+        2
+      ]
+    },
+    {
+      "id": 3922,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=inner_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        21,
+        2,
+        21,
+        22,
+        2
+      ]
+    },
+    {
+      "id": 3923,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=outer_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        25,
+        22,
+        19,
+        22,
+        28
+      ]
+    },
+    {
+      "id": 3924,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=outer_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        25,
+        22,
+        19,
+        22,
+        28
+      ]
+    },
+    {
+      "id": 3925,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=outer_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        27,
+        21,
+        19,
+        28,
+        22
+      ]
+    },
+    {
+      "id": 3926,
+      "state": "Block{minecraft:oak_stairs}[facing=north,half=bottom,shape=outer_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        27,
+        21,
+        19,
+        28,
+        22
+      ]
+    },
+    {
+      "id": 3927,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=straight,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        20,
+        2,
+        20,
+        2,
+        24,
+        24
+      ]
+    },
+    {
+      "id": 3928,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=straight,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        20,
+        2,
+        20,
+        2,
+        24,
+        24
+      ]
+    },
+    {
+      "id": 3929,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=inner_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        24,
+        2,
+        24,
+        2,
+        24,
+        2
+      ]
+    },
+    {
+      "id": 3930,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=inner_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        24,
+        2,
+        24,
+        2,
+        24,
+        2
+      ]
+    },
+    {
+      "id": 3931,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=inner_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        23,
+        2,
+        23,
+        2,
+        2,
+        24
+      ]
+    },
+    {
+      "id": 3932,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=inner_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        23,
+        2,
+        23,
+        2,
+        2,
+        24
+      ]
+    },
+    {
+      "id": 3933,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=outer_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        29,
+        2,
+        20,
+        24,
+        26,
+        24
+      ]
+    },
+    {
+      "id": 3934,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=outer_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        29,
+        2,
+        20,
+        24,
+        26,
+        24
+      ]
+    },
+    {
+      "id": 3935,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=outer_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        30,
+        2,
+        20,
+        23,
+        24,
+        26
+      ]
+    },
+    {
+      "id": 3936,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=top,shape=outer_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        30,
+        2,
+        20,
+        23,
+        24,
+        26
+      ]
+    },
+    {
+      "id": 3937,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=straight,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        20,
+        19,
+        2,
+        23,
+        23
+      ]
+    },
+    {
+      "id": 3938,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=straight,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        20,
+        19,
+        2,
+        23,
+        23
+      ]
+    },
+    {
+      "id": 3939,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=inner_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        24,
+        21,
+        2,
+        23,
+        2
+      ]
+    },
+    {
+      "id": 3940,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=inner_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        24,
+        21,
+        2,
+        23,
+        2
+      ]
+    },
+    {
+      "id": 3941,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=inner_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        23,
+        22,
+        2,
+        2,
+        23
+      ]
+    },
+    {
+      "id": 3942,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=inner_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        23,
+        22,
+        2,
+        2,
+        23
+      ]
+    },
+    {
+      "id": 3943,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=outer_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        29,
+        19,
+        21,
+        28,
+        23
+      ]
+    },
+    {
+      "id": 3944,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=outer_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        29,
+        19,
+        21,
+        28,
+        23
+      ]
+    },
+    {
+      "id": 3945,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=outer_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        30,
+        19,
+        22,
+        23,
+        28
+      ]
+    },
+    {
+      "id": 3946,
+      "state": "Block{minecraft:oak_stairs}[facing=south,half=bottom,shape=outer_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        30,
+        19,
+        22,
+        23,
+        28
+      ]
+    },
+    {
+      "id": 3947,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=straight,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        28,
+        2,
+        23,
+        23,
+        2,
+        26
+      ]
+    },
+    {
+      "id": 3948,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=straight,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        28,
+        2,
+        23,
+        23,
+        2,
+        26
+      ]
+    },
+    {
+      "id": 3949,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=inner_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        23,
+        2,
+        23,
+        2,
+        2,
+        24
+      ]
+    },
+    {
+      "id": 3950,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=inner_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        23,
+        2,
+        23,
+        2,
+        2,
+        24
+      ]
+    },
+    {
+      "id": 3951,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=inner_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        22,
+        2,
+        2,
+        23,
+        2,
+        21
+      ]
+    },
+    {
+      "id": 3952,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=inner_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        22,
+        2,
+        2,
+        23,
+        2,
+        21
+      ]
+    },
+    {
+      "id": 3953,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=outer_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        30,
+        2,
+        20,
+        23,
+        24,
+        26
+      ]
+    },
+    {
+      "id": 3954,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=outer_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        30,
+        2,
+        20,
+        23,
+        24,
+        26
+      ]
+    },
+    {
+      "id": 3955,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=outer_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        25,
+        2,
+        23,
+        20,
+        21,
+        26
+      ]
+    },
+    {
+      "id": 3956,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=top,shape=outer_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        25,
+        2,
+        23,
+        20,
+        21,
+        26
+      ]
+    },
+    {
+      "id": 3957,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=straight,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        28,
+        22,
+        22,
+        2,
+        28
+      ]
+    },
+    {
+      "id": 3958,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=straight,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        28,
+        22,
+        22,
+        2,
+        28
+      ]
+    },
+    {
+      "id": 3959,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=inner_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        23,
+        22,
+        2,
+        2,
+        23
+      ]
+    },
+    {
+      "id": 3960,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=inner_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        23,
+        22,
+        2,
+        2,
+        23
+      ]
+    },
+    {
+      "id": 3961,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=inner_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        22,
+        2,
+        22,
+        2,
+        22
+      ]
+    },
+    {
+      "id": 3962,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=inner_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        22,
+        2,
+        22,
+        2,
+        22
+      ]
+    },
+    {
+      "id": 3963,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=outer_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        30,
+        19,
+        22,
+        23,
+        28
+      ]
+    },
+    {
+      "id": 3964,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=outer_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        30,
+        19,
+        22,
+        23,
+        28
+      ]
+    },
+    {
+      "id": 3965,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=outer_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        25,
+        22,
+        19,
+        22,
+        28
+      ]
+    },
+    {
+      "id": 3966,
+      "state": "Block{minecraft:oak_stairs}[facing=west,half=bottom,shape=outer_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        25,
+        22,
+        19,
+        22,
+        28
+      ]
+    },
+    {
+      "id": 3967,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=straight,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        26,
+        2,
+        24,
+        24,
+        26,
+        2
+      ]
+    },
+    {
+      "id": 3968,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=straight,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        26,
+        2,
+        24,
+        24,
+        26,
+        2
+      ]
+    },
+    {
+      "id": 3969,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=inner_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        21,
+        2,
+        2,
+        24,
+        21,
+        2
+      ]
+    },
+    {
+      "id": 3970,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=inner_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        21,
+        2,
+        2,
+        24,
+        21,
+        2
+      ]
+    },
+    {
+      "id": 3971,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=inner_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        24,
+        2,
+        24,
+        2,
+        24,
+        2
+      ]
+    },
+    {
+      "id": 3972,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=inner_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        24,
+        2,
+        24,
+        2,
+        24,
+        2
+      ]
+    },
+    {
+      "id": 3973,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=outer_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        27,
+        2,
+        24,
+        20,
+        26,
+        21
+      ]
+    },
+    {
+      "id": 3974,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=outer_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        27,
+        2,
+        24,
+        20,
+        26,
+        21
+      ]
+    },
+    {
+      "id": 3975,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=outer_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        29,
+        2,
+        20,
+        24,
+        26,
+        24
+      ]
+    },
+    {
+      "id": 3976,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=top,shape=outer_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        29,
+        2,
+        20,
+        24,
+        26,
+        24
+      ]
+    },
+    {
+      "id": 3977,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=straight,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        26,
+        21,
+        21,
+        28,
+        2
+      ]
+    },
+    {
+      "id": 3978,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=straight,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        26,
+        21,
+        21,
+        28,
+        2
+      ]
+    },
+    {
+      "id": 3979,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=inner_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        21,
+        2,
+        21,
+        22,
+        2
+      ]
+    },
+    {
+      "id": 3980,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=inner_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        21,
+        2,
+        21,
+        22,
+        2
+      ]
+    },
+    {
+      "id": 3981,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=inner_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        24,
+        21,
+        2,
+        23,
+        2
+      ]
+    },
+    {
+      "id": 3982,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=inner_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        24,
+        21,
+        2,
+        23,
+        2
+      ]
+    },
+    {
+      "id": 3983,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=outer_left,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        27,
+        21,
+        19,
+        28,
+        22
+      ]
+    },
+    {
+      "id": 3984,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=outer_left,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        27,
+        21,
+        19,
+        28,
+        22
+      ]
+    },
+    {
+      "id": 3985,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=outer_right,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        29,
+        19,
+        21,
+        28,
+        23
+      ]
+    },
+    {
+      "id": 3986,
+      "state": "Block{minecraft:oak_stairs}[facing=east,half=bottom,shape=outer_right,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        29,
+        19,
+        21,
+        28,
+        23
+      ]
+    },
+    {
+      "id": 6885,
+      "state": "Block{minecraft:redstone_torch}[lit=true]",
+      "dampening": 0,
+      "emission": 7,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 6886,
+      "state": "Block{minecraft:redstone_torch}[lit=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 6919,
+      "state": "Block{minecraft:snow}[layers=1]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        2,
+        0,
+        33,
+        33,
+        34,
+        34
+      ]
+    },
+    {
+      "id": 6920,
+      "state": "Block{minecraft:snow}[layers=2]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        2,
+        0,
+        6,
+        6,
+        10,
+        10
+      ]
+    },
+    {
+      "id": 6921,
+      "state": "Block{minecraft:snow}[layers=3]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        2,
+        0,
+        35,
+        35,
+        36,
+        36
+      ]
+    },
+    {
+      "id": 6922,
+      "state": "Block{minecraft:snow}[layers=4]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        2,
+        0,
+        19,
+        19,
+        28,
+        28
+      ]
+    },
+    {
+      "id": 6923,
+      "state": "Block{minecraft:snow}[layers=5]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        2,
+        0,
+        37,
+        37,
+        38,
+        38
+      ]
+    },
+    {
+      "id": 6924,
+      "state": "Block{minecraft:snow}[layers=6]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        2,
+        0,
+        4,
+        4,
+        3,
+        3
+      ]
+    },
+    {
+      "id": 6925,
+      "state": "Block{minecraft:snow}[layers=7]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        2,
+        0,
+        39,
+        39,
+        40,
+        40
+      ]
+    },
+    {
+      "id": 6926,
+      "state": "Block{minecraft:snow}[layers=8]",
+      "dampening": 15,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ]
+    },
+    {
+      "id": 6928,
+      "state": "Block{minecraft:snow_block}",
+      "dampening": 15,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 7016,
+      "state": "Block{minecraft:glowstone}",
+      "dampening": 15,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 9479,
+      "state": "Block{minecraft:redstone_lamp}[lit=true]",
+      "dampening": 15,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 9480,
+      "state": "Block{minecraft:redstone_lamp}[lit=false]",
+      "dampening": 15,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12535,
+      "state": "Block{minecraft:light}[level=0,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12536,
+      "state": "Block{minecraft:light}[level=0,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12537,
+      "state": "Block{minecraft:light}[level=1,waterlogged=true]",
+      "dampening": 1,
+      "emission": 1,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12538,
+      "state": "Block{minecraft:light}[level=1,waterlogged=false]",
+      "dampening": 0,
+      "emission": 1,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12539,
+      "state": "Block{minecraft:light}[level=2,waterlogged=true]",
+      "dampening": 1,
+      "emission": 2,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12540,
+      "state": "Block{minecraft:light}[level=2,waterlogged=false]",
+      "dampening": 0,
+      "emission": 2,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12541,
+      "state": "Block{minecraft:light}[level=3,waterlogged=true]",
+      "dampening": 1,
+      "emission": 3,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12542,
+      "state": "Block{minecraft:light}[level=3,waterlogged=false]",
+      "dampening": 0,
+      "emission": 3,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12543,
+      "state": "Block{minecraft:light}[level=4,waterlogged=true]",
+      "dampening": 1,
+      "emission": 4,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12544,
+      "state": "Block{minecraft:light}[level=4,waterlogged=false]",
+      "dampening": 0,
+      "emission": 4,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12545,
+      "state": "Block{minecraft:light}[level=5,waterlogged=true]",
+      "dampening": 1,
+      "emission": 5,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12546,
+      "state": "Block{minecraft:light}[level=5,waterlogged=false]",
+      "dampening": 0,
+      "emission": 5,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12547,
+      "state": "Block{minecraft:light}[level=6,waterlogged=true]",
+      "dampening": 1,
+      "emission": 6,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12548,
+      "state": "Block{minecraft:light}[level=6,waterlogged=false]",
+      "dampening": 0,
+      "emission": 6,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12549,
+      "state": "Block{minecraft:light}[level=7,waterlogged=true]",
+      "dampening": 1,
+      "emission": 7,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12550,
+      "state": "Block{minecraft:light}[level=7,waterlogged=false]",
+      "dampening": 0,
+      "emission": 7,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12551,
+      "state": "Block{minecraft:light}[level=8,waterlogged=true]",
+      "dampening": 1,
+      "emission": 8,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12552,
+      "state": "Block{minecraft:light}[level=8,waterlogged=false]",
+      "dampening": 0,
+      "emission": 8,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12553,
+      "state": "Block{minecraft:light}[level=9,waterlogged=true]",
+      "dampening": 1,
+      "emission": 9,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12554,
+      "state": "Block{minecraft:light}[level=9,waterlogged=false]",
+      "dampening": 0,
+      "emission": 9,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12555,
+      "state": "Block{minecraft:light}[level=10,waterlogged=true]",
+      "dampening": 1,
+      "emission": 10,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12556,
+      "state": "Block{minecraft:light}[level=10,waterlogged=false]",
+      "dampening": 0,
+      "emission": 10,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12557,
+      "state": "Block{minecraft:light}[level=11,waterlogged=true]",
+      "dampening": 1,
+      "emission": 11,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12558,
+      "state": "Block{minecraft:light}[level=11,waterlogged=false]",
+      "dampening": 0,
+      "emission": 11,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12559,
+      "state": "Block{minecraft:light}[level=12,waterlogged=true]",
+      "dampening": 1,
+      "emission": 12,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12560,
+      "state": "Block{minecraft:light}[level=12,waterlogged=false]",
+      "dampening": 0,
+      "emission": 12,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12561,
+      "state": "Block{minecraft:light}[level=13,waterlogged=true]",
+      "dampening": 1,
+      "emission": 13,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12562,
+      "state": "Block{minecraft:light}[level=13,waterlogged=false]",
+      "dampening": 0,
+      "emission": 13,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12563,
+      "state": "Block{minecraft:light}[level=14,waterlogged=true]",
+      "dampening": 1,
+      "emission": 14,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12564,
+      "state": "Block{minecraft:light}[level=14,waterlogged=false]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12565,
+      "state": "Block{minecraft:light}[level=15,waterlogged=true]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 12566,
+      "state": "Block{minecraft:light}[level=15,waterlogged=false]",
+      "dampening": 0,
+      "emission": 15,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 13396,
+      "state": "Block{minecraft:stone_slab}[type=top,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        2,
+        20,
+        20,
+        26,
+        26
+      ]
+    },
+    {
+      "id": 13397,
+      "state": "Block{minecraft:stone_slab}[type=top,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        2,
+        20,
+        20,
+        26,
+        26
+      ]
+    },
+    {
+      "id": 13398,
+      "state": "Block{minecraft:stone_slab}[type=bottom,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        0,
+        19,
+        19,
+        28,
+        28
+      ]
+    },
+    {
+      "id": 13399,
+      "state": "Block{minecraft:stone_slab}[type=bottom,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        2,
+        0,
+        19,
+        19,
+        28,
+        28
+      ]
+    },
+    {
+      "id": 13400,
+      "state": "Block{minecraft:stone_slab}[type=double,waterlogged=true]",
+      "dampening": 15,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 13401,
+      "state": "Block{minecraft:stone_slab}[type=double,waterlogged=false]",
+      "dampening": 15,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 15267,
+      "state": "Block{minecraft:sea_pickle}[pickles=1,waterlogged=true]",
+      "dampening": 1,
+      "emission": 6,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 15268,
+      "state": "Block{minecraft:sea_pickle}[pickles=1,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 15269,
+      "state": "Block{minecraft:sea_pickle}[pickles=2,waterlogged=true]",
+      "dampening": 1,
+      "emission": 9,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 15270,
+      "state": "Block{minecraft:sea_pickle}[pickles=2,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 15271,
+      "state": "Block{minecraft:sea_pickle}[pickles=3,waterlogged=true]",
+      "dampening": 1,
+      "emission": 12,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 15272,
+      "state": "Block{minecraft:sea_pickle}[pickles=3,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 15273,
+      "state": "Block{minecraft:sea_pickle}[pickles=4,waterlogged=true]",
+      "dampening": 1,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 15274,
+      "state": "Block{minecraft:sea_pickle}[pickles=4,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 21821,
+      "state": "Block{minecraft:respawn_anchor}[charges=0]",
+      "dampening": 15,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 21822,
+      "state": "Block{minecraft:respawn_anchor}[charges=1]",
+      "dampening": 15,
+      "emission": 3,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 21823,
+      "state": "Block{minecraft:respawn_anchor}[charges=2]",
+      "dampening": 15,
+      "emission": 7,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 21824,
+      "state": "Block{minecraft:respawn_anchor}[charges=3]",
+      "dampening": 15,
+      "emission": 11,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 21825,
+      "state": "Block{minecraft:respawn_anchor}[charges=4]",
+      "dampening": 15,
+      "emission": 15,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23096,
+      "state": "Block{minecraft:candle}[candles=1,lit=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 3,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23097,
+      "state": "Block{minecraft:candle}[candles=1,lit=true,waterlogged=false]",
+      "dampening": 0,
+      "emission": 3,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23098,
+      "state": "Block{minecraft:candle}[candles=1,lit=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23099,
+      "state": "Block{minecraft:candle}[candles=1,lit=false,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23100,
+      "state": "Block{minecraft:candle}[candles=2,lit=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 6,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23101,
+      "state": "Block{minecraft:candle}[candles=2,lit=true,waterlogged=false]",
+      "dampening": 0,
+      "emission": 6,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23102,
+      "state": "Block{minecraft:candle}[candles=2,lit=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23103,
+      "state": "Block{minecraft:candle}[candles=2,lit=false,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23104,
+      "state": "Block{minecraft:candle}[candles=3,lit=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 9,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23105,
+      "state": "Block{minecraft:candle}[candles=3,lit=true,waterlogged=false]",
+      "dampening": 0,
+      "emission": 9,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23106,
+      "state": "Block{minecraft:candle}[candles=3,lit=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23107,
+      "state": "Block{minecraft:candle}[candles=3,lit=false,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23108,
+      "state": "Block{minecraft:candle}[candles=4,lit=true,waterlogged=true]",
+      "dampening": 1,
+      "emission": 12,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23109,
+      "state": "Block{minecraft:candle}[candles=4,lit=true,waterlogged=false]",
+      "dampening": 0,
+      "emission": 12,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23110,
+      "state": "Block{minecraft:candle}[candles=4,lit=false,waterlogged=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 23111,
+      "state": "Block{minecraft:candle}[candles=4,lit=false,waterlogged=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 24688,
+      "state": "Block{minecraft:tinted_glass}",
+      "dampening": 15,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 24689,
+      "state": "Block{minecraft:powder_snow}",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25171,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=true,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25172,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=true,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25173,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=true,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25174,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=true,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25175,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=true,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25176,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=true,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25177,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=true,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25178,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=true,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25179,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=false,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25180,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=false,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25181,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=false,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25182,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=false,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25183,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=false,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25184,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=false,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25185,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=false,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25186,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=true,south=false,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25187,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=true,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25188,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=true,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25189,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=true,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25190,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=true,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25191,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=true,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25192,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=true,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25193,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=true,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25194,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=true,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25195,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=false,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25196,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=false,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25197,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=false,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25198,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=false,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25199,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=false,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25200,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=false,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25201,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=false,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25202,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=true,north=false,south=false,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25203,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=true,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25204,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=true,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25205,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=true,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25206,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=true,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25207,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=true,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25208,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=true,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25209,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=true,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25210,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=true,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25211,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=false,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25212,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=false,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25213,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=false,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25214,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=false,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25215,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=false,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25216,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=false,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25217,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=false,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25218,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=true,south=false,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25219,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=true,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25220,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=true,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25221,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=true,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25222,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=true,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25223,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=true,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25224,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=true,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25225,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=true,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25226,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=true,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25227,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=false,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25228,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=false,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25229,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=false,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25230,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=false,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25231,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=false,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25232,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=false,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25233,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=false,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25234,
+      "state": "Block{minecraft:sculk_vein}[down=true,east=false,north=false,south=false,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25235,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=true,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25236,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=true,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25237,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=true,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25238,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=true,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25239,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=true,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25240,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=true,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25241,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=true,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25242,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=true,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25243,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=false,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25244,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=false,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25245,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=false,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25246,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=false,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25247,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=false,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25248,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=false,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25249,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=false,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25250,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=true,south=false,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25251,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=true,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25252,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=true,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25253,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=true,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25254,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=true,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25255,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=true,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25256,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=true,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25257,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=true,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25258,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=true,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25259,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=false,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25260,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=false,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25261,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=false,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25262,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=false,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25263,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=false,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25264,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=false,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25265,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=false,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25266,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=true,north=false,south=false,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25267,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=true,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25268,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=true,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25269,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=true,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25270,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=true,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25271,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=true,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25272,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=true,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25273,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=true,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25274,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=true,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25275,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=false,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25276,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=false,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25277,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=false,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25278,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=false,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25279,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=false,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25280,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=false,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25281,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=false,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25282,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=true,south=false,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25283,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=true,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25284,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=true,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25285,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=true,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25286,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=true,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25287,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=true,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25288,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=true,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25289,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=true,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25290,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=true,up=false,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25291,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=false,up=true,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25292,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=false,up=true,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25293,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=false,up=true,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25294,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=false,up=true,waterlogged=false,west=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25295,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=false,up=false,waterlogged=true,west=true]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25296,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=false,up=false,waterlogged=true,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25297,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=false,up=false,waterlogged=false,west=true]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 25298,
+      "state": "Block{minecraft:sculk_vein}[down=false,east=false,north=false,south=false,up=false,waterlogged=false,west=false]",
+      "dampening": 1,
+      "emission": 0,
+      "height_flags": 7,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27756,
+      "state": "Block{minecraft:cave_vines}[age=0,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27757,
+      "state": "Block{minecraft:cave_vines}[age=0,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27758,
+      "state": "Block{minecraft:cave_vines}[age=1,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27759,
+      "state": "Block{minecraft:cave_vines}[age=1,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27760,
+      "state": "Block{minecraft:cave_vines}[age=2,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27761,
+      "state": "Block{minecraft:cave_vines}[age=2,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27762,
+      "state": "Block{minecraft:cave_vines}[age=3,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27763,
+      "state": "Block{minecraft:cave_vines}[age=3,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27764,
+      "state": "Block{minecraft:cave_vines}[age=4,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27765,
+      "state": "Block{minecraft:cave_vines}[age=4,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27766,
+      "state": "Block{minecraft:cave_vines}[age=5,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27767,
+      "state": "Block{minecraft:cave_vines}[age=5,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27768,
+      "state": "Block{minecraft:cave_vines}[age=6,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27769,
+      "state": "Block{minecraft:cave_vines}[age=6,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27770,
+      "state": "Block{minecraft:cave_vines}[age=7,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27771,
+      "state": "Block{minecraft:cave_vines}[age=7,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27772,
+      "state": "Block{minecraft:cave_vines}[age=8,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27773,
+      "state": "Block{minecraft:cave_vines}[age=8,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27774,
+      "state": "Block{minecraft:cave_vines}[age=9,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27775,
+      "state": "Block{minecraft:cave_vines}[age=9,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27776,
+      "state": "Block{minecraft:cave_vines}[age=10,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27777,
+      "state": "Block{minecraft:cave_vines}[age=10,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27778,
+      "state": "Block{minecraft:cave_vines}[age=11,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27779,
+      "state": "Block{minecraft:cave_vines}[age=11,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27780,
+      "state": "Block{minecraft:cave_vines}[age=12,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27781,
+      "state": "Block{minecraft:cave_vines}[age=12,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27782,
+      "state": "Block{minecraft:cave_vines}[age=13,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27783,
+      "state": "Block{minecraft:cave_vines}[age=13,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27784,
+      "state": "Block{minecraft:cave_vines}[age=14,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27785,
+      "state": "Block{minecraft:cave_vines}[age=14,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27786,
+      "state": "Block{minecraft:cave_vines}[age=15,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27787,
+      "state": "Block{minecraft:cave_vines}[age=15,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27788,
+      "state": "Block{minecraft:cave_vines}[age=16,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27789,
+      "state": "Block{minecraft:cave_vines}[age=16,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27790,
+      "state": "Block{minecraft:cave_vines}[age=17,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27791,
+      "state": "Block{minecraft:cave_vines}[age=17,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27792,
+      "state": "Block{minecraft:cave_vines}[age=18,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27793,
+      "state": "Block{minecraft:cave_vines}[age=18,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27794,
+      "state": "Block{minecraft:cave_vines}[age=19,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27795,
+      "state": "Block{minecraft:cave_vines}[age=19,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27796,
+      "state": "Block{minecraft:cave_vines}[age=20,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27797,
+      "state": "Block{minecraft:cave_vines}[age=20,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27798,
+      "state": "Block{minecraft:cave_vines}[age=21,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27799,
+      "state": "Block{minecraft:cave_vines}[age=21,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27800,
+      "state": "Block{minecraft:cave_vines}[age=22,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27801,
+      "state": "Block{minecraft:cave_vines}[age=22,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27802,
+      "state": "Block{minecraft:cave_vines}[age=23,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27803,
+      "state": "Block{minecraft:cave_vines}[age=23,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27804,
+      "state": "Block{minecraft:cave_vines}[age=24,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27805,
+      "state": "Block{minecraft:cave_vines}[age=24,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27806,
+      "state": "Block{minecraft:cave_vines}[age=25,berries=true]",
+      "dampening": 0,
+      "emission": 14,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 27807,
+      "state": "Block{minecraft:cave_vines}[age=25,berries=false]",
+      "dampening": 0,
+      "emission": 0,
+      "height_flags": 1,
+      "faces": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

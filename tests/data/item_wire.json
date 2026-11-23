@@ -1,0 +1,92 @@
+{
+  "source_sha256": "646f81e17ef1d3236ef050434c51adeed3f5850acec75dc24c970f91e79aa915",
+  "ids": {
+    "spawn_entity": 1,
+    "entity_destroy": 77,
+    "entity_metadata": 99,
+    "entity_velocity": 101,
+    "collect": 124
+  },
+  "vectors": [
+    {
+      "input": [
+        0,
+        0,
+        0
+      ],
+      "hex": "00"
+    },
+    {
+      "input": [
+        0.000001,
+        -0.000001,
+        0
+      ],
+      "hex": "00"
+    },
+    {
+      "input": [
+        1,
+        0,
+        -1
+      ],
+      "hex": "f1ff0000ffff"
+    },
+    {
+      "input": [
+        -1,
+        1,
+        0
+      ],
+      "hex": "01007ffffff8"
+    },
+    {
+      "input": [
+        0.3,
+        0.1,
+        -0.4
+      ],
+      "hex": "91994ccd1996"
+    },
+    {
+      "input": [
+        3,
+        0,
+        0
+      ],
+      "hex": "f3ff7ffeffff"
+    },
+    {
+      "input": [
+        3.00001,
+        0,
+        0
+      ],
+      "hex": "f47f7ffeffff01"
+    },
+    {
+      "input": [
+        4,
+        -4,
+        0
+      ],
+      "hex": "f4ff7ffe000301"
+    },
+    {
+      "input": [
+        1000,
+        -77,
+        0.125
+      ],
+      "hex": "f4ff8002ec4bfa01"
+    },
+    {
+      "input": [
+        "NaN",
+        "Infinity",
+        "-Infinity"
+      ],
+      "hex": "ffff0001fff9ffffffff0f"
+    }
+  ]
+}

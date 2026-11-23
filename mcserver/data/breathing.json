@@ -1,0 +1,58 @@
+{
+  "metadata": [
+    1,
+    1
+  ],
+  "effects": [
+    12,
+    28,
+    39
+  ],
+  "bubbles": [
+    15294,
+    15295
+  ],
+  "drown_status": 67,
+  "potions": {
+    "22": [
+      12,
+      0,
+      3600,
+      6
+    ],
+    "23": [
+      12,
+      0,
+      9600,
+      6
+    ]
+  },
+  "minecraft": "26.1",
+  "protocol": 775,
+  "air": [
+    300,
+    4,
+    -20,
+    2.0
+  ],
+  "eye_heights": {
+    "standing": 1.6200000047683716,
+    "crouching": 1.2699999809265137,
+    "swimming": 0.4000000059604645,
+    "sleeping": 0.20000000298023224
+  },
+  "damage_type": "minecraft:drown",
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "exporter_sha256": "6d3a22b69e77b0d2d5e6040f17cf9f12b43f5bae9a930ac136c58d32d486d16b",
+  "native_sha256": "a822860ccbed0e01d535879f995dba338962cfec9a654905336901095b07832b",
+  "fluid_sha256": "566ec92c5dc287027dcc2a0deb4562afb344b2087183eba6e9310f74bb65f9a9",
+  "sources": {
+    "tags/fluid/water": "dcfa69a748d03dbf788d8f7b0e5eb6c8de6355a527fcaf74b9210fe4be2a3004",
+    "damage_type/drown": "901215b6a6c0b213c9d7099406c7138db63ee87bb8204ed2cce9b307b8d4bf38",
+    "enchantment/respiration": "7110ed45b0aa50f6b45c5488ce66008634628a42f1cda54c43615628024c830d"
+  },
+  "packets": {
+    "CLIENTBOUND_ENTITY_EVENT": 34,
+    "CLIENTBOUND_SET_ENTITY_DATA": 99
+  }
+}

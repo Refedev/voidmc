@@ -1,0 +1,1660 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "protocol_sha256": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+  "window_property_id": 19,
+  "window_properties": [
+    {
+      "window": 1,
+      "property": 0,
+      "value": 1600,
+      "hex": "0100000640"
+    },
+    {
+      "window": 300,
+      "property": 1,
+      "value": 20000,
+      "hex": "ac0200014e20"
+    },
+    {
+      "window": 127,
+      "property": 2,
+      "value": 199,
+      "hex": "7f000200c7"
+    },
+    {
+      "window": 128,
+      "property": 3,
+      "value": 200,
+      "hex": "8001000300c8"
+    },
+    {
+      "window": 0,
+      "property": 3,
+      "value": -32768,
+      "hex": "0000038000"
+    }
+  ],
+  "recipes": [
+    {
+      "name": "minecraft:baked_potato",
+      "kind": "smelting",
+      "input": [
+        1229
+      ],
+      "output": [
+        1230,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:baked_potato_from_smoking",
+      "kind": "smoking",
+      "input": [
+        1229
+      ],
+      "output": [
+        1230,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:black_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        502
+      ],
+      "output": [
+        614,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:blue_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        498
+      ],
+      "output": [
+        610,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:brick",
+      "kind": "smelting",
+      "input": [
+        1027
+      ],
+      "output": [
+        1026,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3e99999a"
+    },
+    {
+      "name": "minecraft:brown_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        499
+      ],
+      "output": [
+        611,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:charcoal",
+      "kind": "smelting",
+      "input": [
+        134,
+        135,
+        136,
+        137,
+        138,
+        139,
+        140,
+        141,
+        142,
+        148,
+        149,
+        150,
+        151,
+        152,
+        153,
+        154,
+        155,
+        156,
+        159,
+        160,
+        161,
+        162,
+        163,
+        164,
+        165,
+        166,
+        167,
+        171,
+        172,
+        173,
+        174,
+        175,
+        176,
+        177,
+        178,
+        179
+      ],
+      "output": [
+        898,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3e19999a"
+    },
+    {
+      "name": "minecraft:coal_from_blasting_coal_ore",
+      "kind": "blasting",
+      "input": [
+        64
+      ],
+      "output": [
+        897,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:coal_from_blasting_deepslate_coal_ore",
+      "kind": "blasting",
+      "input": [
+        65
+      ],
+      "output": [
+        897,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:coal_from_smelting_coal_ore",
+      "kind": "smelting",
+      "input": [
+        64
+      ],
+      "output": [
+        897,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:coal_from_smelting_deepslate_coal_ore",
+      "kind": "smelting",
+      "input": [
+        65
+      ],
+      "output": [
+        897,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:cooked_beef",
+      "kind": "smelting",
+      "input": [
+        1111
+      ],
+      "output": [
+        1112,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_beef_from_smoking",
+      "kind": "smoking",
+      "input": [
+        1111
+      ],
+      "output": [
+        1112,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_chicken",
+      "kind": "smelting",
+      "input": [
+        1113
+      ],
+      "output": [
+        1114,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_chicken_from_smoking",
+      "kind": "smoking",
+      "input": [
+        1113
+      ],
+      "output": [
+        1114,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_cod",
+      "kind": "smelting",
+      "input": [
+        1058
+      ],
+      "output": [
+        1062,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_cod_from_smoking",
+      "kind": "smoking",
+      "input": [
+        1058
+      ],
+      "output": [
+        1062,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_mutton",
+      "kind": "smelting",
+      "input": [
+        1265
+      ],
+      "output": [
+        1266,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_mutton_from_smoking",
+      "kind": "smoking",
+      "input": [
+        1265
+      ],
+      "output": [
+        1266,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_porkchop",
+      "kind": "smelting",
+      "input": [
+        984
+      ],
+      "output": [
+        985,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_porkchop_from_smoking",
+      "kind": "smoking",
+      "input": [
+        984
+      ],
+      "output": [
+        985,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_rabbit",
+      "kind": "smelting",
+      "input": [
+        1250
+      ],
+      "output": [
+        1251,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_rabbit_from_smoking",
+      "kind": "smoking",
+      "input": [
+        1250
+      ],
+      "output": [
+        1251,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_salmon",
+      "kind": "smelting",
+      "input": [
+        1059
+      ],
+      "output": [
+        1063,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:cooked_salmon_from_smoking",
+      "kind": "smoking",
+      "input": [
+        1059
+      ],
+      "output": [
+        1063,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:copper_ingot_from_blasting_copper_ore",
+      "kind": "blasting",
+      "input": [
+        68
+      ],
+      "output": [
+        907,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:copper_ingot_from_blasting_deepslate_copper_ore",
+      "kind": "blasting",
+      "input": [
+        69
+      ],
+      "output": [
+        907,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:copper_ingot_from_blasting_raw_copper",
+      "kind": "blasting",
+      "input": [
+        906
+      ],
+      "output": [
+        907,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:copper_ingot_from_smelting_copper_ore",
+      "kind": "smelting",
+      "input": [
+        68
+      ],
+      "output": [
+        907,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:copper_ingot_from_smelting_deepslate_copper_ore",
+      "kind": "smelting",
+      "input": [
+        69
+      ],
+      "output": [
+        907,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:copper_ingot_from_smelting_raw_copper",
+      "kind": "smelting",
+      "input": [
+        906
+      ],
+      "output": [
+        907,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:copper_nugget_from_blasting",
+      "kind": "blasting",
+      "input": [
+        917,
+        918,
+        919,
+        920,
+        921,
+        959,
+        960,
+        961,
+        962,
+        1256,
+        1299,
+        1338
+      ],
+      "output": [
+        1307,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:copper_nugget_from_smelting",
+      "kind": "smelting",
+      "input": [
+        917,
+        918,
+        919,
+        920,
+        921,
+        959,
+        960,
+        961,
+        962,
+        1256,
+        1299,
+        1338
+      ],
+      "output": [
+        1307,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:cracked_deepslate_bricks",
+      "kind": "smelting",
+      "input": [
+        382
+      ],
+      "output": [
+        383,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:cracked_deepslate_tiles",
+      "kind": "smelting",
+      "input": [
+        384
+      ],
+      "output": [
+        385,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:cracked_nether_bricks",
+      "kind": "smelting",
+      "input": [
+        425
+      ],
+      "output": [
+        426,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:cracked_polished_blackstone_bricks",
+      "kind": "smelting",
+      "input": [
+        1394
+      ],
+      "output": [
+        1397,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:cracked_stone_bricks",
+      "kind": "smelting",
+      "input": [
+        376
+      ],
+      "output": [
+        378,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:cyan_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        496
+      ],
+      "output": [
+        608,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:deepslate",
+      "kind": "smelting",
+      "input": [
+        9
+      ],
+      "output": [
+        8,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:diamond_from_blasting_deepslate_diamond_ore",
+      "kind": "blasting",
+      "input": [
+        79
+      ],
+      "output": [
+        899,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:diamond_from_blasting_diamond_ore",
+      "kind": "blasting",
+      "input": [
+        78
+      ],
+      "output": [
+        899,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:diamond_from_smelting_deepslate_diamond_ore",
+      "kind": "smelting",
+      "input": [
+        79
+      ],
+      "output": [
+        899,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:diamond_from_smelting_diamond_ore",
+      "kind": "smelting",
+      "input": [
+        78
+      ],
+      "output": [
+        899,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:dried_kelp_from_smelting",
+      "kind": "smelting",
+      "input": [
+        258
+      ],
+      "output": [
+        1108,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:dried_kelp_from_smoking",
+      "kind": "smoking",
+      "input": [
+        258
+      ],
+      "output": [
+        1108,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:emerald_from_blasting_deepslate_emerald_ore",
+      "kind": "blasting",
+      "input": [
+        75
+      ],
+      "output": [
+        900,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:emerald_from_blasting_emerald_ore",
+      "kind": "blasting",
+      "input": [
+        74
+      ],
+      "output": [
+        900,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:emerald_from_smelting_deepslate_emerald_ore",
+      "kind": "smelting",
+      "input": [
+        75
+      ],
+      "output": [
+        900,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:emerald_from_smelting_emerald_ore",
+      "kind": "smelting",
+      "input": [
+        74
+      ],
+      "output": [
+        900,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:glass",
+      "kind": "smelting",
+      "input": [
+        59,
+        62
+      ],
+      "output": [
+        195,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:gold_ingot_from_blasting_deepslate_gold_ore",
+      "kind": "blasting",
+      "input": [
+        71
+      ],
+      "output": [
+        909,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:gold_ingot_from_blasting_gold_ore",
+      "kind": "blasting",
+      "input": [
+        70
+      ],
+      "output": [
+        909,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:gold_ingot_from_blasting_nether_gold_ore",
+      "kind": "blasting",
+      "input": [
+        80
+      ],
+      "output": [
+        909,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:gold_ingot_from_blasting_raw_gold",
+      "kind": "blasting",
+      "input": [
+        908
+      ],
+      "output": [
+        909,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:gold_ingot_from_smelting_deepslate_gold_ore",
+      "kind": "smelting",
+      "input": [
+        71
+      ],
+      "output": [
+        909,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:gold_ingot_from_smelting_gold_ore",
+      "kind": "smelting",
+      "input": [
+        70
+      ],
+      "output": [
+        909,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:gold_ingot_from_smelting_nether_gold_ore",
+      "kind": "smelting",
+      "input": [
+        80
+      ],
+      "output": [
+        909,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:gold_ingot_from_smelting_raw_gold",
+      "kind": "smelting",
+      "input": [
+        908
+      ],
+      "output": [
+        909,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:gold_nugget_from_blasting",
+      "kind": "blasting",
+      "input": [
+        927,
+        928,
+        929,
+        930,
+        931,
+        975,
+        976,
+        977,
+        978,
+        1258,
+        1301,
+        1335
+      ],
+      "output": [
+        1119,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:gold_nugget_from_smelting",
+      "kind": "smelting",
+      "input": [
+        927,
+        928,
+        929,
+        930,
+        931,
+        975,
+        976,
+        977,
+        978,
+        1258,
+        1301,
+        1335
+      ],
+      "output": [
+        1119,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:gray_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        494
+      ],
+      "output": [
+        606,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:green_dye",
+      "kind": "smelting",
+      "input": [
+        341
+      ],
+      "output": [
+        1080,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f800000"
+    },
+    {
+      "name": "minecraft:green_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        500
+      ],
+      "output": [
+        612,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:iron_ingot_from_blasting_deepslate_iron_ore",
+      "kind": "blasting",
+      "input": [
+        67
+      ],
+      "output": [
+        905,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:iron_ingot_from_blasting_iron_ore",
+      "kind": "blasting",
+      "input": [
+        66
+      ],
+      "output": [
+        905,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:iron_ingot_from_blasting_raw_iron",
+      "kind": "blasting",
+      "input": [
+        904
+      ],
+      "output": [
+        905,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:iron_ingot_from_smelting_deepslate_iron_ore",
+      "kind": "smelting",
+      "input": [
+        67
+      ],
+      "output": [
+        905,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:iron_ingot_from_smelting_iron_ore",
+      "kind": "smelting",
+      "input": [
+        66
+      ],
+      "output": [
+        905,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:iron_ingot_from_smelting_raw_iron",
+      "kind": "smelting",
+      "input": [
+        904
+      ],
+      "output": [
+        905,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:iron_nugget_from_blasting",
+      "kind": "blasting",
+      "input": [
+        932,
+        933,
+        934,
+        935,
+        936,
+        963,
+        964,
+        965,
+        966,
+        967,
+        968,
+        969,
+        970,
+        1257,
+        1300,
+        1334
+      ],
+      "output": [
+        1306,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:iron_nugget_from_smelting",
+      "kind": "smelting",
+      "input": [
+        932,
+        933,
+        934,
+        935,
+        936,
+        963,
+        964,
+        965,
+        966,
+        967,
+        968,
+        969,
+        970,
+        1257,
+        1300,
+        1334
+      ],
+      "output": [
+        1306,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:lapis_lazuli_from_blasting_deepslate_lapis_ore",
+      "kind": "blasting",
+      "input": [
+        77
+      ],
+      "output": [
+        901,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3e4ccccd"
+    },
+    {
+      "name": "minecraft:lapis_lazuli_from_blasting_lapis_ore",
+      "kind": "blasting",
+      "input": [
+        76
+      ],
+      "output": [
+        901,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3e4ccccd"
+    },
+    {
+      "name": "minecraft:lapis_lazuli_from_smelting_deepslate_lapis_ore",
+      "kind": "smelting",
+      "input": [
+        77
+      ],
+      "output": [
+        901,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3e4ccccd"
+    },
+    {
+      "name": "minecraft:lapis_lazuli_from_smelting_lapis_ore",
+      "kind": "smelting",
+      "input": [
+        76
+      ],
+      "output": [
+        901,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3e4ccccd"
+    },
+    {
+      "name": "minecraft:leaf_litter",
+      "kind": "smelting",
+      "input": [
+        182,
+        183,
+        184,
+        185,
+        186,
+        187,
+        188,
+        189,
+        190,
+        191,
+        192
+      ],
+      "output": [
+        261,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:light_blue_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        490
+      ],
+      "output": [
+        602,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:light_gray_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        495
+      ],
+      "output": [
+        607,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:lime_dye_from_smelting",
+      "kind": "smelting",
+      "input": [
+        212
+      ],
+      "output": [
+        1072,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:lime_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        492
+      ],
+      "output": [
+        604,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:magenta_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        489
+      ],
+      "output": [
+        601,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:nether_brick",
+      "kind": "smelting",
+      "input": [
+        360
+      ],
+      "output": [
+        1246,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:netherite_scrap",
+      "kind": "smelting",
+      "input": [
+        82
+      ],
+      "output": [
+        911,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "40000000"
+    },
+    {
+      "name": "minecraft:netherite_scrap_from_blasting",
+      "kind": "blasting",
+      "input": [
+        82
+      ],
+      "output": [
+        911,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "40000000"
+    },
+    {
+      "name": "minecraft:orange_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        488
+      ],
+      "output": [
+        600,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:pink_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        493
+      ],
+      "output": [
+        605,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:popped_chorus_fruit",
+      "kind": "smelting",
+      "input": [
+        1284
+      ],
+      "output": [
+        1285,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:purple_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        497
+      ],
+      "output": [
+        609,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:quartz",
+      "kind": "smelting",
+      "input": [
+        81
+      ],
+      "output": [
+        902,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3e4ccccd"
+    },
+    {
+      "name": "minecraft:quartz_from_blasting",
+      "kind": "blasting",
+      "input": [
+        81
+      ],
+      "output": [
+        902,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3e4ccccd"
+    },
+    {
+      "name": "minecraft:red_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        501
+      ],
+      "output": [
+        613,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:redstone_from_blasting_deepslate_redstone_ore",
+      "kind": "blasting",
+      "input": [
+        73
+      ],
+      "output": [
+        718,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:redstone_from_blasting_redstone_ore",
+      "kind": "blasting",
+      "input": [
+        72
+      ],
+      "output": [
+        718,
+        1
+      ],
+      "ticks": 100,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:redstone_from_smelting_deepslate_redstone_ore",
+      "kind": "smelting",
+      "input": [
+        73
+      ],
+      "output": [
+        718,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:redstone_from_smelting_redstone_ore",
+      "kind": "smelting",
+      "input": [
+        72
+      ],
+      "output": [
+        718,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3f333333"
+    },
+    {
+      "name": "minecraft:resin_brick",
+      "kind": "smelting",
+      "input": [
+        413
+      ],
+      "output": [
+        1247,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:smooth_basalt",
+      "kind": "smelting",
+      "input": [
+        363
+      ],
+      "output": [
+        365,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:smooth_quartz",
+      "kind": "smelting",
+      "input": [
+        483
+      ],
+      "output": [
+        301,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:smooth_red_sandstone",
+      "kind": "smelting",
+      "input": [
+        570
+      ],
+      "output": [
+        302,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:smooth_sandstone",
+      "kind": "smelting",
+      "input": [
+        198
+      ],
+      "output": [
+        303,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:smooth_stone",
+      "kind": "smelting",
+      "input": [
+        1
+      ],
+      "output": [
+        304,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:sponge",
+      "kind": "smelting",
+      "input": [
+        194
+      ],
+      "output": [
+        193,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3e19999a"
+    },
+    {
+      "name": "minecraft:stone",
+      "kind": "smelting",
+      "input": [
+        35
+      ],
+      "output": [
+        1,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:terracotta",
+      "kind": "smelting",
+      "input": [
+        343
+      ],
+      "output": [
+        522,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3eb33333"
+    },
+    {
+      "name": "minecraft:white_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        487
+      ],
+      "output": [
+        599,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    },
+    {
+      "name": "minecraft:yellow_glazed_terracotta",
+      "kind": "smelting",
+      "input": [
+        491
+      ],
+      "output": [
+        603,
+        1
+      ],
+      "ticks": 200,
+      "experience_float_hex": "3dcccccd"
+    }
+  ],
+  "native_fuel_cases": {
+    "lava_bucket": 20000,
+    "coal_block": 16000,
+    "blaze_rod": 2400,
+    "coal": 1600,
+    "charcoal": 1600,
+    "oak_log": 300,
+    "oak_slab": 150,
+    "oak_boat": 1200,
+    "stick": 100,
+    "bowl": 100,
+    "bamboo": 50,
+    "white_carpet": 67,
+    "dried_kelp_block": 4001,
+    "scaffolding": 50,
+    "crimson_planks": 0,
+    "warped_stem": 0,
+    "wooden_spear": 200
+  },
+  "native_source": {
+    "minecraft": "26.1",
+    "protocol": 775,
+    "artifact_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+    "method": "ordinary JDK javap static evidence; Minecraft not executed; no REA connected",
+    "classes": {
+      "net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity": {
+        "class_sha256": "f197bf5b18e63256ae6f2d7721db2d82df29a9af295cdfa5f6c4f4981fc264a2",
+        "disassembly_sha256": "5daf420c0252397f5e41d500273a525ddb80002d77fc14fb4c34277206e74ca9"
+      },
+      "net.minecraft.world.level.block.entity.FuelValues": {
+        "class_sha256": "848788c166499360d3662a643a05f977c131b670529c47a7d9cc1a852467b8c4",
+        "disassembly_sha256": "5ac0fbff0007a54ddd3085771f8739bc03eb9a2f33344a1fafaa33b809bd758a"
+      },
+      "net.minecraft.world.level.block.entity.FuelValues$Builder": {
+        "class_sha256": "ae3da37edcaaf770cd93fc293f373dccd2cb35cea1b28dd1ee89021c7571ccfe",
+        "disassembly_sha256": "a3fd22efe148cccc18fb87c23f0c2d70b50fbcb2fa177c7c87a0375278a0e3fb"
+      },
+      "net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity": {
+        "class_sha256": "2637419f8bac13e38e8fa7174accbd82286906ce44ef502498de77303b714485",
+        "disassembly_sha256": "fecbc79bd891a137b0675716273d2279fa0b7aa2bf0335d9e98c8f5e696ed730"
+      },
+      "net.minecraft.world.level.block.entity.SmokerBlockEntity": {
+        "class_sha256": "513126fdc45b3c8086db427d853194a6665c607d77fc1ef224c0ca2bc9496eb9",
+        "disassembly_sha256": "81434864cb446a8c0eeb348d4310b09c722764a522112469c7000eb476664083"
+      },
+      "net.minecraft.world.inventory.AbstractFurnaceMenu": {
+        "class_sha256": "3f56d44c0366d96eef5650a739b3204aaece46a305e4801254a30282e4afee53",
+        "disassembly_sha256": "9e3c80f95a7a72deb99c8f08e2a91ac1fb053da42101dbfea4f40954215506ea"
+      },
+      "net.minecraft.world.inventory.FurnaceFuelSlot": {
+        "class_sha256": "e9ebf8a5e36a9d0a1b78b67f42130eac7dccefbadb2d3a15c040de0a30a38935",
+        "disassembly_sha256": "f1e4c470bd5c2488b6e5f9e72de1f14ecf5d2f1de2b53085c36688a678e209c8"
+      },
+      "net.minecraft.world.inventory.FurnaceResultSlot": {
+        "class_sha256": "d748fba6d261c06beccf2463d9d10da62cce85466907cba6f83f806cc8cd4249",
+        "disassembly_sha256": "9a3a5ea101b546b29977220a64435a5715329ca64bfee979b77ab9044c44f206"
+      },
+      "net.minecraft.world.inventory.MenuType": {
+        "class_sha256": "73c4c48aee293e705abb9ff05467e3b8e3ca6f32a3efd376cc3bb9abafe213a2",
+        "disassembly_sha256": "6d55acd3cd1a8033c7abc43051f5bfed6dc3dfdde027b8abcaf2303bd4333b39"
+      },
+      "net.minecraft.world.item.crafting.display.FurnaceRecipeDisplay": {
+        "class_sha256": "d04fb77050df3264d3b825cfc1a731a96f8f296eaa3e39be4f323e9e16906b9a",
+        "disassembly_sha256": "eb9618de7548bf3efbb798e31bc65f9e98a5b2823886a4ed01c16667f4c8f782"
+      },
+      "net.minecraft.world.item.crafting.RecipeBookCategory": {
+        "class_sha256": "24880e5a70bbc6f7533164ba2e044fe8b15f78f5d23450fb2818f50f8046942a",
+        "disassembly_sha256": "c068350aaf106327825f6eb05b7e14b0b74bb5392dea718c655540ac448295f6"
+      },
+      "net.minecraft.world.item.crafting.RecipePropertySet": {
+        "class_sha256": "fe281a6480155e8ea8224ae13a00546fb0a026844115d553971102e59601b847",
+        "disassembly_sha256": "d202a41ca490782a39ed77405e60055a4c950158b091653656567a9925b97354"
+      },
+      "net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity$1": {
+        "class_sha256": "ebdb1657682072b1f99fea0adb6fe1f1d87e87b1235d6882aa08f320166cc197",
+        "disassembly_sha256": "4f242e78bef46dfaa8e16a12b507105184f4a54cd8321ec781b14a0f18d4b10a"
+      },
+      "net.minecraft.world.inventory.AbstractFurnaceMenu$1": {
+        "class_sha256": "b1afcbe375cafb3a87d70da9e4da640599ffa2a835f540eb9b7b3646d8b2e5c4",
+        "disassembly_sha256": "ce2d684bce9fa13f20719fbb31f6f2304cd0f4171410e7a773013bdb68de5c36"
+      },
+      "net.minecraft.recipebook.ServerPlaceRecipe": {
+        "class_sha256": "fec8ba52edfcdb33f2300ad5d1c29d310ded3c9b85b1bc4d12121d7546777b9c",
+        "disassembly_sha256": "2e27c40fe39f15f83b50af6d5717cd8c70eec781455cac20d4e32a9af7da8337"
+      },
+      "net.minecraft.world.entity.player.StackedItemContents": {
+        "class_sha256": "8a000cc60c1869cb6c4c7dd93fc0d299f7edd2a08adcc98cb235c12a5fb7e50d",
+        "disassembly_sha256": "741b00cf468c70eb743a230fcef534a08e1ab0dd6bc05abb00226b281879d6cc"
+      },
+      "net.minecraft.world.entity.player.Inventory": {
+        "class_sha256": "332a2b01f01609ba61b60f4e21b8d842083798b3eb863807a43ffd740ddaadc3",
+        "disassembly_sha256": "113f1d51d45513aba579914e3713017e866d67d8a82d9fb0ddc517462065fa2b"
+      }
+    },
+    "sources": {
+      "Paper-AbstractFurnaceBlockEntity.patch": {
+        "url": "https://raw.githubusercontent.com/PaperMC/Paper/ver/26.1.2/paper-server/patches/sources/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java.patch",
+        "sha256": "6d20831117c3d7817230667dbaad2d85341b665814c4c8571248fc1be097e6d9"
+      },
+      "Paper-FurnaceResultSlot.patch": {
+        "url": "https://raw.githubusercontent.com/PaperMC/Paper/ver/26.1.2/paper-server/patches/sources/net/minecraft/world/inventory/FurnaceResultSlot.java.patch",
+        "sha256": "0ed983943622242af9d06d9a2bbe5d6ea0b7051162587929e21d9572dfe1ce19"
+      },
+      "WindowPropertyPacket.java": {
+        "url": "https://raw.githubusercontent.com/Minestom/Minestom/0b55f3c1759dcbb5bbcec01a0a3354dd0938b379/src/main/java/net/minestom/server/network/packet/server/play/WindowPropertyPacket.java",
+        "sha256": "93f99ef2ae915560565591b81348e6371928cedc5dbaf4e173ab54d01ff4c201"
+      }
+    }
+  }
+}

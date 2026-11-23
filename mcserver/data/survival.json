@@ -1,0 +1,34 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "block_count": 1168,
+  "item_count": 1506,
+  "tool_groups": 31,
+  "rule_mask_bytes": 146,
+  "sources": {
+    "blocks.json": "573e172619f3c1ca64e15d07799ab646e1fd9ad19d759d9ceca65ac4fc7440a9",
+    "items.json": "0d085dbf8a6fa129b94f696b77286d65ce7b04476eab398492558ab03cc1c45e",
+    "protocol.json": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+    "vitals-reference/item_components.json": "eb0a3f11620d86af05c93678fd5eb3245c2a7bec2e3064bdd4243fda780f15a9"
+  },
+  "tags_sha256": "26b83edd2a930e767a760b7ef2264e0585180af01d24db95ad7111362c82eac8",
+  "source_urls": [
+    "https://github.com/PrismarineJS/minecraft-data/tree/master/data/pc/26.1",
+    "https://github.com/misode/mcmeta/tree/26.1-summary/item_components"
+  ],
+  "loot_format": 1,
+  "loot_tables": 1085,
+  "loot_programs": 1062,
+  "loot_program_bytes": 32372,
+  "loot_sources_sha256": "8d744f07318a7b4b5b61bac82ebac4cfe70e40e3c1dd9e8634353b85630ec9d7",
+  "loot_archive": {
+    "version": "26.1",
+    "url": "https://codeload.github.com/misode/mcmeta/tar.gz/refs/tags/26.1-data",
+    "archive_sha256": "3341d3c35d580de741de68bdfdcaf87e9f7922de1d1fbb9b048a407248b4d9a8",
+    "block_tables": 1085
+  },
+  "dynamic_loot_requires_adapter": [
+    "minecraft:sherds"
+  ],
+  "loot_context": "player mining; unenchanted tools; no block-entity components/explosion parameter"
+}

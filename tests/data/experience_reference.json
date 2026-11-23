@@ -1,0 +1,268 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "entity_type": 49,
+  "value_metadata_key": 8,
+  "value_metadata_type": 1,
+  "normal_orb_values": [
+    1,
+    3,
+    7,
+    17,
+    37,
+    73,
+    149,
+    307,
+    617,
+    1237,
+    2477
+  ],
+  "balance_cases": [
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 0,
+      "progress_bits": "00000000",
+      "level": 0,
+      "total": 0
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 1,
+      "progress_bits": "3e124925",
+      "level": 0,
+      "total": 1
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 6,
+      "progress_bits": "3f5b6db7",
+      "level": 0,
+      "total": 6
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 7,
+      "progress_bits": "00000000",
+      "level": 1,
+      "total": 7
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 8,
+      "progress_bits": "3de38e3e",
+      "level": 1,
+      "total": 8
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 16,
+      "progress_bits": "33d1745d",
+      "level": 2,
+      "total": 16
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 17,
+      "progress_bits": "3dba2e91",
+      "level": 2,
+      "total": 17
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 315,
+      "progress_bits": "00000000",
+      "level": 15,
+      "total": 315
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 352,
+      "progress_bits": "33e18618",
+      "level": 16,
+      "total": 352
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 1395,
+      "progress_bits": "00000000",
+      "level": 30,
+      "total": 1395
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 1507,
+      "progress_bits": "35941963",
+      "level": 31,
+      "total": 1507
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 2477,
+      "progress_bits": "3f1f7390",
+      "level": 37,
+      "total": 2477
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 1000000,
+      "progress_bits": "3e9097e9",
+      "level": 489,
+      "total": 1000000
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 2147483647,
+      "progress_bits": "3ebcbc42",
+      "level": 21863,
+      "total": 2147483647
+    },
+    {
+      "input_progress_bits": "3f000000",
+      "input_level": 14,
+      "input_total": 280,
+      "points": 20,
+      "progress_bits": "3d8a60d9",
+      "level": 15,
+      "total": 300
+    },
+    {
+      "input_progress_bits": "3f000000",
+      "input_level": 15,
+      "input_total": 315,
+      "points": 37,
+      "progress_bits": "3ee18618",
+      "level": 16,
+      "total": 352
+    },
+    {
+      "input_progress_bits": "3f000000",
+      "input_level": 29,
+      "input_total": 1288,
+      "points": 107,
+      "progress_bits": "3ef49249",
+      "level": 30,
+      "total": 1395
+    },
+    {
+      "input_progress_bits": "3f000000",
+      "input_level": 30,
+      "input_total": 1395,
+      "points": 112,
+      "progress_bits": "3eecf56c",
+      "level": 31,
+      "total": 1507
+    },
+    {
+      "input_progress_bits": "3f000000",
+      "input_level": 80,
+      "input_total": 10000,
+      "points": 2477,
+      "progress_bits": "3f4335eb",
+      "level": 84,
+      "total": 12477
+    },
+    {
+      "input_progress_bits": "3f7fffff",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 1,
+      "progress_bits": "3de38e32",
+      "level": 1,
+      "total": 1
+    },
+    {
+      "input_progress_bits": "3f800000",
+      "input_level": 0,
+      "input_total": 0,
+      "points": 0,
+      "progress_bits": "00000000",
+      "level": 1,
+      "total": 0
+    },
+    {
+      "input_progress_bits": "00000000",
+      "input_level": 0,
+      "input_total": 2147483646,
+      "points": 3,
+      "progress_bits": "3edb6db7",
+      "level": 0,
+      "total": 0
+    }
+  ],
+  "java_reference_source": "import java.nio.file.*;\npublic class ExperienceArithmeticReference {\n  static int needed(int level) {\n    if(level>=30)return 112+(level-30)*9;\n    if(level>=15)return 37+(level-15)*5;\n    return 7+level*2;\n  }\n  public static void main(String[] args)throws Exception {\n    for(String line:Files.readAllLines(Path.of(args[0]))) {\n      String[] p=line.split(\" \");\n      float progress=Float.intBitsToFloat((int)Long.parseLong(p[0],16));\n      int level=Integer.parseInt(p[1]),total=Integer.parseInt(p[2]),points=Integer.parseInt(p[3]);\n      progress+=(float)points/(float)needed(level);\n      total=Math.max(0,Math.min(Integer.MAX_VALUE,total+points));\n      while(progress>=1.0F) {\n        progress=(progress-1.0F)*(float)needed(level);\n        level++;\n        progress/=(float)needed(level);\n      }\n      System.out.println(Integer.toHexString(Float.floatToRawIntBits(progress))+\" \"+level+\" \"+total);\n    }\n  }\n}\n",
+  "java_reference_sha256": "754616e4258a98b66dce4d89f94435c442b259db8df89d5ab9ace9db953c2fbd",
+  "method": "standalone Java float arithmetic transcribed from exact target static bytecode, not executing Minecraft",
+  "entities_sha256": "e65d88a15fac5fc090cb2555c8cddaa80d9daf8c554d252680cec60a1d6eefc3",
+  "native": {
+    "minecraft": "26.1",
+    "protocol": 775,
+    "artifact_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+    "method": "ordinary JDK javap static inspection; no REA tool connected; Minecraft not executed",
+    "classes": {
+      "net.minecraft.world.entity.ExperienceOrb": {
+        "class_sha256": "438e4201420ce6eae7a8e0a7a6a519330541ff8556dc1693ba236ddc6040468b",
+        "disassembly_sha256": "8c302c2b0970563c46f9b70d3fb4cc97a2feb598121d4b3ea45388f585c4c0e6"
+      },
+      "net.minecraft.world.entity.player.Player": {
+        "class_sha256": "15750777d6e1350ebc84cfd636c033e8690f8789e80990f552069c32982566ae",
+        "disassembly_sha256": "b159cfff8e16c342f1fd77f891515623f786d10ea7dd6b5aac9c0969b98cdf6f"
+      },
+      "net.minecraft.server.level.ServerPlayer": {
+        "class_sha256": "2c5d211797f183e6adb15a4b8bd1b6b9543c1c7f80f93da71c3dfb4a78578816",
+        "disassembly_sha256": "6524db6a31c920605ad03582798eee05d6cf32ab3df752bfbfe0b3cc293bb474"
+      },
+      "net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity": {
+        "class_sha256": "f197bf5b18e63256ae6f2d7721db2d82df29a9af295cdfa5f6c4f4981fc264a2",
+        "disassembly_sha256": "5daf420c0252397f5e41d500273a525ddb80002d77fc14fb4c34277206e74ca9"
+      },
+      "net.minecraft.world.inventory.FurnaceResultSlot": {
+        "class_sha256": "d748fba6d261c06beccf2463d9d10da62cce85466907cba6f83f806cc8cd4249",
+        "disassembly_sha256": "9a3a5ea101b546b29977220a64435a5715329ca64bfee979b77ab9044c44f206"
+      },
+      "net.minecraft.client.renderer.entity.ExperienceOrbRenderer": {
+        "class_sha256": "aab1714eb620680a13adb583cc9d7bf1f90a853a8bcf42ac5bbae3fa0e5a21e0",
+        "disassembly_sha256": "b7aa113fb70867e346ed2cfadff8a88947ecb171799d4e9f61810364bf9655bb"
+      },
+      "net.minecraft.network.protocol.game.ClientboundAddEntityPacket": {
+        "class_sha256": "0551f24c30b2f514129ecafd6754e28a1b3b4210dbe797c21dc8cd12f11311a4",
+        "disassembly_sha256": "ab47a9339bea8e8f2d1404a867b8b78ddd25a6d7edb0a3890f524c5cc650b781"
+      },
+      "net.minecraft.world.level.block.state.BlockBehaviour$Properties": {
+        "class_sha256": "b6f0f3fdebfe559d415020bccf847994c898faf74d4dc2e91f9775250f52b866",
+        "disassembly_sha256": "41ff424bdd42a50bafd648c57ccf54db2b40d97ac4c842e2f20372f3998ea5a1"
+      },
+      "net.minecraft.world.entity.EntityDimensions": {
+        "class_sha256": "f51c3a3999e222010967ddef1de08c5ffd6533068c06895376836da694263447",
+        "disassembly_sha256": "6c77217712ceec1b03a58f0cceeb8794e0b8648ff717c723b5f4b3cfbd00fc27"
+      }
+    }
+  }
+}

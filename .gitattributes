@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+# Preserve native-reference bytes and probe hashes across platforms.
+*.java -text diff
+mcserver/data/** -text
+tests/data/** -text
+*.bin binary
+*.jar binary
+*.class binary

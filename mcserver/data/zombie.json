@@ -1,0 +1,15 @@
+{
+  "max_health": 20.0,
+  "movement_speed": 0.23000000417232513,
+  "attack_damage": 3.0,
+  "follow_range": 35.0,
+  "armor": 2.0,
+  "gravity": 0.08,
+  "jump_strength": 0.41999998688697815,
+  "step_height": 0.6,
+  "eye_height": 1.74,
+  "minecraft": "26.1",
+  "protocol": 775,
+  "client_jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "exporter_sha256": "7fe69cf2d45f813c7a0fa5b1117ae0335e983c92fdb33bb03686cb6a1b163f3c"
+}

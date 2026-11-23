@@ -1,0 +1,11 @@
+{
+  "minecraft": "26.1",
+  "protocol": 775,
+  "weapon_default_cost": 1,
+  "unbreaking_numerator": 1.0,
+  "unbreaking_denominator_offset": 1.0,
+  "max_cost": 128,
+  "mainhand_break_status": 47,
+  "components_sha256": "eb0a3f11620d86af05c93678fd5eb3245c2a7bec2e3064bdd4243fda780f15a9",
+  "unbreaking_sha256": "dc9d0674cbf7945eea245788a5e6c18401be89ff9ab985296f50f55f067d2e69"
+}

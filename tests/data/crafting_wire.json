@@ -1,0 +1,86 @@
+{
+  "source_url": "https://github.com/PrismarineJS/minecraft-data/blob/master/data/pc/26.1/protocol.json",
+  "source_sha256": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+  "method": "independent target field assertions and explicit reference bytes; no project import",
+  "cases": [
+    {
+      "class": "CraftRecipeRequest",
+      "name": "craft_recipe_request",
+      "direction": "toServer",
+      "args": {
+        "window": 300,
+        "recipe": 700,
+        "make_all": true
+      },
+      "hex": "ac02bc0501",
+      "id": 39
+    },
+    {
+      "class": "RecipeBookState",
+      "name": "recipe_book",
+      "direction": "toServer",
+      "args": {
+        "book": 2,
+        "open": true,
+        "filtering": false
+      },
+      "hex": "020100",
+      "id": 46
+    },
+    {
+      "class": "RecipeSeen",
+      "name": "displayed_recipe",
+      "direction": "toServer",
+      "args": {
+        "recipe": 300
+      },
+      "hex": "ac02",
+      "id": 47
+    },
+    {
+      "class": "RecipeBookSettings",
+      "name": "recipe_book_settings",
+      "direction": "toClient",
+      "args": {
+        "flags": 165
+      },
+      "hex": "0100010000010001",
+      "id": 76
+    },
+    {
+      "class": "RecipeProperties",
+      "name": "declare_recipes",
+      "direction": "toClient",
+      "args": {},
+      "hex": "0000",
+      "id": 133
+    },
+    {
+      "class": "RecipeBookAdd",
+      "name": "recipe_book_add",
+      "direction": "toClient",
+      "args": {
+        "body": "01ac020001048601052404000004cd02000001010286010301"
+      },
+      "hex": "01ac020001048601052404000004cd02000001010286010301",
+      "id": 74
+    },
+    {
+      "class": "CraftRecipeGhost",
+      "name": "craft_recipe_response",
+      "direction": "toClient",
+      "args": {
+        "window": 300,
+        "display": "0001048601052404000004cd02"
+      },
+      "hex": "ac020001048601052404000004cd02",
+      "id": 63
+    }
+  ],
+  "sample_book": "01ac020001048601052404000004cd02000001010286010301",
+  "sample_items": {
+    "oak_log": 134,
+    "oak_planks": 36,
+    "crafting_table": 333
+  }
+}

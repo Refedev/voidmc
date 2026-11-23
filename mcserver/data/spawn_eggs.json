@@ -1,0 +1,10 @@
+{
+  "version": "26.1",
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "stdout_sha256": "3ff6fe3e79eee22ab3f8848d83022e479415a10cb889389220a8b4c62d6d61e9",
+  "probe_sha256": "bed3c9a6ddb0495b0af9677582d84273e994fef687be1cbacebf5258dad03583",
+  "shapes": 29873,
+  "eggs": 87,
+  "outline_shapes": 622,
+  "scope": "Registry attributes and static outline boxes, empty neighbouring blocks and block entities. Offsets normalized to local shape."
+}

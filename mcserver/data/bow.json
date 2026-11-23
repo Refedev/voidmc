@@ -1,0 +1,57 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "sources": {
+    "protocol.json": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+    "entities.json": "e65d88a15fac5fc090cb2555c8cddaa80d9daf8c554d252680cec60a1d6eefc3",
+    "items.json": "0d085dbf8a6fa129b94f696b77286d65ce7b04476eab398492558ab03cc1c45e",
+    "vitals-reference/item_components.json": "eb0a3f11620d86af05c93678fd5eb3245c2a7bec2e3064bdd4243fda780f15a9"
+  },
+  "enchantment_sources": {
+    "power": "391f8a693520f6558bd89417f1c410e534c9dc528cb93973387dcc114cc6570c",
+    "punch": "8e22bfc501d48dd287476d5381a0834358e372fb66bd5cade00875e9f53db040",
+    "infinity": "d9d5a277e8372b2ab6b959d8a8a7cb9d2cd1b1e66596226f838232a108c78154",
+    "flame": "338003454b39a365100cf1e8962917dd62659185ecc7d8655743ab287223e40b"
+  },
+  "entity_type": 6,
+  "width": 0.5,
+  "height": 0.5,
+  "bow_item": 895,
+  "arrow_item": 896,
+  "ammo_items": [
+    896,
+    1294,
+    1293
+  ],
+  "metadata_keys": {
+    "shared_flags": 0,
+    "flags": 8,
+    "in_ground": 10
+  },
+  "metadata_types": {
+    "flags": 0,
+    "boolean": 8
+  },
+  "flame_ticks": 2000,
+  "flame_level": 1,
+  "target_fire_seconds": 5.0,
+  "duration_ticks": 72000,
+  "charge_ticks": 20,
+  "update_ticks": 20,
+  "ground_lifetime_ticks": 1200,
+  "shake_ticks": 7,
+  "gravity": 0.05,
+  "air_inertia": 0.9900000095367432,
+  "water_inertia": 0.6000000238418579,
+  "base_damage": 2.0,
+  "speed": 3.0,
+  "spread": 0.0172275,
+  "impact_offset": 0.05000000074505806,
+  "eye_offset": 0.10000000149011612,
+  "eye_heights": {
+    "standing": 1.6200000047683716,
+    "crouching": 1.2699999809265137,
+    "swimming": 0.4000000059604645
+  }
+}

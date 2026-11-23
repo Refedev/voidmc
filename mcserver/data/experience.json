@@ -1,0 +1,76 @@
+{
+  "minecraft": "26.1",
+  "protocol": 775,
+  "entity_type": 49,
+  "width": 0.5,
+  "height": 0.5,
+  "value_key": 8,
+  "value_type": 1,
+  "no_gravity_key": 5,
+  "boolean_type": 8,
+  "orb_values": [
+    2477,
+    1237,
+    617,
+    307,
+    149,
+    73,
+    37,
+    17,
+    7,
+    3,
+    1
+  ],
+  "lifetime_ticks": 6000,
+  "pickup_interval_ticks": 2,
+  "merge_period_ticks": 20,
+  "merge_groups": 40,
+  "sources": {
+    "native": {
+      "minecraft": "26.1",
+      "protocol": 775,
+      "artifact_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+      "method": "ordinary JDK javap static inspection; no REA tool connected; Minecraft not executed",
+      "classes": {
+        "net.minecraft.world.entity.ExperienceOrb": {
+          "class_sha256": "438e4201420ce6eae7a8e0a7a6a519330541ff8556dc1693ba236ddc6040468b",
+          "disassembly_sha256": "8c302c2b0970563c46f9b70d3fb4cc97a2feb598121d4b3ea45388f585c4c0e6"
+        },
+        "net.minecraft.world.entity.player.Player": {
+          "class_sha256": "15750777d6e1350ebc84cfd636c033e8690f8789e80990f552069c32982566ae",
+          "disassembly_sha256": "b159cfff8e16c342f1fd77f891515623f786d10ea7dd6b5aac9c0969b98cdf6f"
+        },
+        "net.minecraft.server.level.ServerPlayer": {
+          "class_sha256": "2c5d211797f183e6adb15a4b8bd1b6b9543c1c7f80f93da71c3dfb4a78578816",
+          "disassembly_sha256": "6524db6a31c920605ad03582798eee05d6cf32ab3df752bfbfe0b3cc293bb474"
+        },
+        "net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity": {
+          "class_sha256": "f197bf5b18e63256ae6f2d7721db2d82df29a9af295cdfa5f6c4f4981fc264a2",
+          "disassembly_sha256": "5daf420c0252397f5e41d500273a525ddb80002d77fc14fb4c34277206e74ca9"
+        },
+        "net.minecraft.world.inventory.FurnaceResultSlot": {
+          "class_sha256": "d748fba6d261c06beccf2463d9d10da62cce85466907cba6f83f806cc8cd4249",
+          "disassembly_sha256": "9a3a5ea101b546b29977220a64435a5715329ca64bfee979b77ab9044c44f206"
+        },
+        "net.minecraft.client.renderer.entity.ExperienceOrbRenderer": {
+          "class_sha256": "aab1714eb620680a13adb583cc9d7bf1f90a853a8bcf42ac5bbae3fa0e5a21e0",
+          "disassembly_sha256": "b7aa113fb70867e346ed2cfadff8a88947ecb171799d4e9f61810364bf9655bb"
+        },
+        "net.minecraft.network.protocol.game.ClientboundAddEntityPacket": {
+          "class_sha256": "0551f24c30b2f514129ecafd6754e28a1b3b4210dbe797c21dc8cd12f11311a4",
+          "disassembly_sha256": "ab47a9339bea8e8f2d1404a867b8b78ddd25a6d7edb0a3890f524c5cc650b781"
+        },
+        "net.minecraft.world.level.block.state.BlockBehaviour$Properties": {
+          "class_sha256": "b6f0f3fdebfe559d415020bccf847994c898faf74d4dc2e91f9775250f52b866",
+          "disassembly_sha256": "41ff424bdd42a50bafd648c57ccf54db2b40d97ac4c842e2f20372f3998ea5a1"
+        },
+        "net.minecraft.world.entity.EntityDimensions": {
+          "class_sha256": "f51c3a3999e222010967ddef1de08c5ffd6533068c06895376836da694263447",
+          "disassembly_sha256": "6c77217712ceec1b03a58f0cceeb8794e0b8648ff717c723b5f4b3cfbd00fc27"
+        }
+      }
+    },
+    "entities_sha256": "e65d88a15fac5fc090cb2555c8cddaa80d9daf8c554d252680cec60a1d6eefc3",
+    "protocol_sha256": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3"
+  }
+}

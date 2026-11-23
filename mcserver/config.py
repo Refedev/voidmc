@@ -1,0 +1,51 @@
+"""Resource limits for the protocol core. Game settings belong to Instance/Player."""
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(slots=True)
+class ServerConfig:
+    host: str = "0.0.0.0"
+    port: int = 25565
+    motd: str = "Python Minecraft Framework"
+    brand: str = "pyframework"
+    max_players: int = 20
+    view_distance: int = 4
+    simulation_distance: int = 4
+    compression_threshold: int = 256
+    compression_level: int = 1
+    chunk_batch_size: int = 16
+    pending_block_updates: int = 512
+    block_store_chunks: int = 1024
+    chunk_cache_bytes: int = 128 * 1024
+    chunk_cache_entries: int = 128
+    frame_cache_bytes: int = 256 * 1024
+    frame_cache_entries: int = 128
+    keepalive_interval: float = 10.0
+    keepalive_timeout: float = 30.0
+    read_timeout: float = 30.0
+    write_timeout: float = 10.0
+    log_level: str = "INFO"
+    log_dir: str | None = None
+    file_log_level: str = "INFO"
+    data_dir: Path = Path(__file__).parent / "data"
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.port <= 65535:
+            raise ValueError("port must be between 0 and 65535")
+        if not 2 <= self.view_distance <= 32:
+            raise ValueError("view_distance must be between 2 and 32")
+        if not 1 <= self.simulation_distance <= 32:
+            raise ValueError("simulation_distance must be between 1 and 32")
+        if self.max_players < 1 or self.chunk_batch_size < 1:
+            raise ValueError("max_players and chunk_batch_size must be positive")
+        if type(self.pending_block_updates) is not int or not 1 <= self.pending_block_updates <= 65536:
+            raise ValueError('pending_block_updates must be1..65536')
+        if not -1 <= self.compression_level <= 9:
+            raise ValueError("compression_level must be between -1 and 9")
+        for field in ("block_store_chunks", "chunk_cache_bytes", "chunk_cache_entries", "frame_cache_bytes", "frame_cache_entries"):
+            if getattr(self, field) < 0:
+                raise ValueError(f"{field} cannot be negative")
+        for field in ("keepalive_interval", "keepalive_timeout", "read_timeout", "write_timeout"):
+            if getattr(self, field) <= 0:
+                raise ValueError(f"{field} must be positive")

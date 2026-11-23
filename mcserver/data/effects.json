@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "version": "26.1",
+  "protocol": 775,
+  "ids": {
+    "speed": 0,
+    "slowness": 1,
+    "haste": 2,
+    "mining_fatigue": 3,
+    "strength": 4,
+    "instant_health": 5,
+    "instant_damage": 6,
+    "jump_boost": 7,
+    "nausea": 8,
+    "regeneration": 9,
+    "resistance": 10,
+    "fire_resistance": 11,
+    "water_breathing": 12,
+    "invisibility": 13,
+    "blindness": 14,
+    "night_vision": 15,
+    "hunger": 16,
+    "weakness": 17,
+    "poison": 18,
+    "wither": 19,
+    "health_boost": 20,
+    "absorption": 21,
+    "saturation": 22,
+    "glowing": 23,
+    "levitation": 24,
+    "luck": 25,
+    "bad_luck": 26,
+    "slow_falling": 27,
+    "conduit_power": 28,
+    "dolphins_grace": 29,
+    "bad_omen": 30,
+    "hero_of_the_village": 31,
+    "darkness": 32,
+    "trial_omen": 33,
+    "raid_omen": 34,
+    "wind_charged": 35,
+    "weaving": 36,
+    "oozing": 37,
+    "infested": 38,
+    "breath_of_the_nautilus": 39
+  },
+  "living_flags_key": 8,
+  "absorption_key": 17,
+  "damage_tags": {
+    "bypasses_effects": [
+      "minecraft:starve"
+    ],
+    "bypasses_resistance": [
+      "minecraft:generic_kill",
+      "minecraft:out_of_world"
+    ],
+    "is_fire": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ]
+  },
+  "sources": {
+    "entities": "e65d88a15fac5fc090cb2555c8cddaa80d9daf8c554d252680cec60a1d6eefc3",
+    "effects": "4b9af382491bd06aedc5c9ad33ee5f3a57d47aa5b021e83292ab584efedc8e8c",
+    "native_data": "3341d3c35d580de741de68bdfdcaf87e9f7922de1d1fbb9b048a407248b4d9a8"
+  },
+  "urls": [
+    "https://github.com/PrismarineJS/minecraft-data/tree/master/data/pc/26.1",
+    "https://github.com/misode/mcmeta/tree/26.1-data/data/minecraft/tags/damage_type"
+  ]
+}

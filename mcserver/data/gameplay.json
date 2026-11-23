@@ -1,0 +1,39 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "materials": {
+    "air": 0,
+    "stone": 1,
+    "dirt": 10,
+    "grass_block": 9,
+    "sand": 118,
+    "gravel": 124,
+    "water": 86,
+    "bedrock": 85,
+    "oak_log": 137,
+    "oak_leaves": 277,
+    "short_grass": 2248,
+    "poppy": 2324,
+    "dandelion": 2321
+  },
+  "items": {
+    "air": 0,
+    "stone": 1,
+    "grass_block": 27,
+    "dirt": 28,
+    "bedrock": 58,
+    "sand": 59,
+    "gravel": 63,
+    "oak_log": 134,
+    "oak_leaves": 182,
+    "short_grass": 202,
+    "dandelion": 229,
+    "poppy": 233
+  },
+  "sources": {
+    "blocks.json": "573e172619f3c1ca64e15d07799ab646e1fd9ad19d759d9ceca65ac4fc7440a9",
+    "items.json": "0d085dbf8a6fa129b94f696b77286d65ce7b04476eab398492558ab03cc1c45e",
+    "protocol.json": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3"
+  },
+  "source_url": "https://github.com/PrismarineJS/minecraft-data/tree/master/data/pc/26.1"
+}

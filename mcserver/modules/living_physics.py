@@ -1,0 +1,216 @@
+"""Explicitly tracked terrestrial entities; one lazy, bounded motion worker."""
+import asyncio
+from collections import deque
+from dataclasses import dataclass
+import math
+import time
+
+from ..events import BlocksChangedEvent,PlayerJoinEvent,EntityDeathEvent
+from ..world.living_physics import LivingPhysics
+
+
+@dataclass(slots=True)
+class _Body:
+    solver: object
+    queued: bool = False
+    blocked: bool = False
+
+
+class LivingPhysicsModule:
+    """Attach with track(entity). Untracked living entities remain stationary.
+
+    Max_steps bounds bodies per turn, not a hard time budget. Network refresh
+    is batched once per changed instance. Sleeping bodies have no timer. Raw
+    storage edits require wake(entity); committed gameplay edits wake nearby
+    bodies automatically. No fluids, step-up, mob AI or natural spawning here.
+    """
+    def __init__(self,entities,*,max_entities=256,max_steps=32,work_ms=3.,auto_tick=True,interval=.05,clock=time.monotonic):
+        if type(max_entities) is not int or not 1<=max_entities<=4096:raise ValueError('max_entities must be 1..4096')
+        if type(max_steps) is not int or not 1<=max_steps<=256:raise ValueError('max_steps must be 1..256')
+        if not math.isfinite(interval) or not .01<=interval<=1:raise ValueError('interval must be .01..1')
+        if not math.isfinite(work_ms) or not .1<=work_ms<=50:raise ValueError('work_ms must be .1..50')
+        self.entities=entities;self.max_entities=max_entities;self.max_steps=max_steps
+        self.auto_tick=bool(auto_tick);self.interval=interval;self.clock=clock
+        self.work_ms=work_ms
+        self._bodies={};self._queue=deque();self._worker=None;self._stepping=False
+        self._active=False;self._context=None;self.worker_error=None
+        self._driver=None
+
+    def setup(self,context):
+        parent=self.entities._context
+        if self._active or not self.entities._active or parent is None or parent.server is not context.server:
+            raise ValueError('install the living entity provider on this server first')
+        if self.entities._motion is not None:raise ValueError('entity provider already has a motion policy')
+        self._active=True;self._context=context;self.entities._motion=self
+        context.add_cleanup(self._clear);context.add_async_cleanup(self.close)
+        context.add_cleanup(parent.add_async_cleanup(context.aclose))
+        context.on(BlocksChangedEvent,self.on_blocks)
+        context.on(PlayerJoinEvent,lambda event:self._ensure_worker())
+        context.on(EntityDeathEvent,lambda event:self.forget(event.entity))
+
+    def _clear(self):
+        self._active=False
+        if self.entities._motion is self:self.entities._motion=None
+
+    def tracked(self,entity):return entity in self._bodies
+
+    def resize(self,entity,width,height):
+        body=self._bodies.get(entity)
+        if body is None:return False
+        old=body.solver
+        body.solver=LivingPhysics(width,height,gravity=old.gravity,friction=old.friction,max_cells=old.max_cells)
+        self.wake(entity)
+        return True
+
+    def track(self,entity,*,gravity=.08,friction=.6):
+        if not self._active or not self.entities.contains(entity) or entity.dead:raise ValueError('active living entity required')
+        if entity in self._bodies:return False
+        if len(self._bodies)>=self.max_entities:raise MemoryError('living physics budget reached')
+        solver=LivingPhysics(entity.width,entity.height,gravity=gravity,friction=friction)
+        self._bodies[entity]=_Body(solver);self.wake(entity);return True
+
+    def forget(self,entity):
+        body=self._bodies.pop(entity,None)
+        if body is None:return False
+        if self._driver is not None:self._driver.forget(entity)
+        if body.queued:
+            self._queue.remove(entity)
+        if entity.velocity!=(0.,0.,0.) or entity.on_ground:
+            entity._velocity=(0.,0.,0.);entity._on_ground=False;entity._revision+=1
+        if not self._bodies:
+            self._bodies.clear();self._queue=deque()
+        return True
+
+    def wake(self,entity,*,reset=False):
+        body=self._bodies.get(entity)
+        if not self._active or body is None or not self.entities.contains(entity) or entity.dead:return False
+        if reset:entity._velocity=(0.,0.,0.);entity._on_ground=False
+        body.blocked=False
+        if not body.queued:
+            if entity.on_ground and entity.velocity==(0.,0.,0.):
+                entity._on_ground=False;entity._revision+=1
+            body.queued=True;self._queue.append(entity)
+        self._ensure_worker();return True
+
+    def velocity(self,entity,value):
+        value=tuple(value)
+        if len(value)!=3 or not all(math.isfinite(v) and abs(v)<=4 for v in value):raise ValueError('velocity requires three finite values in -4..4')
+        if not self.tracked(entity) or not self.entities.contains(entity) or entity.dead:return False
+        entity._velocity=value;entity._revision+=1;self.wake(entity);return True
+
+    def knockback(self,entity,direction,*,strength=.4,resistance=0.):
+        direction=tuple(direction)
+        if len(direction)!=2 or not all(math.isfinite(v) for v in direction):raise ValueError('finite horizontal direction required')
+        if not math.isfinite(strength) or not 0<=strength<=2 or not math.isfinite(resistance) or not 0<=resistance<=1:
+            raise ValueError('strength must be 0..2; resistance must be 0..1')
+        if not self.tracked(entity) or not self.entities.contains(entity) or entity.dead:return False
+        value=LivingPhysics.knockback(entity.velocity,direction,strength,entity.on_ground,resistance)
+        if value==entity.velocity:return False
+        entity._velocity=value;entity._revision+=1;self.wake(entity);return True
+
+    def push(self,entity,delta):
+        """Bounded additive impulse, including projectile and fishing pulls."""
+        delta=tuple(delta)
+        if len(delta)!=3 or not all(math.isfinite(v) and abs(v)<=4 for v in delta):raise ValueError('finite push in -4..4 required')
+        if not self.tracked(entity) or not self.entities.contains(entity) or entity.dead:return False
+        value=tuple(a+b for a,b in zip(entity.velocity,delta))
+        # Derived impulses may exceed the public setter's limit. The solver's
+        # swept-cell budget still bounds collision work before any world reads.
+        entity._velocity=value;entity._revision+=1;self.wake(entity);return True
+
+    def on_blocks(self,event):
+        for entity in tuple(self._bodies):
+            if entity.instance is not event.instance:continue
+            x,y,z=entity.position;r=entity.width/2+1
+            if any(abs(pos[0]+.5-x)<=r and y-2<=pos[1]<=y+entity.height+1 and abs(pos[2]+.5-z)<=r
+                   for pos,*_ in event.changes):self.wake(entity)
+
+    async def step(self):
+        if not self._active or self._stepping:return 0
+        self._stepping=True;worlds=set();cache={};processed=0;started=time.perf_counter()
+        try:
+            for _ in range(min(self.max_steps,len(self._queue))):
+                if processed and (time.perf_counter()-started)*1000>=self.work_ms:break
+                entity=self._queue.popleft();body=self._bodies.get(entity)
+                if body is None:continue
+                body.queued=False
+                if not self.entities.contains(entity) or entity.dead:self.forget(entity);continue
+                try:
+                    if self._driver is not None:self._driver.drive(entity)
+                    point,velocity,grounded,resting=body.solver.move(entity.instance,entity.position,entity.velocity,cache,on_ground=entity.on_ground)
+                except BaseException:
+                    # The source may fail before a motion commit. Keep this
+                    # body reachable by resume(), not stranded off the queue.
+                    self.wake(entity)
+                    raise
+                processed+=1;body.blocked=resting and not grounded
+                encoder=entity.instance.encoder
+                if point[1]<encoder.min_y:
+                    self.entities._retire(entity);worlds.add(entity.instance);continue
+                if abs(point[0])>=30000000 or abs(point[2])>=30000000 or point[1]>=encoder.min_y+encoder.height:
+                    point=entity.position;velocity=(0.,0.,0.);resting=True;grounded=False
+                if (point,velocity,grounded)!=(entity.position,entity.velocity,entity.on_ground):
+                    old_cell=self.entities._cell(entity)
+                    entity._position,entity._velocity,entity._on_ground=point,velocity,grounded
+                    age=getattr(self.entities,'_age_service',None)
+                    if age is not None:age.update(entity)
+                    entity._revision+=1;new_cell=self.entities._cell(entity);worlds.add(entity.instance)
+                    if old_cell!=new_cell:
+                        self.entities._unindex(entity,key=old_cell);self.entities._index(entity,key=new_cell)
+                    self.entities._cell_changed(entity,old_cell,new_cell)
+                if not resting:self.wake(entity)
+            # Scratch collision states must not live across network callbacks.
+            cache.clear()
+            for world in worlds:
+                if self._active:await self.entities.refresh(instance=world)
+            return processed
+        finally:self._stepping=False
+
+    def _ensure_worker(self):
+        if self._active and self.auto_tick and self.worker_error is None and self._queue and self._worker is None:
+            try:loop=asyncio.get_running_loop()
+            except RuntimeError:return # track() may run while constructing an application
+            self._worker=loop.create_task(self._run(),name='living-physics')
+            self._worker.add_done_callback(self._finished)
+
+    def _finished(self,task):
+        # Also handles cancellation before the coroutine's first instruction.
+        if self._worker is task:
+            self._worker=None
+            if task.cancelled() and self._active:
+                self.worker_error='CancelledError: motion worker cancelled; use resume()'
+
+    async def _run(self):
+        try:
+            while self._active and self.auto_tick and self._queue:
+                start=self.clock();await self.step()
+                if self._queue:await asyncio.sleep(max(0.,self.interval-(self.clock()-start)))
+        except asyncio.CancelledError:
+            if self._active:self.worker_error='CancelledError: motion worker cancelled; use resume()'
+            raise
+        except Exception as error:
+            self.worker_error=f'{type(error).__name__}: {error}'
+            from ..log import get_logger
+            get_logger('living_physics').exception('Living physics stopped; use resume() after repair')
+        finally:self._worker=None
+
+    def resume(self):
+        self.worker_error=None;self._ensure_worker()
+
+    async def close(self):
+        self._clear();worker=self._worker
+        reentrant=self.entities._sending.get(asyncio.current_task())
+        if worker is not None and worker is not asyncio.current_task():
+            # A writer callback may close the parent while this worker awaits
+            # replication. Do not cancel/await the task awaiting that callback.
+            if reentrant is None:
+                worker.cancel();await asyncio.gather(worker,return_exceptions=True)
+                if self._worker is worker:self._worker=None
+        if reentrant is not None:
+            self.entities._viewers.pop(reentrant,None)
+            await reentrant.connection.close()
+        worlds={entity.instance for entity in self._bodies}
+        for entity in tuple(self._bodies):self.forget(entity)
+        self._queue.clear()
+        for world in worlds:
+            if self.entities._active:await self.entities.refresh(instance=world)

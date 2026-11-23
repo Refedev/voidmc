@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcserver-framework"
+version = "0.2.0"
+description = "A small modular Minecraft Java 26.1 protocol framework"
+requires-python = ">=3.15"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/BestMarker/voidmc"
+
+[project.scripts]
+mcserver-demo = "mcserver.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["mcserver*"]
+
+[tool.setuptools.package-data]
+mcserver = ["data/*.json", "data/*.bin"]

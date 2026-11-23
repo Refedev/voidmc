@@ -1,0 +1,86 @@
+{
+  "source_url": "https://github.com/PrismarineJS/minecraft-data/blob/master/data/pc/26.1/protocol.json",
+  "source_sha256": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+  "items_sha256": "0d085dbf8a6fa129b94f696b77286d65ce7b04476eab398492558ab03cc1c45e",
+  "method": "independent target-schema field assertions and standard struct/VarInt encoding; no project imports",
+  "break_animation_id": 5,
+  "break_animation": [
+    {
+      "entity_id": 300,
+      "position": [
+        -17,
+        -64,
+        32
+      ],
+      "stage": -1,
+      "hex": "ac02fffffbc000020fc0ff"
+    },
+    {
+      "entity_id": 1,
+      "position": [
+        33554431,
+        319,
+        -33554432
+      ],
+      "stage": 9,
+      "hex": "017fffffe00000013f09"
+    }
+  ],
+  "items": {
+    "stone": 1,
+    "dirt": 28,
+    "cobblestone": 35,
+    "oak_sapling": 49,
+    "sand": 59,
+    "diamond_ore": 78,
+    "oak_log": 134,
+    "oak_leaves": 182,
+    "poppy": 233,
+    "oak_slab": 271,
+    "decorated_pot": 320,
+    "snow": 338,
+    "sunflower": 525,
+    "large_fern": 530,
+    "oak_door": 781,
+    "apple": 894,
+    "diamond": 899,
+    "wooden_pickaxe": 914,
+    "wooden_axe": 915,
+    "golden_pickaxe": 929,
+    "iron_sword": 932,
+    "iron_pickaxe": 934,
+    "diamond_pickaxe": 939,
+    "stick": 947,
+    "string": 949,
+    "wheat_seeds": 952,
+    "wheat": 953,
+    "diamond_helmet": 971,
+    "bucket": 1013,
+    "water_bucket": 1014,
+    "snowball": 1017,
+    "red_bed": 1101,
+    "shears": 1106,
+    "beehive": 1381,
+    "copper_golem_statue": 1493
+  },
+  "slots": [
+    {
+      "name": "diamond_pickaxe",
+      "count": 1,
+      "component": "damage",
+      "value": 300,
+      "slot_hex": "01ab07010003ac02",
+      "untrusted_hex": "01ab0701000302ac02"
+    },
+    {
+      "name": "copper_golem_statue",
+      "count": 2,
+      "component": "block_state",
+      "value": {
+        "copper_golem_pose": "sitting"
+      },
+      "slot_hex": "02d50b01004c0111636f707065725f676f6c656d5f706f73650773697474696e67",
+      "untrusted_hex": "02d50b01004c1b0111636f707065725f676f6c656d5f706f73650773697474696e67"
+    }
+  ]
+}

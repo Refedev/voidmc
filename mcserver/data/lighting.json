@@ -1,0 +1,43 @@
+{
+  "minecraft": "26.1",
+  "protocol": 775,
+  "states": 29873,
+  "face_count": 46,
+  "pattern_count": 53,
+  "heightmap_types": [
+    {
+      "name": "WORLD_SURFACE",
+      "wire_id": 1
+    },
+    {
+      "name": "MOTION_BLOCKING",
+      "wire_id": 4
+    },
+    {
+      "name": "MOTION_BLOCKING_NO_LEAVES",
+      "wire_id": 5
+    }
+  ],
+  "directions": [
+    "DOWN",
+    "UP",
+    "NORTH",
+    "SOUTH",
+    "WEST",
+    "EAST"
+  ],
+  "sources": {
+    "client_jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+    "version_manifest_sha256": "d63c16888c78337e48a18393b8068a9373903dc662880b3f5ca510731df6215e",
+    "exporter_sha256": "edd86a04a0c162f7fec1cbc40b126c740f0ad33b48e77933b09154fc5f6ddc7a",
+    "native_edges_verified": 537714,
+    "method": "Executed26.1 block registry bootstrap and metadata predicates; no world/server/GUI or native world light-engine simulation; ordinary JDK, no REA Evidence"
+  },
+  "data_sha256": {
+    "light_properties.bin": "bc84fba99ec78b8da0c989d50873f3224dc8839c87cf2a7a97ac9736377d1509",
+    "light_height_flags.bin": "998678c4df6ef303ac7fa2fda37fcfc926ada1b43371c78b0629d4a221d45e0e",
+    "light_face_occlusion.bin": "d1e61715501c5d2e28ab67df26bc81b46aeb1f51d92ebb92d47ac8b672b14193",
+    "light_patterns.bin": "9a0e14867a3fa923834a8a7dceee7c5c468fae4efb5fbc1f4809b4330f0d6663",
+    "state_light_patterns.bin": "6f6dbcf35e494fc62a933b67f11164e67d7d73485c1c3bf322c02faf5655be38"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "player_entity_id": 155,
+  "metadata_keys": {
+    "shared_flags": 0,
+    "pose": 6,
+    "player_main_hand": 15,
+    "player_mode_customisation": 16,
+    "health": 9
+  },
+  "metadata_types": {
+    "byte": 0,
+    "float": 3,
+    "pose": 20,
+    "humanoid_arm": 42
+  },
+  "dying_pose": 7,
+  "sources": {
+    "entities.json": "e65d88a15fac5fc090cb2555c8cddaa80d9daf8c554d252680cec60a1d6eefc3",
+    "protocol.json": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3"
+  },
+  "source_url": "https://github.com/PrismarineJS/minecraft-data/tree/master/data/pc/26.1",
+  "auxiliary_revision": "Minestom/Minestom 2026.05.17c-26.1.1 / 0b55f3c1759dcbb5bbcec01a0a3354dd0938b379",
+  "auxiliary_sources": {
+    "EntityPose.java": "42674bff1c89d6d8cbc18f5946682ebe2c4cc3341076cbf03625880d9638cd5f",
+    "MetadataDef.java": "28a14560c59e088230f686f1db24e88c250b406942cbf57d4e7f6c66e69c5bd9",
+    "EquipmentSlot.java": "a0e3b7751c2b901660eda8b1bb2946da311836268dec55cf0d61fbfd52b1f38c",
+    "EntityAnimationPacket.java": "396c8a338c5681b0d264db896d0b905d37f7e482e64d9b777494f1f9e0455736"
+  }
+}

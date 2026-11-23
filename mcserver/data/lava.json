@@ -1,0 +1,23 @@
+{
+  "minecraft": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "exporter_sha256": "714a2b3b8f90877ac6b9ee0f1c84a045befcf8380ddcbc3ca0d7495f5e12a700",
+  "native_sha256": "ccf651aab9c0f62d1b5a0bf329f2f5b4a6c788eab271851ab71383578d001283",
+  "states": 29873,
+  "environment": {
+    "false": [
+      30,
+      2,
+      2
+    ],
+    "true": [
+      10,
+      4,
+      1
+    ]
+  },
+  "source_conversion": false,
+  "host_sha256": "0dfc84270a446c682dff018d23c5eac5c5b5f3ffd6f2499e8d90b458dd34875c",
+  "fizz": 1501
+}

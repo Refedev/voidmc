@@ -1,0 +1,35 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "player_width": 0.6,
+  "player_height": 1.8,
+  "health_key": 9,
+  "absorption_key": 17,
+  "dying_pose": 7,
+  "death_status": 3,
+  "attributes": {
+    "generic.armor": 0,
+    "generic.armor_toughness": 1,
+    "generic.attack_damage": 2,
+    "generic.attack_speed": 4,
+    "generic.max_health": 19
+  },
+  "sources": {
+    "protocol.json": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+    "entities.json": "e65d88a15fac5fc090cb2555c8cddaa80d9daf8c554d252680cec60a1d6eefc3",
+    "items.json": "0d085dbf8a6fa129b94f696b77286d65ce7b04476eab398492558ab03cc1c45e",
+    "minestom/EntityPose.java": "42674bff1c89d6d8cbc18f5946682ebe2c4cc3341076cbf03625880d9638cd5f",
+    "vitals-reference/EntityStatuses.java": "d6ee13532932ae207108e4c309f0bee8b8e74c10a854baa2ae54d3a29ebbf68c",
+    "vitals-reference/item_components.json": "eb0a3f11620d86af05c93678fd5eb3245c2a7bec2e3064bdd4243fda780f15a9",
+    "vitals-reference/RespawnPacket.java": "92ba1b7b6db2df64a2cacfd0f96189865776da60126736d8d0e126e94b98acfc",
+    "vitals-reference/DamageEventPacket.java": "9aad93801a1e11f331b84ec462c6a8ebd6f3ae7b91380cdc18b98744a78e871f",
+    "vitals-reference/Player.java": "c2d2a2ba199f5edb459bff48577782867630ef10b886b2d40ec784192092228f"
+  },
+  "source_urls": [
+    "https://github.com/PrismarineJS/minecraft-data/tree/master/data/pc/26.1",
+    "https://github.com/misode/mcmeta/tree/26.1-summary/item_components",
+    "https://github.com/Minestom/Minestom/tree/0b55f3c1759dcbb5bbcec01a0a3354dd0938b379/src/main/java/net/minestom/server"
+  ],
+  "combat_record_size": 22,
+  "item_count": 1506
+}

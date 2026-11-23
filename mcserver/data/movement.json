@@ -1,0 +1,42 @@
+{
+  "poses": {
+    "crouching": [
+      0.6,
+      1.5
+    ],
+    "dying": [
+      0.2,
+      0.2
+    ],
+    "fall_flying": [
+      0.6,
+      0.6
+    ],
+    "sleeping": [
+      0.2,
+      0.2
+    ],
+    "spin_attack": [
+      0.6,
+      0.6
+    ],
+    "standing": [
+      0.6,
+      1.8
+    ],
+    "swimming": [
+      0.6,
+      0.6
+    ]
+  },
+  "attributes": {
+    "step_height": 0.6,
+    "fall_damage_multiplier": 1.0,
+    "safe_fall_distance": 3.0
+  },
+  "minecraft": "26.1",
+  "protocol": 775,
+  "client_jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "exporter_sha256": "2a4a267f7f9d75889de5b5514090ca08e96cba7e76c49b97823bd085470af13f",
+  "evidence": "Native Avatar pose table and attribute defaults; no world/movement execution"
+}

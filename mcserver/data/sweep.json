@@ -1,0 +1,43 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "swords": [
+    912,
+    917,
+    922,
+    927,
+    932,
+    937,
+    942
+  ],
+  "particle": 67,
+  "movement_speed": 0.10000000149011612,
+  "swept_box": [
+    1.0,
+    0.25,
+    1.0
+  ],
+  "distance_squared": 9.0,
+  "extra_knockback": 0.4000000059604645,
+  "sweeping_edge": 3,
+  "ratio": {
+    "type": "minecraft:fraction",
+    "denominator": {
+      "type": "minecraft:linear",
+      "base": 2.0,
+      "per_level_above_first": 1.0
+    },
+    "numerator": {
+      "type": "minecraft:linear",
+      "base": 1.0,
+      "per_level_above_first": 1.0
+    }
+  },
+  "sources": {
+    "swords_tag": "ceb7c2a02dc75559eff74dd6211137633adb99e6aaf9dea3760dc11532d963c4",
+    "sweeping_edge": "77fcf58fddeb7df6185b06abaf6b7f3d972165a1d4724080f812f41f2dc659d3",
+    "protocol.json": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+    "items.json": "0d085dbf8a6fa129b94f696b77286d65ce7b04476eab398492558ab03cc1c45e"
+  }
+}

@@ -1,0 +1,200 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "components_sha256": "eb0a3f11620d86af05c93678fd5eb3245c2a7bec2e3064bdd4243fda780f15a9",
+  "unbreaking_sha256": "dc9d0674cbf7945eea245788a5e6c18401be89ff9ab985296f50f55f067d2e69",
+  "bypasses_armor": [
+    "minecraft:cramming",
+    "minecraft:dragon_breath",
+    "minecraft:drown",
+    "minecraft:ender_pearl",
+    "minecraft:fall",
+    "minecraft:fly_into_wall",
+    "minecraft:freeze",
+    "minecraft:generic",
+    "minecraft:generic_kill",
+    "minecraft:in_wall",
+    "minecraft:indirect_magic",
+    "minecraft:magic",
+    "minecraft:on_fire",
+    "minecraft:out_of_world",
+    "minecraft:outside_border",
+    "minecraft:sonic_boom",
+    "minecraft:stalagmite",
+    "minecraft:starve",
+    "minecraft:wither"
+  ],
+  "damages_helmet": [
+    "minecraft:falling_anvil",
+    "minecraft:falling_block",
+    "minecraft:falling_stalactite"
+  ],
+  "is_fire": [
+    "minecraft:campfire",
+    "minecraft:fireball",
+    "minecraft:hot_floor",
+    "minecraft:in_fire",
+    "minecraft:lava",
+    "minecraft:on_fire",
+    "minecraft:unattributed_fireball"
+  ],
+  "damage_resistant": {
+    "82": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "94": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "910": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "911": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "942": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "943": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "944": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "945": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "946": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "979": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "980": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "981": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "982": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "1241": [
+      "minecraft:bad_respawn_point",
+      "minecraft:explosion",
+      "minecraft:fireworks",
+      "minecraft:player_explosion"
+    ],
+    "1260": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "1303": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ],
+    "1337": [
+      "minecraft:campfire",
+      "minecraft:fireball",
+      "minecraft:hot_floor",
+      "minecraft:in_fire",
+      "minecraft:lava",
+      "minecraft:on_fire",
+      "minecraft:unattributed_fireball"
+    ]
+  },
+  "break_status": {
+    "5": 49,
+    "6": 50,
+    "7": 51,
+    "8": 52
+  }
+}

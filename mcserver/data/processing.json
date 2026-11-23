@@ -1,0 +1,528 @@
+{
+  "format": 1,
+  "minecraft": "26.1",
+  "protocol": 775,
+  "recipes": 107,
+  "recipe_types": {
+    "smelting": 73,
+    "smoking": 9,
+    "blasting": 25
+  },
+  "kinds": [
+    "smelting",
+    "blasting",
+    "smoking"
+  ],
+  "stations": [
+    "furnace",
+    "blast_furnace",
+    "smoker"
+  ],
+  "menus": {
+    "furnace": 14,
+    "blast_furnace": 10,
+    "smoker": 22
+  },
+  "display_offset": 1030,
+  "record_size": 12,
+  "items": 1506,
+  "fuel_items": 280,
+  "ingredient_groups": 73,
+  "book_batches": 2,
+  "fuel_rules": [
+    [
+      "add",
+      "item",
+      "lava_bucket",
+      20000
+    ],
+    [
+      "add",
+      "item",
+      "coal_block",
+      16000
+    ],
+    [
+      "add",
+      "item",
+      "blaze_rod",
+      2400
+    ],
+    [
+      "add",
+      "item",
+      "coal",
+      1600
+    ],
+    [
+      "add",
+      "item",
+      "charcoal",
+      1600
+    ],
+    [
+      "add",
+      "tag",
+      "logs",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "bamboo_blocks",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "planks",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "bamboo_mosaic",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "wooden_stairs",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "bamboo_mosaic_stairs",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "wooden_slabs",
+      150
+    ],
+    [
+      "add",
+      "item",
+      "bamboo_mosaic_slab",
+      150
+    ],
+    [
+      "add",
+      "tag",
+      "wooden_trapdoors",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "wooden_pressure_plates",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "wooden_shelves",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "wooden_fences",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "fence_gates",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "note_block",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "bookshelf",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "chiseled_bookshelf",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "lectern",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "jukebox",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "chest",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "trapped_chest",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "crafting_table",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "daylight_detector",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "banners",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "bow",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "fishing_rod",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "ladder",
+      300
+    ],
+    [
+      "add",
+      "tag",
+      "signs",
+      200
+    ],
+    [
+      "add",
+      "tag",
+      "hanging_signs",
+      800
+    ],
+    [
+      "add",
+      "item",
+      "wooden_shovel",
+      200
+    ],
+    [
+      "add",
+      "item",
+      "wooden_sword",
+      200
+    ],
+    [
+      "add",
+      "item",
+      "wooden_spear",
+      200
+    ],
+    [
+      "add",
+      "item",
+      "wooden_hoe",
+      200
+    ],
+    [
+      "add",
+      "item",
+      "wooden_axe",
+      200
+    ],
+    [
+      "add",
+      "item",
+      "wooden_pickaxe",
+      200
+    ],
+    [
+      "add",
+      "tag",
+      "wooden_doors",
+      200
+    ],
+    [
+      "add",
+      "tag",
+      "boats",
+      1200
+    ],
+    [
+      "add",
+      "tag",
+      "wool",
+      100
+    ],
+    [
+      "add",
+      "tag",
+      "wooden_buttons",
+      100
+    ],
+    [
+      "add",
+      "item",
+      "stick",
+      100
+    ],
+    [
+      "add",
+      "tag",
+      "saplings",
+      100
+    ],
+    [
+      "add",
+      "item",
+      "bowl",
+      100
+    ],
+    [
+      "add",
+      "tag",
+      "wool_carpets",
+      67
+    ],
+    [
+      "add",
+      "item",
+      "dried_kelp_block",
+      4001
+    ],
+    [
+      "add",
+      "item",
+      "crossbow",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "bamboo",
+      50
+    ],
+    [
+      "add",
+      "item",
+      "dead_bush",
+      100
+    ],
+    [
+      "add",
+      "item",
+      "short_dry_grass",
+      100
+    ],
+    [
+      "add",
+      "item",
+      "tall_dry_grass",
+      100
+    ],
+    [
+      "add",
+      "item",
+      "scaffolding",
+      50
+    ],
+    [
+      "add",
+      "item",
+      "loom",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "barrel",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "cartography_table",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "fletching_table",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "smithing_table",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "composter",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "azalea",
+      100
+    ],
+    [
+      "add",
+      "item",
+      "flowering_azalea",
+      100
+    ],
+    [
+      "add",
+      "item",
+      "mangrove_roots",
+      300
+    ],
+    [
+      "add",
+      "item",
+      "leaf_litter",
+      100
+    ],
+    [
+      "remove",
+      "tag",
+      "non_flammable_wood",
+      0
+    ]
+  ],
+  "bucket": 1013,
+  "lava_bucket": 1015,
+  "water_bucket": 1014,
+  "wet_sponge": 194,
+  "sources": {
+    "native": {
+      "minecraft": "26.1",
+      "protocol": 775,
+      "artifact_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+      "method": "ordinary JDK javap static evidence; Minecraft not executed; no REA connected",
+      "classes": {
+        "net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity": {
+          "class_sha256": "f197bf5b18e63256ae6f2d7721db2d82df29a9af295cdfa5f6c4f4981fc264a2",
+          "disassembly_sha256": "5daf420c0252397f5e41d500273a525ddb80002d77fc14fb4c34277206e74ca9"
+        },
+        "net.minecraft.world.level.block.entity.FuelValues": {
+          "class_sha256": "848788c166499360d3662a643a05f977c131b670529c47a7d9cc1a852467b8c4",
+          "disassembly_sha256": "5ac0fbff0007a54ddd3085771f8739bc03eb9a2f33344a1fafaa33b809bd758a"
+        },
+        "net.minecraft.world.level.block.entity.FuelValues$Builder": {
+          "class_sha256": "ae3da37edcaaf770cd93fc293f373dccd2cb35cea1b28dd1ee89021c7571ccfe",
+          "disassembly_sha256": "a3fd22efe148cccc18fb87c23f0c2d70b50fbcb2fa177c7c87a0375278a0e3fb"
+        },
+        "net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity": {
+          "class_sha256": "2637419f8bac13e38e8fa7174accbd82286906ce44ef502498de77303b714485",
+          "disassembly_sha256": "fecbc79bd891a137b0675716273d2279fa0b7aa2bf0335d9e98c8f5e696ed730"
+        },
+        "net.minecraft.world.level.block.entity.SmokerBlockEntity": {
+          "class_sha256": "513126fdc45b3c8086db427d853194a6665c607d77fc1ef224c0ca2bc9496eb9",
+          "disassembly_sha256": "81434864cb446a8c0eeb348d4310b09c722764a522112469c7000eb476664083"
+        },
+        "net.minecraft.world.inventory.AbstractFurnaceMenu": {
+          "class_sha256": "3f56d44c0366d96eef5650a739b3204aaece46a305e4801254a30282e4afee53",
+          "disassembly_sha256": "9e3c80f95a7a72deb99c8f08e2a91ac1fb053da42101dbfea4f40954215506ea"
+        },
+        "net.minecraft.world.inventory.FurnaceFuelSlot": {
+          "class_sha256": "e9ebf8a5e36a9d0a1b78b67f42130eac7dccefbadb2d3a15c040de0a30a38935",
+          "disassembly_sha256": "f1e4c470bd5c2488b6e5f9e72de1f14ecf5d2f1de2b53085c36688a678e209c8"
+        },
+        "net.minecraft.world.inventory.FurnaceResultSlot": {
+          "class_sha256": "d748fba6d261c06beccf2463d9d10da62cce85466907cba6f83f806cc8cd4249",
+          "disassembly_sha256": "9a3a5ea101b546b29977220a64435a5715329ca64bfee979b77ab9044c44f206"
+        },
+        "net.minecraft.world.inventory.MenuType": {
+          "class_sha256": "73c4c48aee293e705abb9ff05467e3b8e3ca6f32a3efd376cc3bb9abafe213a2",
+          "disassembly_sha256": "6d55acd3cd1a8033c7abc43051f5bfed6dc3dfdde027b8abcaf2303bd4333b39"
+        },
+        "net.minecraft.world.item.crafting.display.FurnaceRecipeDisplay": {
+          "class_sha256": "d04fb77050df3264d3b825cfc1a731a96f8f296eaa3e39be4f323e9e16906b9a",
+          "disassembly_sha256": "eb9618de7548bf3efbb798e31bc65f9e98a5b2823886a4ed01c16667f4c8f782"
+        },
+        "net.minecraft.world.item.crafting.RecipeBookCategory": {
+          "class_sha256": "24880e5a70bbc6f7533164ba2e044fe8b15f78f5d23450fb2818f50f8046942a",
+          "disassembly_sha256": "c068350aaf106327825f6eb05b7e14b0b74bb5392dea718c655540ac448295f6"
+        },
+        "net.minecraft.world.item.crafting.RecipePropertySet": {
+          "class_sha256": "fe281a6480155e8ea8224ae13a00546fb0a026844115d553971102e59601b847",
+          "disassembly_sha256": "d202a41ca490782a39ed77405e60055a4c950158b091653656567a9925b97354"
+        },
+        "net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity$1": {
+          "class_sha256": "ebdb1657682072b1f99fea0adb6fe1f1d87e87b1235d6882aa08f320166cc197",
+          "disassembly_sha256": "4f242e78bef46dfaa8e16a12b507105184f4a54cd8321ec781b14a0f18d4b10a"
+        },
+        "net.minecraft.world.inventory.AbstractFurnaceMenu$1": {
+          "class_sha256": "b1afcbe375cafb3a87d70da9e4da640599ffa2a835f540eb9b7b3646d8b2e5c4",
+          "disassembly_sha256": "ce2d684bce9fa13f20719fbb31f6f2304cd0f4171410e7a773013bdb68de5c36"
+        },
+        "net.minecraft.recipebook.ServerPlaceRecipe": {
+          "class_sha256": "fec8ba52edfcdb33f2300ad5d1c29d310ded3c9b85b1bc4d12121d7546777b9c",
+          "disassembly_sha256": "2e27c40fe39f15f83b50af6d5717cd8c70eec781455cac20d4e32a9af7da8337"
+        },
+        "net.minecraft.world.entity.player.StackedItemContents": {
+          "class_sha256": "8a000cc60c1869cb6c4c7dd93fc0d299f7edd2a08adcc98cb235c12a5fb7e50d",
+          "disassembly_sha256": "741b00cf468c70eb743a230fcef534a08e1ab0dd6bc05abb00226b281879d6cc"
+        },
+        "net.minecraft.world.entity.player.Inventory": {
+          "class_sha256": "332a2b01f01609ba61b60f4e21b8d842083798b3eb863807a43ffd740ddaadc3",
+          "disassembly_sha256": "113f1d51d45513aba579914e3713017e866d67d8a82d9fb0ddc517462065fa2b"
+        }
+      },
+      "sources": {
+        "Paper-AbstractFurnaceBlockEntity.patch": {
+          "url": "https://raw.githubusercontent.com/PaperMC/Paper/ver/26.1.2/paper-server/patches/sources/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java.patch",
+          "sha256": "6d20831117c3d7817230667dbaad2d85341b665814c4c8571248fc1be097e6d9"
+        },
+        "Paper-FurnaceResultSlot.patch": {
+          "url": "https://raw.githubusercontent.com/PaperMC/Paper/ver/26.1.2/paper-server/patches/sources/net/minecraft/world/inventory/FurnaceResultSlot.java.patch",
+          "sha256": "0ed983943622242af9d06d9a2bbe5d6ea0b7051162587929e21d9572dfe1ce19"
+        },
+        "WindowPropertyPacket.java": {
+          "url": "https://raw.githubusercontent.com/Minestom/Minestom/0b55f3c1759dcbb5bbcec01a0a3354dd0938b379/src/main/java/net/minestom/server/network/packet/server/play/WindowPropertyPacket.java",
+          "sha256": "93f99ef2ae915560565591b81348e6371928cedc5dbaf4e173ab54d01ff4c201"
+        }
+      }
+    },
+    "tags_sha256": "26b83edd2a930e767a760b7ef2264e0585180af01d24db95ad7111362c82eac8",
+    "items_sha256": "0d085dbf8a6fa129b94f696b77286d65ce7b04476eab398492558ab03cc1c45e",
+    "protocol_sha256": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+    "recipes_sha256": "57454bac449a3ac8349bd7cb78244dacf1f64b1ea2402bfe1265f178f17c91de"
+  },
+  "urls": [
+    "https://github.com/PrismarineJS/minecraft-data/tree/master/data/pc/26.1",
+    "https://github.com/misode/mcmeta/tree/26.1-data/data/minecraft/recipe"
+  ]
+}

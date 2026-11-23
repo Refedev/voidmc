@@ -1,0 +1,55 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "edible": [
+    2248,
+    2249,
+    2252,
+    2253
+  ],
+  "grass": [
+    8,
+    9
+  ],
+  "grass_default": 9,
+  "dirt": 10,
+  "dyes": {
+    "1067": 0,
+    "1068": 1,
+    "1069": 2,
+    "1070": 3,
+    "1071": 4,
+    "1072": 5,
+    "1073": 6,
+    "1074": 7,
+    "1075": 8,
+    "1076": 9,
+    "1077": 10,
+    "1078": 11,
+    "1079": 12,
+    "1080": 13,
+    "1081": 14,
+    "1082": 15
+  },
+  "dye_sound": "minecraft:item.dye.use",
+  "adult_bound": 500,
+  "baby_bound": 25,
+  "ai_step": 0.1,
+  "consume_seconds": 1.7,
+  "cycle_seconds": 2.0,
+  "status": 10,
+  "growth_seconds": 60,
+  "sources": {
+    "net/minecraft/world/entity/ai/goal/EatBlockGoal.class": "fd03306bc5fcceafcbaf7744f51f2cc75b3690475305a343c66d376457ef4907",
+    "net/minecraft/world/entity/ai/goal/Goal.class": "f00a86bae1fdb0261a9e01173dd05edd1ed31fc81f2414746e8c314742297c53",
+    "net/minecraft/world/entity/ai/goal/GoalSelector.class": "bdb9c803e1e775f693cfd338eae58ef2b1760550a052aa7b908731e791e2be0b",
+    "net/minecraft/world/entity/Mob.class": "ac4eb2d5c5e4b73e8c02fdaa97add830cecd59b56266f5dc23ce954406ecd698",
+    "net/minecraft/world/entity/player/Player.class": "15750777d6e1350ebc84cfd636c033e8690f8789e80990f552069c32982566ae",
+    "net/minecraft/world/entity/animal/sheep/Sheep.class": "9e20db9b6870196f28db4e8653a917a066b20e24a95096fca0cb386d4bafbdbd",
+    "net/minecraft/world/item/DyeItem.class": "4aee3678ee1e8a388f312402be875bec2d9db052080fa3cc9a6806645aa80bd8",
+    "data/minecraft/tags/block/edible_for_sheep.json": "bd5e054d8a8833a0dd829316196eeb43e9b5ae80d55b0986f26ac6240233cba6"
+  },
+  "probe_sha256": "05e7459da9f624cbe4f67b79e234a1362330ced05b5e8032cfee021e6e567a00",
+  "output_sha256": "6a1867087abca4b94486404424d2d8cdd729f620bc1219488d3f2b063f925cfd"
+}

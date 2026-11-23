@@ -1,0 +1,110 @@
+{
+  "coal_ore": [
+    "coal",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "copper_ore": [
+    "raw_copper",
+    2,
+    5,
+    "ore_drops"
+  ],
+  "deepslate_coal_ore": [
+    "coal",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "deepslate_copper_ore": [
+    "raw_copper",
+    2,
+    5,
+    "ore_drops"
+  ],
+  "deepslate_diamond_ore": [
+    "diamond",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "deepslate_emerald_ore": [
+    "emerald",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "deepslate_gold_ore": [
+    "raw_gold",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "deepslate_iron_ore": [
+    "raw_iron",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "deepslate_lapis_ore": [
+    "lapis_lazuli",
+    4,
+    9,
+    "ore_drops"
+  ],
+  "deepslate_redstone_ore": [
+    "redstone",
+    4,
+    5,
+    "uniform_bonus_count"
+  ],
+  "diamond_ore": [
+    "diamond",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "emerald_ore": [
+    "emerald",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "gold_ore": [
+    "raw_gold",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "iron_ore": [
+    "raw_iron",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "lapis_ore": [
+    "lapis_lazuli",
+    4,
+    9,
+    "ore_drops"
+  ],
+  "nether_gold_ore": [
+    "gold_nugget",
+    2,
+    6,
+    "ore_drops"
+  ],
+  "nether_quartz_ore": [
+    "quartz",
+    1,
+    1,
+    "ore_drops"
+  ],
+  "redstone_ore": [
+    "redstone",
+    4,
+    5,
+    "uniform_bonus_count"
+  ]
+}

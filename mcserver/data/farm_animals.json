@@ -1,0 +1,84 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "species": {
+    "pig": {
+      "food": [
+        1228,
+        1229,
+        1288
+      ],
+      "speed": 0.25,
+      "health": 10.0,
+      "step": 0.6,
+      "jump": 0.41999998688697815
+    },
+    "cow": {
+      "food": [
+        953
+      ],
+      "speed": 0.20000000298023224,
+      "health": 10.0,
+      "step": 0.6,
+      "jump": 0.41999998688697815
+    },
+    "mooshroom": {
+      "food": [
+        953
+      ],
+      "speed": 0.20000000298023224,
+      "health": 10.0,
+      "step": 0.6,
+      "jump": 0.41999998688697815
+    },
+    "sheep": {
+      "food": [
+        953
+      ],
+      "speed": 0.23000000417232513,
+      "health": 8.0,
+      "step": 0.6,
+      "jump": 0.41999998688697815
+    },
+    "chicken": {
+      "food": [
+        952,
+        1110,
+        1109,
+        1289,
+        1286,
+        1287
+      ],
+      "speed": 0.25,
+      "health": 4.0,
+      "step": 0.6,
+      "jump": 0.41999998688697815
+    }
+  },
+  "love_ticks": 600,
+  "breed_ticks": 60,
+  "breed_distance": 3.0,
+  "search_radius": 8.0,
+  "cooldown_ticks": 6000,
+  "heart_status": 18,
+  "xp_min": 1,
+  "xp_max": 7,
+  "sources": {
+    "data/minecraft/pig_sound_variant/classic.json": "64527390082b832e7e3b98263a1cb93470ce0057317f9bf6e5f984ad14058f6e",
+    "net/minecraft/world/entity/animal/Animal.class": "09dc1f620085c68797847badce0cdce14206a93e5eaeb1fede4b03667a9c0f3b",
+    "net/minecraft/world/entity/AgeableMob.class": "085ca58e9c7917e1b49c12a928e5bf249073ab30a6688b928b924bf8b25fa124",
+    "net/minecraft/world/entity/ai/goal/BreedGoal.class": "875d365a3301c58f2d55eb52ee25917bd0b18eb3fb5c0d9c683d0887df5126ed",
+    "data/minecraft/tags/item/pig_food.json": "baa0cd32d32c9c9280f3160066705d714e5d3958d4e9fae13daa567181c1b3ac",
+    "data/minecraft/tags/item/cow_food.json": "738f6fea58ccc54211ea33b9482a19108fb26a930e475566be060f7b21d8e3c5",
+    "data/minecraft/tags/item/sheep_food.json": "738f6fea58ccc54211ea33b9482a19108fb26a930e475566be060f7b21d8e3c5",
+    "data/minecraft/tags/item/chicken_food.json": "50489663e4790fe35119e611c7e1365f64bdd4c742dc4b765ca84d380904dd4b"
+  },
+  "pig_eating": {
+    "adult": "minecraft:entity.pig.eat",
+    "baby": "minecraft:entity.baby_pig.eat"
+  },
+  "probe_sha256": "38765dcf0f0a1edd90124f3aef7387e3345b5ed8ccd3d3f992d0aa95976211a5",
+  "output_sha256": "19222e4ef9220e3958e7bf289db73d164bcac272f505d0d501b2096e52130132",
+  "scope": "Food tags and movement attributes from jar. Animal/BreedGoal/AgeableMob constants inspected in pinned bytecode."
+}

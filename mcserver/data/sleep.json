@@ -1,0 +1,536 @@
+{
+  "pose": [
+    6,
+    20,
+    2,
+    0
+  ],
+  "location": [
+    14,
+    11
+  ],
+  "wake": 2,
+  "action": 0,
+  "duration": 100,
+  "dimensions": [
+    0.6,
+    1.8
+  ],
+  "offsets": [
+    [
+      "north",
+      "east",
+      [
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          0,
+          -1
+        ],
+        [
+          1,
+          -1
+        ]
+      ],
+      [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ]
+    ],
+    [
+      "north",
+      "west",
+      [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          2
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          -1
+        ],
+        [
+          0,
+          -1
+        ],
+        [
+          -1,
+          -1
+        ]
+      ],
+      [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ]
+    ],
+    [
+      "east",
+      "south",
+      [
+        [
+          0,
+          1
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -2,
+          1
+        ],
+        [
+          -2,
+          0
+        ],
+        [
+          -2,
+          -1
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          0,
+          -1
+        ],
+        [
+          1,
+          -1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      [
+        [
+          0,
+          0
+        ],
+        [
+          -1,
+          0
+        ]
+      ]
+    ],
+    [
+      "east",
+      "north",
+      [
+        [
+          0,
+          -1
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          -2,
+          -1
+        ],
+        [
+          -2,
+          0
+        ],
+        [
+          -2,
+          1
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          -1
+        ]
+      ],
+      [
+        [
+          0,
+          0
+        ],
+        [
+          -1,
+          0
+        ]
+      ]
+    ],
+    [
+      "south",
+      "west",
+      [
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          -1,
+          -2
+        ],
+        [
+          0,
+          -2
+        ],
+        [
+          1,
+          -2
+        ],
+        [
+          1,
+          -1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          -1,
+          1
+        ]
+      ],
+      [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          -1
+        ]
+      ]
+    ],
+    [
+      "south",
+      "east",
+      [
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          -1
+        ],
+        [
+          1,
+          -2
+        ],
+        [
+          0,
+          -2
+        ],
+        [
+          -1,
+          -2
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          -1
+        ]
+      ]
+    ],
+    [
+      "west",
+      "north",
+      [
+        [
+          0,
+          -1
+        ],
+        [
+          1,
+          -1
+        ],
+        [
+          2,
+          -1
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          -1
+        ]
+      ],
+      [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    ],
+    [
+      "west",
+      "south",
+      [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          2,
+          -1
+        ],
+        [
+          1,
+          -1
+        ],
+        [
+          0,
+          -1
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          -1,
+          0
+        ],
+        [
+          -1,
+          1
+        ]
+      ],
+      [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    ]
+  ],
+  "monsters": [
+    "bogged",
+    "cave_spider",
+    "creeper",
+    "drowned",
+    "evoker",
+    "husk",
+    "skeleton",
+    "spider",
+    "stray",
+    "witch",
+    "zombie"
+  ],
+  "minecraft": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "exporter_sha256": "550ee497b6a41a388e641eaf89bfad00ec2a0f090f8cf3bdfb35a62108bb1de0",
+  "native_sha256": "f9d6ccb87a01c201b872ba3b15f4931c3c1adbffbb98f0f3de38d9828e2c81fc",
+  "flags_sha256": "b208381f2f0c94e132127b721911bed03c46c49be14f46897abade7f1bc71fce",
+  "sky_sha256": "312cdf340ab713c10f91dee5444819821e4d8b77ac95a6f7d83f85bdd0e880a9",
+  "sources": {
+    "timeline/day": "1865579a8d8c80a8cbb1d444a062f316fb0b354eda7d50d24a7b9692592558da",
+    "dimension_type/overworld": "6eae9bf6b62d39e39f3aaf63eb98cb65107a12b11701a195577ed1d77f186392",
+    "dimension_type/overworld_caves": "dc965d978b1f7b7e3e9b742414619e381a724543f4cffc8b699621436e567618",
+    "dimension_type/the_nether": "8f4c62cab82799d8f15ac2bfb341db06b8575ca07a50c71e4bbcf7423967f105",
+    "dimension_type/the_end": "3fc1196686a594629aab6bcfbc1bd77eced8aa0d9271ae3e79d3020f857c639c"
+  },
+  "packet_ids": {
+    "CLIENTBOUND_ANIMATE": 2,
+    "CLIENTBOUND_GAME_EVENT": 38,
+    "CLIENTBOUND_SET_ACTION_BAR_TEXT": 87,
+    "CLIENTBOUND_SET_ENTITY_DATA": 99,
+    "SERVERBOUND_PLAYER_COMMAND": 42
+  },
+  "period": 24000,
+  "dawn": 0,
+  "dark": [
+    12523,
+    23478
+  ],
+  "rules": {
+    "minecraft:overworld": {
+      "can_set_spawn": "always",
+      "can_sleep": "when_dark",
+      "error_message": {
+        "translate": "block.minecraft.bed.no_sleep"
+      }
+    },
+    "minecraft:overworld_caves": {
+      "can_set_spawn": "always",
+      "can_sleep": "when_dark",
+      "error_message": {
+        "translate": "block.minecraft.bed.no_sleep"
+      }
+    },
+    "minecraft:the_nether": {
+      "can_set_spawn": "never",
+      "can_sleep": "never",
+      "explodes": true
+    },
+    "minecraft:the_end": {
+      "can_set_spawn": "never",
+      "can_sleep": "never",
+      "explodes": true
+    }
+  },
+  "missing_reason": 0
+}

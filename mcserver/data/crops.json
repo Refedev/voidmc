@@ -1,0 +1,144 @@
+{
+  "horizontal": [
+    "north",
+    "east",
+    "south",
+    "west"
+  ],
+  "hoe_sound": [
+    "minecraft:item.hoe.till",
+    4,
+    1.0,
+    1.0,
+    16.0
+  ],
+  "roots_item": 267,
+  "meal_item": 1083,
+  "meal_event": [
+    1505,
+    15
+  ],
+  "minecraft": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "source_sha256": "293fddb7f52ddae29c82eff94227c4fc11c39dfe0631bfda7bd475f5ad352f10",
+  "seeds": {
+    "wheat_seeds": [
+      952,
+      "wheat",
+      5311,
+      8
+    ],
+    "beetroot_seeds": [
+      1289,
+      "beetroots",
+      14811,
+      4
+    ],
+    "carrot": [
+      1228,
+      "carrots",
+      10659,
+      8
+    ],
+    "potato": [
+      1229,
+      "potatoes",
+      10667,
+      8
+    ],
+    "pumpkin_seeds": [
+      1109,
+      "pumpkin_stem",
+      8342,
+      8
+    ],
+    "melon_seeds": [
+      1110,
+      "melon_stem",
+      8350,
+      8
+    ],
+    "nether_wart": [
+      1120,
+      "nether_wart",
+      9447,
+      4
+    ]
+  },
+  "hoes": {
+    "916": 59,
+    "921": 190,
+    "926": 131,
+    "931": 32,
+    "936": 250,
+    "941": 1561,
+    "946": 2031
+  },
+  "till": {
+    "dirt": 5319,
+    "grass_block": 5319,
+    "dirt_path": 5319,
+    "coarse_dirt": 10
+  },
+  "tags": {
+    "grows_crops": [
+      "farmland"
+    ],
+    "supports_crops": [
+      "farmland"
+    ],
+    "supports_nether_wart": [
+      "soul_sand"
+    ],
+    "supports_pumpkin_stem": [
+      "farmland"
+    ],
+    "supports_melon_stem": [
+      "farmland"
+    ],
+    "supports_pumpkin_stem_fruit": [
+      "coarse_dirt",
+      "dirt",
+      "farmland",
+      "grass_block",
+      "moss_block",
+      "mud",
+      "muddy_mangrove_roots",
+      "mycelium",
+      "pale_moss_block",
+      "podzol",
+      "rooted_dirt"
+    ],
+    "supports_melon_stem_fruit": [
+      "coarse_dirt",
+      "dirt",
+      "farmland",
+      "grass_block",
+      "moss_block",
+      "mud",
+      "muddy_mangrove_roots",
+      "mycelium",
+      "pale_moss_block",
+      "podzol",
+      "rooted_dirt"
+    ]
+  },
+  "light": {
+    "wheat": 8,
+    "beetroots": 8,
+    "carrots": 8,
+    "potatoes": 8
+  },
+  "washable": [
+    "wheat",
+    "beetroots",
+    "carrots",
+    "potatoes",
+    "pumpkin_stem",
+    "melon_stem",
+    "nether_wart",
+    "attached_pumpkin_stem",
+    "attached_melon_stem"
+  ]
+}

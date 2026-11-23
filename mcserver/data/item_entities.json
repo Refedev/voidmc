@@ -1,0 +1,28 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "entity_type": 71,
+  "width": 0.25,
+  "height": 0.25,
+  "metadata_keys": {
+    "item": 8,
+    "no_gravity": 5
+  },
+  "metadata_types": {
+    "item_stack": 7,
+    "boolean": 8
+  },
+  "sources": {
+    "protocol.json": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+    "entities.json": "e65d88a15fac5fc090cb2555c8cddaa80d9daf8c554d252680cec60a1d6eefc3"
+  },
+  "source_url": "https://github.com/PrismarineJS/minecraft-data/tree/master/data/pc/26.1",
+  "vector_sources": {
+    "lpVec3.js": "646f81e17ef1d3236ef050434c51adeed3f5850acec75dc24c970f91e79aa915",
+    "NetworkBufferTypeImpl.java": "047d5c583bb40d7ae29c1d75316969e004ce83b2e6b5cf6e773994f0a13a2aa5"
+  },
+  "vector_urls": [
+    "https://github.com/PrismarineJS/node-minecraft-protocol/blob/master/src/datatypes/lpVec3.js",
+    "https://github.com/Minestom/Minestom/blob/0b55f3c1759dcbb5bbcec01a0a3354dd0938b379/src/main/java/net/minestom/server/network/NetworkBufferTypeImpl.java"
+  ]
+}

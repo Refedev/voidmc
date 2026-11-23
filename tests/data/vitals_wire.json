@@ -1,0 +1,223 @@
+{
+  "source_url": "https://github.com/PrismarineJS/minecraft-data/blob/master/data/pc/26.1/protocol.json",
+  "source_sha256": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+  "method": "independent interpreter of the target JSON schema; no project codec import",
+  "cases": [
+    {
+      "class": "Attack",
+      "name": "attack",
+      "direction": "toServer",
+      "id": 1,
+      "args": {
+        "entity_id": 300
+      },
+      "hex": "ac02"
+    },
+    {
+      "class": "ClientCommand",
+      "name": "client_command",
+      "direction": "toServer",
+      "id": 12,
+      "args": {
+        "action": 0
+      },
+      "hex": "00"
+    },
+    {
+      "class": "UpdateHealth",
+      "name": "update_health",
+      "direction": "toClient",
+      "id": 104,
+      "args": {
+        "health": 17.5,
+        "food": 14,
+        "saturation": 3.25
+      },
+      "hex": "418c00000e40500000"
+    },
+    {
+      "class": "SetExperience",
+      "name": "experience",
+      "direction": "toClient",
+      "id": 103,
+      "args": {
+        "progress": 0.5,
+        "level": 130,
+        "total": 400
+      },
+      "hex": "3f00000082019003"
+    },
+    {
+      "class": "ServerDifficulty",
+      "name": "difficulty",
+      "direction": "toClient",
+      "id": 10,
+      "args": {
+        "difficulty": 2,
+        "locked": true
+      },
+      "hex": "0201"
+    },
+    {
+      "class": "SetSpawnPosition",
+      "name": "spawn_position",
+      "direction": "toClient",
+      "id": 97,
+      "args": {
+        "dimension": "minecraft:overworld",
+        "position": [
+          -1,
+          70,
+          2
+        ],
+        "yaw": 45.0,
+        "pitch": -12.0
+      },
+      "hex": "136d696e6563726166743a6f766572776f726c64ffffffc00000204642340000c1400000"
+    },
+    {
+      "class": "Respawn",
+      "name": "respawn",
+      "direction": "toClient",
+      "id": 82,
+      "args": {
+        "dimension_type": 1,
+        "dimension": "minecraft:the_nether",
+        "game_mode": 0,
+        "previous_game_mode": 255,
+        "is_flat": false,
+        "death_location": null,
+        "copy_data": 3,
+        "hashed_seed": 123,
+        "portal_cooldown": 20,
+        "sea_level": 32
+      },
+      "hex": "01146d696e6563726166743a7468655f6e6574686572000000000000007b00ff000000142003"
+    },
+    {
+      "class": "Respawn",
+      "name": "respawn",
+      "direction": "toClient",
+      "id": 82,
+      "args": {
+        "dimension_type": 1,
+        "dimension": "minecraft:the_nether",
+        "game_mode": 0,
+        "previous_game_mode": 255,
+        "is_flat": false,
+        "death_location": [
+          "minecraft:overworld",
+          [
+            -1,
+            70,
+            2
+          ]
+        ],
+        "copy_data": 3,
+        "hashed_seed": 123,
+        "portal_cooldown": 20,
+        "sea_level": 32
+      },
+      "hex": "01146d696e6563726166743a7468655f6e6574686572000000000000007b00ff000001136d696e6563726166743a6f766572776f726c64ffffffc000002046142003"
+    },
+    {
+      "class": "DeathCombatEvent",
+      "name": "death_combat_event",
+      "direction": "toClient",
+      "id": 68,
+      "args": {
+        "entity_id": 300,
+        "message": {
+          "type": "string",
+          "value": "fell"
+        }
+      },
+      "hex": "ac0208000466656c6c"
+    },
+    {
+      "class": "DamageEvent",
+      "name": "damage_event",
+      "direction": "toClient",
+      "id": 25,
+      "args": {
+        "entity_id": 300,
+        "damage_type_id": 34,
+        "cause": 8,
+        "direct": 8,
+        "position": null
+      },
+      "hex": "ac0222080800"
+    },
+    {
+      "class": "DamageEvent",
+      "name": "damage_event",
+      "direction": "toClient",
+      "id": 25,
+      "args": {
+        "entity_id": 300,
+        "damage_type_id": 34,
+        "cause": 8,
+        "direct": 8,
+        "position": [
+          -1.0,
+          64.5,
+          2.0
+        ]
+      },
+      "hex": "ac0222080801bff000000000000040502000000000004000000000000000"
+    },
+    {
+      "class": "HurtAnimation",
+      "name": "hurt_animation",
+      "direction": "toClient",
+      "id": 42,
+      "args": {
+        "entity_id": 300,
+        "yaw": -90.0
+      },
+      "hex": "ac02c2b40000"
+    },
+    {
+      "class": "EntityStatus",
+      "name": "entity_status",
+      "direction": "toClient",
+      "id": 34,
+      "args": {
+        "entity_id": 300,
+        "status": 3
+      },
+      "hex": "0000012c03"
+    },
+    {
+      "class": "EntityAttributes",
+      "name": "entity_update_attributes",
+      "direction": "toClient",
+      "id": 131,
+      "args": {
+        "entity_id": 300,
+        "attributes": [
+          [
+            19,
+            40.0,
+            [
+              [
+                "example:bonus",
+                4.0,
+                0
+              ]
+            ]
+          ]
+        ]
+      },
+      "hex": "ac0201134044000000000000010d6578616d706c653a626f6e7573401000000000000000"
+    }
+  ],
+  "combat_item_ids": {
+    "iron_sword": 932,
+    "diamond_helmet": 971,
+    "diamond_chestplate": 972,
+    "diamond_leggings": 973,
+    "diamond_boots": 974,
+    "wooden_spear": 1297
+  }
+}

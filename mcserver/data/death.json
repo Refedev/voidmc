@@ -1,0 +1,67 @@
+{
+  "eye_heights": {
+    "crouching": 1.27,
+    "dying": 1.62,
+    "fall_flying": 0.4,
+    "sleeping": 0.2,
+    "spin_attack": 0.4,
+    "standing": 1.62,
+    "swimming": 0.4
+  },
+  "native_vanishing_definition": {
+    "protection": false,
+    "vanishing_curse": true
+  },
+  "java_xp_arithmetic": [
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      7,
+      7
+    ],
+    [
+      14,
+      98,
+      98
+    ],
+    [
+      15,
+      100,
+      100
+    ],
+    [
+      100,
+      100,
+      100
+    ],
+    [
+      1000000000,
+      -1589934592,
+      0
+    ],
+    [
+      2147483647,
+      100,
+      100
+    ]
+  ],
+  "minecraft": "26.1",
+  "protocol": 775,
+  "client_jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "exporter_sha256": "58d081b555ccc744c789a7830c8e5e7a05674d5800b9c9bbac742efd9b9b6b2a",
+  "resource_sha256": "0cf95bbaa382b11f70065955c9160b38f86f3429382f8ef8ffd81e2bb93f948c",
+  "sent_registry_sha256": "95136d42ed1c50b4f34c693ece6ef7fb0445546070bbb46f5d27aa2fe6101d3e",
+  "vanishing_id": 41,
+  "xp_scale": 7,
+  "xp_cap": 100,
+  "pickup_delay_ticks": 40,
+  "eye_offset": 0.30000001192092896,
+  "scatter_speed": 0.5,
+  "scatter_y": 0.20000000298023224,
+  "angle_tau": 6.2831854820251465,
+  "evidence": "Native Avatar/enchantment-definition probes; XP/drop constants from pinned static bytecode, no world/server/GUI"
+}

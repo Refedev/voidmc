@@ -1,0 +1,194 @@
+"""Protocol runtime. Instances and gameplay modules are supplied by application code."""
+from __future__ import annotations
+
+import asyncio
+import itertools
+import time
+
+from .cache import ByteCache
+from .config import ServerConfig
+from .connection import Connection
+from .events import EventBus
+from .log import get_logger
+from .modules import ModuleContext
+from .protocol.packet_ids import MINECRAFT_VERSION, PROTOCOL_VERSION
+from .registry import RegistryManager
+from .world import ChunkEncoder, Instance
+
+log = get_logger("server")
+
+
+class Server:
+    def __init__(self, cfg: ServerConfig | None = None) -> None:
+        self.cfg = cfg if cfg is not None else ServerConfig()
+        self.registries = RegistryManager(self.cfg.data_dir)
+        self.events = EventBus()
+        self.instances: dict[str, Instance] = {}
+        self.default_instance: Instance | None = None
+        self.connections: dict[int, Connection] = {}
+        self._encoders: dict[tuple[str, str], ChunkEncoder] = {}
+        self._entity_ids = itertools.count(1)
+        self._tasks: set[asyncio.Task] = set()
+        self._modules: list[ModuleContext] = []
+        self._listener: asyncio.Server | None = None
+        self._closing = False
+        self._stopped = asyncio.Event()
+        self._age_anchor=None;self._age_frozen=0
+        self.frame_cache = ByteCache(self.cfg.frame_cache_bytes, self.cfg.frame_cache_entries)
+
+    def create_instance(self, name: str, generator=None, *, dimension="minecraft:overworld",
+                        biome="minecraft:plains", spawn=(0.5, 64.0, 0.5), game_mode=1) -> Instance:
+        if not name or name in self.instances:
+            raise ValueError("instance name must be nonempty and unique")
+        key = (dimension, biome)
+        encoder = self._encoders.get(key)
+        if encoder is None:
+            encoder = self._encoders[key] = ChunkEncoder(self.registries, *key)
+        instance = Instance(self, name, encoder, generator, spawn, game_mode)
+        self.instances[name] = instance
+        return instance
+
+    def remove_instance(self, instance: Instance) -> None:
+        if self.instances.get(instance.name) is not instance:
+            raise ValueError("instance does not belong to this server")
+        if instance.players:
+            raise ValueError("cannot remove an instance containing players")
+        if instance.lighting is not None:
+            instance.lighting.detach(instance)
+        if self.default_instance is instance:
+            self.default_instance = None
+        instance.reset_blocks()
+        del self.instances[instance.name]
+        used = {i.encoder for i in self.instances.values()}
+        self._encoders = {key: encoder for key, encoder in self._encoders.items() if encoder in used}
+        for _, callback in getattr(self, '_instance_removal_observers', ()):
+            try:
+                callback(instance)
+            except Exception:
+                log.exception('Instance removal observer failed')
+
+    def observe_instance_removals(self, callback):
+        """Run a synchronous cleanup callback after an instance is removed."""
+        if not callable(callback):
+            raise ValueError('instance removal callback must be callable')
+        entry = object(), callback
+        self._instance_removal_observers = getattr(self, '_instance_removal_observers', ()) + (entry,)
+
+        def remove():
+            observers = tuple(row for row in getattr(self, '_instance_removal_observers', ()) if row is not entry)
+            if observers:
+                self._instance_removal_observers = observers
+            elif hasattr(self, '_instance_removal_observers'):
+                del self._instance_removal_observers
+
+        return remove
+
+    def observe_block_commits(self, callback):
+        """Observe synchronous (x,y,z,state) commits, or reset scope when changes is None."""
+        if not callable(callback):
+            raise ValueError('block commit callback must be callable')
+        entry = object(), callback
+        self._block_commit_observers = getattr(self, '_block_commit_observers', ()) + (entry,)
+
+        def remove():
+            remaining = tuple(row for row in getattr(self, '_block_commit_observers', ()) if row is not entry)
+            if remaining:
+                self._block_commit_observers = remaining
+            elif hasattr(self, '_block_commit_observers'):
+                del self._block_commit_observers
+
+        return remove
+
+    def _notify_block_commits(self, instance, changes, reset=None):
+        for _, callback in getattr(self, '_block_commit_observers', ()):
+            try:
+                callback(instance, changes, reset)
+            except Exception:
+                log.exception('Block commit observer failed')
+
+    def install(self, module) -> ModuleContext:
+        """Call module.setup(context); subscriptions are scoped to this handle."""
+        context = ModuleContext(self)
+        self._modules.append(context)
+        try:
+            module.setup(context)
+        except BaseException:
+            context._rollback()
+            raise
+        return context
+
+    def next_entity_id(self) -> int:
+        return next(self._entity_ids)
+
+    @property
+    def game_time(self):
+        """Projected running time in20Hz ticks; no periodic task is allocated."""
+        return self._age_frozen if self._age_anchor is None else max(0,int((time.monotonic()-self._age_anchor)*20))
+
+    def online_players(self) -> int:
+        return sum(c.play_joined for c in self.connections.values() if not c.closing)
+
+    def authenticated_players(self) -> int:
+        return sum(c.username is not None for c in self.connections.values() if not c.closing)
+
+    async def broadcast_message(self, text: str, color: str | None = None) -> None:
+        """Explicit server-wide message. Gameplay modules usually use instance broadcasts."""
+        for instance in tuple(self.instances.values()):
+            await instance.broadcast_message(text, color)
+
+    async def _on_client(self, reader, writer) -> None:
+        if self._closing:
+            writer.close()
+            await writer.wait_closed()
+            return
+        task = asyncio.current_task()
+        self._tasks.add(task)
+        conn = Connection(self, reader, writer)
+        self.connections[conn.id] = conn
+        try:
+            await conn.run()
+        finally:
+            self.connections.pop(conn.id, None)
+            self._tasks.discard(task)
+
+    async def start(self) -> asyncio.Server:
+        if self._listener is not None or self._stopped.is_set():
+            raise RuntimeError("server has already started")
+        self._listener = await asyncio.start_server(self._on_client, self.cfg.host, self.cfg.port)
+        self._age_anchor=time.monotonic()
+        log.info("Minecraft %s (protocol %d), listening: %s", MINECRAFT_VERSION, PROTOCOL_VERSION,
+                 [s.getsockname() for s in self._listener.sockets])
+        return self._listener
+
+    async def run(self) -> None:
+        await self.start()
+        try:
+            await self._stopped.wait()
+        finally:
+            await self.shutdown()
+
+    async def shutdown(self) -> None:
+        if self._stopped.is_set():
+            return
+        if self._closing:
+            await self._stopped.wait()
+            return
+        self._closing = True
+        self._age_frozen=self.game_time;self._age_anchor=None
+        listener, self._listener = self._listener, None
+        if listener:
+            listener.close()
+        await asyncio.gather(*(c.disconnect("Sunucu kapanıyor") for c in tuple(self.connections.values())),
+                             return_exceptions=True)
+        # Python 3.12 wait_closed() also waits for accepted transports: close players first.
+        if listener:
+            await listener.wait_closed()
+        tasks = tuple(t for t in self._tasks if t is not asyncio.current_task())
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        for context in tuple(self._modules):
+            await context.aclose()
+        self.frame_cache.clear()
+        for instance in self.instances.values():
+            instance.cache.clear()
+        self._stopped.set()

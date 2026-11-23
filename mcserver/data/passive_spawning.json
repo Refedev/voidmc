@@ -1,0 +1,1179 @@
+{
+  "minecraft": "26.1",
+  "protocol": 775,
+  "states": 29873,
+  "client_jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "probe_sha256": "39329c588ca5a57b6d43ef72ca02369780de7a8c9cd8c09a83092e5bfe1198ec",
+  "native_sha256": "d2b8d4c5593828982d2758a6e149eb442c34f265f7b27bca597970a23b1a1582",
+  "sources": {
+    "data/minecraft/tags/worldgen/biome/spawns_warm_variant_farm_animals.json": "e06dfc334570fa222e952a1afd2eb4e781b4d07b1e4db60783a331dd03db47b8",
+    "data/minecraft/tags/worldgen/biome/is_jungle.json": "f753b2d91f0a5b2ed96d25dbb65d5c23527131e6c7d20677dc805a2742268df4",
+    "data/minecraft/tags/worldgen/biome/is_savanna.json": "a16243bf9222eaa858e1daf5f791d457e0aea83fbe54749e759eaa63bfa871f9",
+    "data/minecraft/tags/worldgen/biome/is_nether.json": "da1035d0fe19ee941dbb288d23e1cf5400c03ec4d2bef9a90d6300191dc9593a",
+    "data/minecraft/tags/worldgen/biome/is_badlands.json": "018be7eee89d60f4c844797b6d66b7226738c1c20ac72020b82a50bf9e140f6b",
+    "data/minecraft/tags/worldgen/biome/spawns_cold_variant_farm_animals.json": "5382fa0d1fe64a49b32ec367399afb331ed7d03f4cfec028b39c204c9a34404a",
+    "data/minecraft/tags/worldgen/biome/is_end.json": "a2f845e5781c88851b5af43d18bb1bd161104328bb7d8f04e6c0dc4d6b50de9a",
+    "data/minecraft/worldgen/biome/badlands.json": "34e84e545dd6678b7f2585996fe9d664f19efb2722f954c2d78e113cfafe4624",
+    "data/minecraft/worldgen/biome/bamboo_jungle.json": "f3ea85a61fe1a766e4800f934ad33dc06f054ca7abf2af80c27eccddff250f88",
+    "data/minecraft/worldgen/biome/basalt_deltas.json": "5bfe1ab91bf4214b781060c871d6294347ae7adaabd54e3e8df6cadd11802c70",
+    "data/minecraft/worldgen/biome/beach.json": "885c41373c4f444c70e10bb6d67ff1c0ac6188b25dd2c10b3d1f5a61c26b4b36",
+    "data/minecraft/worldgen/biome/birch_forest.json": "155ee92826bd398809fb776ef31d427ea2ff1f2295bb6a5d06024f760705940f",
+    "data/minecraft/worldgen/biome/cherry_grove.json": "2410ed7f6a18a4644c30e93cf73957735a86ea301fddb67127a79ccdd190733b",
+    "data/minecraft/worldgen/biome/cold_ocean.json": "7bf1e11be059d887514da167f0446dd93b901238cf7dbc219b661bd6e08a90cd",
+    "data/minecraft/worldgen/biome/crimson_forest.json": "c92ba33ee7c36978de09f62a22ffbcf2ed6d6c0484885a57cac109c6f18d837b",
+    "data/minecraft/worldgen/biome/dark_forest.json": "3f1060431a69da3a097c0d9563a84838bd6bac8f1e508daf8a2607e584dcc5ef",
+    "data/minecraft/worldgen/biome/deep_cold_ocean.json": "5a542d6ae1d388057d479612337c7886232ebb571ff8900e4a138d56dbe0117a",
+    "data/minecraft/worldgen/biome/deep_dark.json": "0c6949e5e82dfd367da2824792503d0f1c6bc3d647da344cb29f81720aec4032",
+    "data/minecraft/worldgen/biome/deep_frozen_ocean.json": "2ee1307b292430f788cc2bd2fa155872da557fdb60969ff9b2d0d28d16d5e39d",
+    "data/minecraft/worldgen/biome/deep_lukewarm_ocean.json": "64a4d3f8ff6e45ff86d89ac8bf65d9eeaf5c079e477ab36ea0f46851a752b6a0",
+    "data/minecraft/worldgen/biome/deep_ocean.json": "7bcec871e10dbda4a46ccb9962791d1165189305912b2bc125d0dc0c103ea7ab",
+    "data/minecraft/worldgen/biome/desert.json": "3dde65c718321ce77e3a6b6759baffb023ab6cd53e61b2af95c640e8c43a577e",
+    "data/minecraft/worldgen/biome/dripstone_caves.json": "e41ccf99afffb92d6b28c992badfc838ab6957b43c54def3a49c5a0cd8cafc8c",
+    "data/minecraft/worldgen/biome/end_barrens.json": "7a5ec9b3ee56e25610169af5a28fa22a87da7bea113295099e22920cc8bdd512",
+    "data/minecraft/worldgen/biome/end_highlands.json": "fea14639ccca3646e3a4ce2db8394e4573df7f4bcff7ee07344b393f712c4cf0",
+    "data/minecraft/worldgen/biome/end_midlands.json": "7a5ec9b3ee56e25610169af5a28fa22a87da7bea113295099e22920cc8bdd512",
+    "data/minecraft/worldgen/biome/eroded_badlands.json": "34e84e545dd6678b7f2585996fe9d664f19efb2722f954c2d78e113cfafe4624",
+    "data/minecraft/worldgen/biome/flower_forest.json": "7eae53836c27b03151cf373d34782813c0048dcffdc1df3f69185f50972d8499",
+    "data/minecraft/worldgen/biome/forest.json": "8f8f19068985a639c25df050d47af90daddee2eeb460d4e56c0c71afae128e21",
+    "data/minecraft/worldgen/biome/frozen_ocean.json": "35463593c50362611affb77e9fa98e19e899b4a744113c2101e585a9bfed91ae",
+    "data/minecraft/worldgen/biome/frozen_peaks.json": "c976a41f3e4f1539e934f0875e257f95ecad47f526bbb5e2a1ececa50586f6b2",
+    "data/minecraft/worldgen/biome/frozen_river.json": "f447523bb2e6568790eee1c183d73373c2304bd6cbe072de7fec9c1bc66156ac",
+    "data/minecraft/worldgen/biome/grove.json": "51e76634b49ae246a707e9519c9a4ed516b72fd099a3ea4c868036ffa787a0ef",
+    "data/minecraft/worldgen/biome/ice_spikes.json": "5c936b00ce2f5d8ffaf355d94c2595508cb79973129e2577d497fd3714966d7b",
+    "data/minecraft/worldgen/biome/jagged_peaks.json": "39dae05ebafed27006d06f684d4d7010790b409ed5c63569a906452e7b87975e",
+    "data/minecraft/worldgen/biome/jungle.json": "7aba1ed914b67e7563a6ce4c456e542790b15a2d53f7554cc36133f6b988b970",
+    "data/minecraft/worldgen/biome/lukewarm_ocean.json": "abd95254a864bf96ff245209779e6fe2e86f6d948026f6769640be0e31bf5c2c",
+    "data/minecraft/worldgen/biome/lush_caves.json": "2bf9f13c86e374ddeab6cab94e21aaa215fc7eb6b02bdfbd0e9469acb8c452d0",
+    "data/minecraft/worldgen/biome/mangrove_swamp.json": "da061806f152db400cd56154310e66287ac624d56b4939ac55ee29b7e0bfda0a",
+    "data/minecraft/worldgen/biome/meadow.json": "72e73704adab7417f2c7bf7aa96a42cf709a7a55c2d167b6ff5015ed14a2afc7",
+    "data/minecraft/worldgen/biome/mushroom_fields.json": "e1d0d0070f0a6aca10b3e07ba655a85f8f19d6fc38260a029339fa2b2b91a444",
+    "data/minecraft/worldgen/biome/nether_wastes.json": "03a2363f51e4b3b9490740e97ce281344dabc455ca7b42f9f15c003213d3c5ae",
+    "data/minecraft/worldgen/biome/ocean.json": "ce1183e611b07453e40547ce1964280f0f33666d15115dbfcdccd9d15cc45d0f",
+    "data/minecraft/worldgen/biome/old_growth_birch_forest.json": "6456d18edfa9126b38dfdec7fbc6d4a485998989c404e1c37a9a6611cbd97d0e",
+    "data/minecraft/worldgen/biome/old_growth_pine_taiga.json": "001dffe481fdc0875f4288741d8a6f75a9b30a23e6480fb9122cc95eeb7f09bd",
+    "data/minecraft/worldgen/biome/old_growth_spruce_taiga.json": "3960a79a2cf0a5f5f202f2a5e23df08f1055896750547908480e7f529d8107e1",
+    "data/minecraft/worldgen/biome/pale_garden.json": "646892247213feec00128651b07b0ed5daa05824a1195e08d89110560e2b8451",
+    "data/minecraft/worldgen/biome/plains.json": "4378ecdd277dc5155e6c005da20828b09e386212b34239f224767b53cc1e0bc0",
+    "data/minecraft/worldgen/biome/river.json": "be9ea37deb1bcad5884a0d82ac48687d3703c19eba9948dc7079dedd544bac0f",
+    "data/minecraft/worldgen/biome/savanna.json": "3574d29a3d3f7b3b58ea2d5b5b4be00e6180c8045130ecd458821477bf6d6f3a",
+    "data/minecraft/worldgen/biome/savanna_plateau.json": "32579fe7f520d507e008ff4cc1350a5b49b5fe5e5bbc463953f9021351a780a7",
+    "data/minecraft/worldgen/biome/small_end_islands.json": "8bb03f5afe21c41cbc65378aa6dadadf7d173c32feee902e3fac0e3175bd8bce",
+    "data/minecraft/worldgen/biome/snowy_beach.json": "22d297ef22efeb27adaaeab6b51c7a12ca841d0cdb55837c64ac102234384950",
+    "data/minecraft/worldgen/biome/snowy_plains.json": "16aa6e00430080c7fcfa4fbc42ade004adde1ebb3cc73ed8669d9f23466ffe69",
+    "data/minecraft/worldgen/biome/snowy_slopes.json": "ab88bd9d1b419724ed26f0961d1ea449d79c337def76832404106b2210dd01ee",
+    "data/minecraft/worldgen/biome/snowy_taiga.json": "69af150e28831f166d671452bd6d138e8dd6120d7f4b353331c7fb04146b08d4",
+    "data/minecraft/worldgen/biome/soul_sand_valley.json": "3edb421067b3cd0d6e0a5c86eb403947148df0175b943774f020193a0c589c45",
+    "data/minecraft/worldgen/biome/sparse_jungle.json": "3bfc369e122ddadbe029e0b3cbb4987c1e22f81b91e860341cbded6de4c7576a",
+    "data/minecraft/worldgen/biome/stony_peaks.json": "78e7a5462d76b6f73d9619a637feb25b31354721c91bb0554ae01ff96a7da1d4",
+    "data/minecraft/worldgen/biome/stony_shore.json": "dfd32356d628b631dc48785ba1eac04a574b2bb3506dd83644e611661017d523",
+    "data/minecraft/worldgen/biome/sunflower_plains.json": "23dd004bb8b148ebf0a275d9ba48d213b21f8bd80f4ee09c3f4124a2cd84b604",
+    "data/minecraft/worldgen/biome/swamp.json": "a20d96e1ff4c3452dfa35bf5763b784fb4f361c8ae5df24b080b7ffe68ae7661",
+    "data/minecraft/worldgen/biome/taiga.json": "ee464ee7476caf6ad6ea4749a0e0c6bbcf86eec8aa72b9651af05d498aa033a0",
+    "data/minecraft/worldgen/biome/the_end.json": "0975da75fb08d7270341fbb57db93ac64ae874d5da46f0ed1d3bc6e8b7649e1a",
+    "data/minecraft/worldgen/biome/the_void.json": "07b6ff53d358d791165bbeb0e2f52095206c753fa5a20b5422c7196c2c9b30b7",
+    "data/minecraft/worldgen/biome/warm_ocean.json": "1ab5c528f26d3a518072962440e2b3c98461e62e081edbeee04cb02db34eb589",
+    "data/minecraft/worldgen/biome/warped_forest.json": "c9726cdddada63ad1a75590f73a44ff107809e81ab0efda67ae4a77210cd6dc2",
+    "data/minecraft/worldgen/biome/windswept_forest.json": "d77b1bc554ef90f4b3ca2fcb3362fc6166d3e791047f0be6591c20fd581b8465",
+    "data/minecraft/worldgen/biome/windswept_gravelly_hills.json": "8324a5e7f68a98611416a932c388a683a7933387fc7d61bfbcdf312760828d37",
+    "data/minecraft/worldgen/biome/windswept_hills.json": "8324a5e7f68a98611416a932c388a683a7933387fc7d61bfbcdf312760828d37",
+    "data/minecraft/worldgen/biome/windswept_savanna.json": "5644d5a1a593fc832d5155cbe00d095a16ca12cc249271ecde5629d985914c8d",
+    "data/minecraft/worldgen/biome/wooded_badlands.json": "acbf0b8c7e312a9284d8871e2b194a474ed4e7d7d9d187cb1a0982628136ef77",
+    "data/minecraft/tags/block/animals_spawnable_on.json": "29bc3cad17be92ae4b0e091a505cce0f6faf221dac55d2ee45268c9c3c9737ae",
+    "data/minecraft/tags/block/mooshrooms_spawnable_on.json": "67dd8577579b4c563afcb5d0f4c66677af1d0be4c5061b3e87eb4f3438c2f8f5",
+    "data/minecraft/tags/block/prevent_mob_spawning_inside.json": "6b48540f3809b6cde38322153e4c09a45e91c5d8b6356ac03ac2ed763af40f3d",
+    "data/minecraft/tags/block/fire.json": "0074ed2ae89b03a2008a8220636c7544c868326e925b4bfae223891bd5727a97",
+    "net/minecraft/world/entity/SpawnPlacements.class": "030f404f6025778a9fbfb7e2953aee08eaeb2d2be3a8f165f72a6d7dd63816b0",
+    "net/minecraft/world/entity/SpawnPlacementTypes$1.class": "87761e1439ac8c7ccab56d95fe2a0db0697a94d086db3353275aef7f4efd6c2a",
+    "net/minecraft/world/entity/MobCategory.class": "b88bf3d355627591e889fdca9619700e4f33c1f90a4a6a504011c2a625b08c39",
+    "net/minecraft/world/entity/animal/Animal.class": "09dc1f620085c68797847badce0cdce14206a93e5eaeb1fede4b03667a9c0f3b",
+    "net/minecraft/world/entity/animal/cow/MushroomCow.class": "079e6336a6fcd4bba36bfbae04b98a4a7de443e74d4debb4e20b14389e7856e4",
+    "net/minecraft/world/entity/animal/sheep/SheepColorSpawnRules.class": "0714c870a47a30dfb8f7a297ec92c84e19957d8cb543468d837960e014d0b7e7",
+    "net/minecraft/world/level/NaturalSpawner.class": "7ae5cf4ff19dcbcc0c0f1cf2478123c6c0855278e9b7bf1021e85a72e9e85020",
+    "net/minecraft/world/level/lighting/LevelLightEngine.class": "4c3d60552b9a224207de0e873151b9f092b6bed1e37b32d343fc04f638754aa9",
+    "net/minecraft/world/level/BlockAndLightGetter.class": "c428fbe630e2862bc51bdee0c796b257fce87d97e51c038c8e63dfd831eb538c"
+  },
+  "category_cap": 10,
+  "category_members": [
+    "allay",
+    "armadillo",
+    "bee",
+    "camel",
+    "cat",
+    "chicken",
+    "cow",
+    "donkey",
+    "fox",
+    "frog",
+    "goat",
+    "happy_ghast",
+    "horse",
+    "llama",
+    "mooshroom",
+    "mule",
+    "ocelot",
+    "panda",
+    "parrot",
+    "pig",
+    "polar_bear",
+    "rabbit",
+    "sheep",
+    "skeleton_horse",
+    "sniffer",
+    "strider",
+    "tadpole",
+    "trader_llama",
+    "turtle",
+    "wandering_trader",
+    "wolf"
+  ],
+  "despawn_distance": 128,
+  "min_light": 9,
+  "floor": {
+    "sheep": [
+      8,
+      9
+    ],
+    "pig": [
+      8,
+      9
+    ],
+    "cow": [
+      8,
+      9
+    ],
+    "chicken": [
+      8,
+      9
+    ],
+    "mooshroom": [
+      8918,
+      8919
+    ]
+  },
+  "empty_sha256": "a1af00ff93e2bafe5418559842eecdb4d76633ec30d29579864cdd4f4dca914e",
+  "biomes": {
+    "minecraft:badlands": {
+      "climate": "warm",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          46,
+          null,
+          1,
+          2
+        ]
+      ]
+    },
+    "minecraft:bamboo_jungle": {
+      "climate": "warm",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          50,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          90,
+          null,
+          1,
+          2
+        ],
+        [
+          170,
+          null,
+          1,
+          2
+        ]
+      ]
+    },
+    "minecraft:birch_forest": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ]
+      ]
+    },
+    "minecraft:cherry_grove": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          1,
+          "pig",
+          1,
+          2
+        ],
+        [
+          3,
+          null,
+          2,
+          6
+        ],
+        [
+          5,
+          "sheep",
+          2,
+          4
+        ]
+      ]
+    },
+    "minecraft:dark_forest": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ]
+      ]
+    },
+    "minecraft:eroded_badlands": {
+      "climate": "warm",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          46,
+          null,
+          1,
+          2
+        ]
+      ]
+    },
+    "minecraft:flower_forest": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          44,
+          null,
+          2,
+          3
+        ]
+      ]
+    },
+    "minecraft:forest": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          45,
+          null,
+          4,
+          4
+        ]
+      ]
+    },
+    "minecraft:jungle": {
+      "climate": "warm",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          50,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          90,
+          null,
+          1,
+          2
+        ],
+        [
+          91,
+          null,
+          1,
+          2
+        ]
+      ]
+    },
+    "minecraft:meadow": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          1,
+          null,
+          1,
+          2
+        ],
+        [
+          3,
+          null,
+          2,
+          6
+        ],
+        [
+          5,
+          "sheep",
+          2,
+          4
+        ]
+      ]
+    },
+    "minecraft:mushroom_fields": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          8,
+          "mooshroom",
+          4,
+          8
+        ]
+      ]
+    },
+    "minecraft:old_growth_birch_forest": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ]
+      ]
+    },
+    "minecraft:old_growth_pine_taiga": {
+      "climate": "cold",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          48,
+          null,
+          4,
+          4
+        ],
+        [
+          52,
+          null,
+          2,
+          3
+        ],
+        [
+          60,
+          null,
+          2,
+          4
+        ]
+      ]
+    },
+    "minecraft:old_growth_spruce_taiga": {
+      "climate": "cold",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          48,
+          null,
+          4,
+          4
+        ],
+        [
+          52,
+          null,
+          2,
+          3
+        ],
+        [
+          60,
+          null,
+          2,
+          4
+        ]
+      ]
+    },
+    "minecraft:plains": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          45,
+          null,
+          2,
+          6
+        ],
+        [
+          46,
+          null,
+          1,
+          3
+        ]
+      ]
+    },
+    "minecraft:savanna": {
+      "climate": "warm",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          41,
+          null,
+          2,
+          6
+        ],
+        [
+          42,
+          null,
+          1,
+          1
+        ],
+        [
+          52,
+          null,
+          2,
+          3
+        ]
+      ]
+    },
+    "minecraft:savanna_plateau": {
+      "climate": "warm",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          41,
+          null,
+          2,
+          6
+        ],
+        [
+          42,
+          null,
+          1,
+          1
+        ],
+        [
+          52,
+          null,
+          2,
+          3
+        ],
+        [
+          60,
+          null,
+          4,
+          4
+        ],
+        [
+          68,
+          null,
+          4,
+          8
+        ]
+      ]
+    },
+    "minecraft:snowy_taiga": {
+      "climate": "cold",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          48,
+          null,
+          4,
+          4
+        ],
+        [
+          52,
+          null,
+          2,
+          3
+        ],
+        [
+          60,
+          null,
+          2,
+          4
+        ]
+      ]
+    },
+    "minecraft:sparse_jungle": {
+      "climate": "warm",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          50,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          58,
+          null,
+          2,
+          4
+        ]
+      ]
+    },
+    "minecraft:sunflower_plains": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          45,
+          null,
+          2,
+          6
+        ],
+        [
+          46,
+          null,
+          1,
+          3
+        ]
+      ]
+    },
+    "minecraft:swamp": {
+      "climate": "temperate",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          50,
+          null,
+          2,
+          5
+        ]
+      ]
+    },
+    "minecraft:taiga": {
+      "climate": "cold",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          48,
+          null,
+          4,
+          4
+        ],
+        [
+          52,
+          null,
+          2,
+          3
+        ],
+        [
+          60,
+          null,
+          2,
+          4
+        ]
+      ]
+    },
+    "minecraft:windswept_forest": {
+      "climate": "cold",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          45,
+          null,
+          4,
+          6
+        ]
+      ]
+    },
+    "minecraft:windswept_gravelly_hills": {
+      "climate": "cold",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          45,
+          null,
+          4,
+          6
+        ]
+      ]
+    },
+    "minecraft:windswept_hills": {
+      "climate": "cold",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          45,
+          null,
+          4,
+          6
+        ]
+      ]
+    },
+    "minecraft:windswept_savanna": {
+      "climate": "warm",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          41,
+          null,
+          2,
+          6
+        ],
+        [
+          42,
+          null,
+          1,
+          1
+        ],
+        [
+          52,
+          null,
+          2,
+          3
+        ]
+      ]
+    },
+    "minecraft:wooded_badlands": {
+      "climate": "warm",
+      "weighted": [
+        [
+          12,
+          "sheep",
+          4,
+          4
+        ],
+        [
+          22,
+          "pig",
+          4,
+          4
+        ],
+        [
+          32,
+          "chicken",
+          4,
+          4
+        ],
+        [
+          40,
+          "cow",
+          4,
+          4
+        ],
+        [
+          46,
+          null,
+          1,
+          2
+        ],
+        [
+          48,
+          null,
+          4,
+          8
+        ]
+      ]
+    }
+  }
+}

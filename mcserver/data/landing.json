@@ -1,0 +1,265 @@
+{
+  "magic_absorb_fixtures": [
+    [
+      17.0,
+      0.0,
+      17.0
+    ],
+    [
+      17.0,
+      3.0,
+      14.96
+    ],
+    [
+      17.0,
+      12.0,
+      8.84
+    ],
+    [
+      17.0,
+      20.0,
+      3.3999999
+    ],
+    [
+      17.0,
+      80.0,
+      3.3999999
+    ]
+  ],
+  "codec_fixtures": [
+    {
+      "hex": "010004",
+      "level": 4,
+      "registry_order": [
+        "protection",
+        "feather_falling"
+      ],
+      "name": "protection"
+    },
+    {
+      "hex": "010104",
+      "level": 4,
+      "registry_order": [
+        "protection",
+        "feather_falling"
+      ],
+      "name": "feather_falling"
+    }
+  ],
+  "enchantments_component_id": 13,
+  "jump_boost": [
+    {
+      "minecraft:safe_fall_distance": [
+        "minecraft:effect.jump_boost",
+        1.0,
+        0
+      ]
+    },
+    {
+      "minecraft:safe_fall_distance": [
+        "minecraft:effect.jump_boost",
+        2.0,
+        0
+      ]
+    }
+  ],
+  "attributes": {
+    "minecraft:fall_damage_multiplier": [
+      1.0,
+      0.0,
+      100.0
+    ],
+    "minecraft:safe_fall_distance": [
+      3.0,
+      -1024.0,
+      1024.0
+    ]
+  },
+  "enchantment_registry": [
+    "minecraft:aqua_affinity",
+    "minecraft:bane_of_arthropods",
+    "minecraft:binding_curse",
+    "minecraft:blast_protection",
+    "minecraft:breach",
+    "minecraft:channeling",
+    "minecraft:density",
+    "minecraft:depth_strider",
+    "minecraft:efficiency",
+    "minecraft:feather_falling",
+    "minecraft:fire_aspect",
+    "minecraft:fire_protection",
+    "minecraft:flame",
+    "minecraft:fortune",
+    "minecraft:frost_walker",
+    "minecraft:impaling",
+    "minecraft:infinity",
+    "minecraft:knockback",
+    "minecraft:looting",
+    "minecraft:loyalty",
+    "minecraft:luck_of_the_sea",
+    "minecraft:lunge",
+    "minecraft:lure",
+    "minecraft:mending",
+    "minecraft:multishot",
+    "minecraft:piercing",
+    "minecraft:power",
+    "minecraft:projectile_protection",
+    "minecraft:protection",
+    "minecraft:punch",
+    "minecraft:quick_charge",
+    "minecraft:respiration",
+    "minecraft:riptide",
+    "minecraft:sharpness",
+    "minecraft:silk_touch",
+    "minecraft:smite",
+    "minecraft:soul_speed",
+    "minecraft:sweeping_edge",
+    "minecraft:swift_sneak",
+    "minecraft:thorns",
+    "minecraft:unbreaking",
+    "minecraft:vanishing_curse",
+    "minecraft:wind_burst"
+  ],
+  "enchantments": {
+    "protection": {
+      "anvil_cost": 1,
+      "description": {
+        "translate": "enchantment.minecraft.protection"
+      },
+      "effects": {
+        "minecraft:damage_protection": [
+          {
+            "effect": {
+              "type": "minecraft:add",
+              "value": {
+                "type": "minecraft:linear",
+                "base": 1.0,
+                "per_level_above_first": 1.0
+              }
+            },
+            "requirements": {
+              "condition": "minecraft:damage_source_properties",
+              "predicate": {
+                "tags": [
+                  {
+                    "expected": false,
+                    "id": "minecraft:bypasses_invulnerability"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "exclusive_set": "#minecraft:exclusive_set/armor",
+      "max_cost": {
+        "base": 12,
+        "per_level_above_first": 11
+      },
+      "max_level": 4,
+      "min_cost": {
+        "base": 1,
+        "per_level_above_first": 11
+      },
+      "slots": [
+        "armor"
+      ],
+      "supported_items": "#minecraft:enchantable/armor",
+      "weight": 10
+    },
+    "feather_falling": {
+      "anvil_cost": 2,
+      "description": {
+        "translate": "enchantment.minecraft.feather_falling"
+      },
+      "effects": {
+        "minecraft:damage_protection": [
+          {
+            "effect": {
+              "type": "minecraft:add",
+              "value": {
+                "type": "minecraft:linear",
+                "base": 3.0,
+                "per_level_above_first": 3.0
+              }
+            },
+            "requirements": {
+              "condition": "minecraft:damage_source_properties",
+              "predicate": {
+                "tags": [
+                  {
+                    "expected": true,
+                    "id": "minecraft:is_fall"
+                  },
+                  {
+                    "expected": false,
+                    "id": "minecraft:bypasses_invulnerability"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "max_cost": {
+        "base": 11,
+        "per_level_above_first": 6
+      },
+      "max_level": 4,
+      "min_cost": {
+        "base": 5,
+        "per_level_above_first": 6
+      },
+      "slots": [
+        "armor"
+      ],
+      "supported_items": "#minecraft:enchantable/foot_armor",
+      "weight": 5
+    }
+  },
+  "damage_tags": {
+    "is_fall": [
+      "minecraft:ender_pearl",
+      "minecraft:fall",
+      "minecraft:stalagmite"
+    ],
+    "bypasses_enchantments": [
+      "minecraft:sonic_boom"
+    ],
+    "bypasses_invulnerability": [
+      "minecraft:generic_kill",
+      "minecraft:out_of_world"
+    ]
+  },
+  "minecraft": "26.1",
+  "protocol": 775,
+  "client_jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "exporter_sha256": "be4d6334d85cb7a0ed5fc6cb6bcf015a6cd3b0e2058d8ed8767191aa47d0cb1c",
+  "resources_sha256": {
+    "data/minecraft/enchantment/protection.json": "5f9d6280dfca32334d21c2d95343080f82ead923bb0cd4ac46f30ac1d498fcb0",
+    "data/minecraft/enchantment/feather_falling.json": "1efe718f829ad197513275a307cc4b183b0748c471cfd6607989c713e1b79d9a",
+    "data/minecraft/tags/damage_type/is_fall.json": "264167fa02f20e5225f3644005cf3bf39ebb4d4d6a1efd31580aea5d1000d618",
+    "data/minecraft/tags/damage_type/bypasses_enchantments.json": "8556d17ef9ce85cf3932403d0df5da2bc125b45fdb2c41e299f105277d99a5ea",
+    "data/minecraft/tags/damage_type/bypasses_invulnerability.json": "e78cd5e04998bfe22c960a1dbbca24ae3ed9aed51cdbe3e1c457ece00a1c4034"
+  },
+  "evidence": "Native registry/codec/CombatRules probes plus pinned static fallOn analysis; no world/GUI oracle",
+  "landing_policies": {
+    "hay_block": {
+      "multiplier": 0.20000000298023224
+    },
+    "honey_block": {
+      "multiplier": 0.20000000298023224
+    },
+    "slime_block": {
+      "multiplier": 0.0
+    },
+    "bed": {
+      "distance_scale": 0.5
+    },
+    "pointed_dripstone_tip_up": {
+      "distance_add": 2.5,
+      "multiplier": 2.0,
+      "damage_type": "minecraft:stalagmite"
+    }
+  }
+}

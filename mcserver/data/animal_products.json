@@ -1,0 +1,150 @@
+{
+  "version": "26.1",
+  "protocol": 775,
+  "jar_sha256": "bc6194c61566b587f196090d730698f2191170f7580adb143e4ff839939d3840",
+  "wool_key": 18,
+  "byte_serializer": 0,
+  "colors": [
+    {
+      "name": "white",
+      "wool": "white_wool",
+      "item": 213
+    },
+    {
+      "name": "orange",
+      "wool": "orange_wool",
+      "item": 214
+    },
+    {
+      "name": "magenta",
+      "wool": "magenta_wool",
+      "item": 215
+    },
+    {
+      "name": "light_blue",
+      "wool": "light_blue_wool",
+      "item": 216
+    },
+    {
+      "name": "yellow",
+      "wool": "yellow_wool",
+      "item": 217
+    },
+    {
+      "name": "lime",
+      "wool": "lime_wool",
+      "item": 218
+    },
+    {
+      "name": "pink",
+      "wool": "pink_wool",
+      "item": 219
+    },
+    {
+      "name": "gray",
+      "wool": "gray_wool",
+      "item": 220
+    },
+    {
+      "name": "light_gray",
+      "wool": "light_gray_wool",
+      "item": 221
+    },
+    {
+      "name": "cyan",
+      "wool": "cyan_wool",
+      "item": 222
+    },
+    {
+      "name": "purple",
+      "wool": "purple_wool",
+      "item": 223
+    },
+    {
+      "name": "blue",
+      "wool": "blue_wool",
+      "item": 224
+    },
+    {
+      "name": "brown",
+      "wool": "brown_wool",
+      "item": 225
+    },
+    {
+      "name": "green",
+      "wool": "green_wool",
+      "item": 226
+    },
+    {
+      "name": "red",
+      "wool": "red_wool",
+      "item": 227
+    },
+    {
+      "name": "black",
+      "wool": "black_wool",
+      "item": 228
+    }
+  ],
+  "items": {
+    "bucket": 1013,
+    "milk_bucket": 1019,
+    "bowl": 893,
+    "mushroom_stew": 948,
+    "shears": 1106
+  },
+  "shears_damage": 238,
+  "shear_min": 1,
+  "shear_max": 3,
+  "sounds": {
+    "milk": "minecraft:entity.cow.milk",
+    "stew": "minecraft:entity.mooshroom.milk",
+    "shear": "minecraft:entity.sheep.shear"
+  },
+  "categories": [
+    7,
+    6
+  ],
+  "sources": {
+    "data/minecraft/loot_table/shearing/sheep/white.json": "d147d021511d50a9e567ed2e7c78277ad45bf223da76a149d49f13761d66e0b0",
+    "data/minecraft/loot_table/entities/sheep/white.json": "1c13c13f4e007353699e79fcab99dc6d5c3857bd7518b38c2d79fec2b91227a6",
+    "data/minecraft/loot_table/shearing/sheep/orange.json": "915175ee9c9ae51815ce36d48ae1afafc6765709dd2bc7f01bdb36b632afc779",
+    "data/minecraft/loot_table/entities/sheep/orange.json": "295808fa7d0ee581715528729adbef34f76c09eaef5d29e4612ded788862e401",
+    "data/minecraft/loot_table/shearing/sheep/magenta.json": "34afc9728c94569790633b1c924c415dda1975b213f4f4a770a0d091843953f7",
+    "data/minecraft/loot_table/entities/sheep/magenta.json": "051be5a7d861f65133d31ada5c0d04a07bb6a63c37fa9ffb5106f1905fa2db6a",
+    "data/minecraft/loot_table/shearing/sheep/light_blue.json": "411df8d3302ff29228324964178786e11f9c02bc78b9895e76913be0153b3aef",
+    "data/minecraft/loot_table/entities/sheep/light_blue.json": "6cd693d893c608e523f0ae89a40583ba1e013f05cd8f750e8dee8cc81a0bea8f",
+    "data/minecraft/loot_table/shearing/sheep/yellow.json": "e859e1a9e3e9a20a8bdfb799b1c05734f127eb252be043f2a694af7ccb4cab72",
+    "data/minecraft/loot_table/entities/sheep/yellow.json": "72de2f1218baa63c769e9fec908fa8d4a16d42d2e3b7b04d1ef0af7db33e4fc5",
+    "data/minecraft/loot_table/shearing/sheep/lime.json": "6c3f098fd0d2b6759e7a0c901684e37587d26f52442e0e456e770cbdf08dea4e",
+    "data/minecraft/loot_table/entities/sheep/lime.json": "57977fbb7875206786ed6e8b2560f6f2f7f1b594b4caa6edcb60233e44921592",
+    "data/minecraft/loot_table/shearing/sheep/pink.json": "9ddd90ec5cc8d06dd5ced5dbdb8666e9551a1bf49bf491a9085d4c89431c9a8d",
+    "data/minecraft/loot_table/entities/sheep/pink.json": "87f2bcacfd0f0840db488370741b1edbe46b100b543027c1e3106a48f418a7a5",
+    "data/minecraft/loot_table/shearing/sheep/gray.json": "aa0569dcf96e4f4c3fa90c9abed4ac0325a2acbca9b49a7d24ebadf006ee0603",
+    "data/minecraft/loot_table/entities/sheep/gray.json": "f28acd1b4cb8f4be72c7eb2b6060276783c2bf31d676974187323eb83eb5a416",
+    "data/minecraft/loot_table/shearing/sheep/light_gray.json": "fcb3f3c191d82ce5f692b060499654803eb755e21a4e005251bf5deab810d061",
+    "data/minecraft/loot_table/entities/sheep/light_gray.json": "52913124a5050a594561df87eb7bf05b21449eaac6da6c244b0eb296f7a4d543",
+    "data/minecraft/loot_table/shearing/sheep/cyan.json": "d156ccf7c40ab223c6d7ce50e44d2cd1a6e639e5f23df6515b3dd6135bd0f548",
+    "data/minecraft/loot_table/entities/sheep/cyan.json": "efcb5599601d6dd32257592ac45af40c8b1047df7a87a340a76e447ba975cc20",
+    "data/minecraft/loot_table/shearing/sheep/purple.json": "2e66f0579f79e3fe5a5dd70c06292c617acb241b6d5162aaec27c054b8de788a",
+    "data/minecraft/loot_table/entities/sheep/purple.json": "13cebe76ebb10faecf7ee0da42f2e503109da5a83b111560e78f07cd8428ca9e",
+    "data/minecraft/loot_table/shearing/sheep/blue.json": "2c63fd08ff7c2dac3e8feadbcb3480e76a9089663e812898fb3951df64dd1543",
+    "data/minecraft/loot_table/entities/sheep/blue.json": "326ce04f4d7bff591acd7db732d00f856aa83b91c7358f831ccf9de5715b379a",
+    "data/minecraft/loot_table/shearing/sheep/brown.json": "14c3868514ab7f05ebc82c90bbe789185351f1829509e4ba7eb39e7c72fc131a",
+    "data/minecraft/loot_table/entities/sheep/brown.json": "f4eb4dc2803d15a316e633a2f7f7cff030d333ad6bf669b18068e120648b42fa",
+    "data/minecraft/loot_table/shearing/sheep/green.json": "dba7230ddb5c92871f3d69f35187d83b2c2402a76adf0917a190551b1b2e421d",
+    "data/minecraft/loot_table/entities/sheep/green.json": "b0590a99110a2493ae277ec7c13784e3b4a22e07c0fb9fc91163b8cb54762f8b",
+    "data/minecraft/loot_table/shearing/sheep/red.json": "053bfb6684b86df4be5acbff093200034db9c54d9bf78b307cdb5d71ed86ea0f",
+    "data/minecraft/loot_table/entities/sheep/red.json": "f0290fe3c83547793b1b52c4b60969d4b7072606ea68d577ede18989a705c2c8",
+    "data/minecraft/loot_table/shearing/sheep/black.json": "8dbb8d587414790000dfbd15e46b5d1074e4a29c23aa6b87a52042f1b2d8d29f",
+    "data/minecraft/loot_table/entities/sheep/black.json": "eacbbc3d125539ca2d792c665fc219e749c12736796bd087a6f73c062a9be31d",
+    "net/minecraft/world/entity/animal/sheep/Sheep.class": "9e20db9b6870196f28db4e8653a917a066b20e24a95096fca0cb386d4bafbdbd",
+    "net/minecraft/world/entity/animal/cow/AbstractCow.class": "1b7e3c364a517175458903f0b50e6b6f593070dd0e0a94bcb39704e60b908e6d",
+    "net/minecraft/world/entity/animal/cow/MushroomCow.class": "079e6336a6fcd4bba36bfbae04b98a4a7de443e74d4debb4e20b14389e7856e4",
+    "net/minecraft/world/item/ItemUtils.class": "a9e621541f8062e3434cf00cec07956528ec13b28dc07dbedcf85d544c617e86",
+    "net/minecraft/world/entity/monster/zombie/Zombie.class": "280c4204d8685ce679965e17e4724bd774a96a604f551c9ca7aa38c86ed67947",
+    "net/minecraft/world/entity/monster/Monster.class": "7cd6895446b07c1d527f3e13324fe70534cb145c1ffe73a11811bbf3f7e210ff"
+  },
+  "probe_sha256": "7d8bfd23ad2472dd32c4f8ee8d5632a0551ef038160970c896309f07fa33de4d",
+  "output_sha256": "3965d0361f18dfbbc1346646c9f637c00b5ca2cb87edf11588a339667d9e9d51"
+}
