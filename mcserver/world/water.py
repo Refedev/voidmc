@@ -7,6 +7,7 @@ from collections import deque
 from functools import lru_cache
 
 from ..interaction_data import interaction_data
+from ..gamerules import world_game_rule
 from ..game_data import game_data
 from ..modules.block_rules import BlockInteractionRules,BlockPlan,_Context,offset,FACES
 
@@ -49,6 +50,9 @@ def liquid_amount(level):
 
 
 class _FlowGeometry:
+    def can_convert(self, instance):
+        return world_game_rule(instance, self.conversion_rule, self.source_conversion)
+
     def _pass(self,ctx,position,face):
         target=offset(position,FACES[face])
         return ctx.inside(target) and _wall_open(ctx.read(position),ctx.read(target),face)
@@ -63,7 +67,7 @@ class _FlowGeometry:
             target=offset(position,FACES[face]);level=self.level(ctx.read(target))
             if level is not None and self._pass(ctx,position,face):
                 amount=max(amount,liquid_amount(level));sources+=level==0
-        if self.source_conversion and sources>=2:
+        if sources>=2 and self.can_convert(ctx.instance):
             base=ctx.read(offset(position,FACES[0]))
             if self.basic.solid(base) or self.level(base)==0:return 0
         above=offset(position,FACES[1])
@@ -87,6 +91,8 @@ class _FlowGeometry:
 
 
 class WaterRules(_FlowGeometry):
+    conversion_rule = 'water_source_conversion'
+
     def __init__(self,*,source_conversion=True,slope_limit=4):
         if type(slope_limit) is not int or not 0<=slope_limit<=4:raise ValueError('slope_limit must be 0..4')
         self.data=interaction_data();self.basic=game_data();self.blocks=BlockInteractionRules()

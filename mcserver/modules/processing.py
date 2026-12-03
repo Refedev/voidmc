@@ -20,11 +20,13 @@ _WRITING=ContextVar('processing_screen_writer',default=None)
 
 
 class Furnace(Container):
-    __slots__=('kind','state','lease','generation','busy','used_recipes','paused','retired','lit_pending','implicit')
+    __slots__=('kind','state','lease','generation','busy','used_recipes','paused','retired','lit_pending','implicit',
+               'automation_waiting')
     def __init__(self,owner,kind,title,tick,lease):
         super().__init__(owner,1,title);self._slots=[None]*3
         self.kind=kind;self.state=CookingState(self._slots,tick=tick);self.lease=lease
         self.generation=0;self.busy=False;self.used_recipes={};self.paused=self.retired=self.lit_pending=self.implicit=False
+        self.automation_waiting=False
 
 
 class _FurnaceSession(_Session):
@@ -151,7 +153,9 @@ class ProcessingModule(ContainerModule):
         # Public application mutation may set any native slot, including output.
         # Player GUI uses the fuel/output restrictions in _FurnacePlan instead.
         old=machine._slots[0];machine._slots[slot]=item;machine.revision+=1
-        self._changed(machine,old);await self._publish(machine);return True
+        self._changed(machine,old)
+        self._notify_storage(machine.anchor)
+        await self._publish(machine);return True
 
     def _next_ticks(self,machine):
         state=machine.state;recipe=self._recipe(machine);possible=can_cook(state,recipe,self.processing)
@@ -237,7 +241,11 @@ class ProcessingModule(ContainerModule):
             if self._source_live(machine):
                 self.wake(machine);await self._publish(machine)
             return changed
-        finally:machine.busy=False
+        finally:
+            machine.busy=False
+            if changed or machine.automation_waiting:
+                machine.automation_waiting=False
+                self._notify_storage(machine.anchor)
 
     async def _flush_lit(self,machine):
         if not machine.lit_pending or not self._source_live(machine):return
@@ -250,7 +258,9 @@ class ProcessingModule(ContainerModule):
         if machine in self._containers:await self.advance(machine)
 
     def _click_ready(self,session):
-        machine=session.container
+        return self._prepare_change(session.container)
+
+    def _prepare_change(self,machine):
         if machine.busy or not self._source_live(machine):return False
         if machine.paused:return True
         state=machine.state;remaining=self._now_tick()-state.tick
@@ -261,6 +271,18 @@ class ProcessingModule(ContainerModule):
                 self.queue.set(machine,self.clock()+.05);return False
             machine.state=probe;probe.items=machine._slots;machine.generation+=1
         return True
+
+    def _automation_ready(self,machine):
+        if self._prepare_change(machine):
+            return True
+        if self._source_live(machine):
+            machine.automation_waiting=True
+        return False
+
+    def _automation_set(self,machine,slot,item):
+        old=machine._slots[0]
+        machine._apply_slots(((slot,item),))
+        self._changed(machine,old)
 
     def _click_committed(self,session,changes):
         if not any(slot<3 for slot,old,new in changes):return
@@ -355,17 +377,28 @@ class ProcessingModule(ContainerModule):
             not all(math.isfinite(v) and 0<=v<=1 for v in packet.cursor) or not self.inventory.reachable(player,packet.location)):return
         state=player.instance.get_block(*packet.location);block=self.data.block(state)
         if block.name not in self.processing.metadata['stations']:return
-        event.handled=True;key=(player.instance,*packet.location);machine=self._blocks.get(key)
+        event.handled=True
         try:
-            if machine is None:
-                try:
-                    if len(self._containers)>=self.max_containers:self._evict_empty_block()
-                    machine=self.create(block.name)
-                except MemoryError:return
-                machine.anchor=key;machine.block_name=block.name;machine.implicit=True
-                self._blocks[key]=machine;self._refresh_watchers()
-            await self.open(player,machine)
+            machine=self._machine_at(player.instance,packet.location,block.name,create=True)
+            if machine is not None:
+                await self.open(player,machine)
         finally:await player.connection.send(BlockAck(packet.sequence))
+
+    def _machine_at(self,world,position,name,*,create=False):
+        key=(world,*position)
+        machine=self._blocks.get(key)
+        if machine is not None:
+            return machine if machine.block_name==name and self._source_live(machine) else None
+        if not create or not self._active or not self.block_access or name not in self.processing.metadata['stations']:
+            return None
+        try:
+            if len(self._containers)>=self.max_containers:self._evict_empty_block()
+            machine=self.create(name)
+        except MemoryError:
+            return None
+        machine.anchor=key;machine.block_name=name;machine.implicit=True
+        self._blocks[key]=machine;self._refresh_watchers()
+        return machine
 
     async def on_blocks(self,event):
         for pos,old,new in event.changes:

@@ -7,6 +7,7 @@ import math
 import time
 
 _OWNER=ContextVar('deadline_callback_owner',default=None)
+_NO_RESERVED_KEY=object()
 
 
 class DeadlineReservation:
@@ -16,14 +17,15 @@ class DeadlineReservation:
     def abort(self):
         if not self.done and self.queue.epoch==self.epoch:self.queue._release(self.key)
         self.done=True
-    def commit(self,deadline):
+    def commit(self,deadline,*,priority=0):
         if not self.valid():raise RuntimeError('deadline reservation expired')
         if not math.isfinite(deadline):raise ValueError('finite deadline required')
+        if type(priority) is not int:raise ValueError('integer priority required')
         queue=self.queue
         if queue.auto:asyncio.get_running_loop()
         if self.key in queue.pending:queue._release(self.key)
         serial=next(queue.serial);queue.pending[self.key]=(deadline,serial)
-        heapq.heappush(queue.heap,(deadline,serial,self.key));self.done=True
+        heapq.heappush(queue.heap,(deadline,priority,serial,self.key));self.done=True
         queue._compact();queue.wake.set();queue._ensure_worker()
 
 
@@ -35,23 +37,28 @@ class DeadlineQueue:
     Callbacks reschedule themselves only while work remains. Failed work is
     retained and pauses the queue for explicit inspection/resume.
     """
-    def __init__(self,callback,*,capacity=1024,fanout=16,auto=True,clock=time.monotonic):
+    def __init__(self,callback,*,capacity=1024,fanout=16,auto=True,clock=time.monotonic,reserved_key=_NO_RESERVED_KEY):
         if type(capacity) is not int or not 1<=capacity<=16384:raise ValueError('capacity must be 1..16384')
         if type(fanout) is not int or not 1<=fanout<=16:raise ValueError('fanout must be 1..16')
         self.callback,self.capacity,self.fanout,self.auto,self.clock=callback,capacity,fanout,bool(auto),clock
+        self._reserved_key=reserved_key
         self.pending={};self.slots={};self.running={};self.heap=[];self.serial=itertools.count()
         self.active=True;self.epoch=0;self.worker=None;self.error=None
         self.wake=asyncio.Event();self.lock=asyncio.Lock()
 
     def reserve(self,key):
         if not self.active:raise RuntimeError('deadline queue is closed')
-        if key not in self.slots and len(self.slots)>=self.capacity:raise MemoryError('deadline key limit reached')
+        if key not in self.slots and len(self.slots)>=self.capacity:
+            # A shared batch may need to run even while all ordinary timers are held.
+            reserved=self._reserved_key
+            if reserved is _NO_RESERVED_KEY or (key!=reserved and len(self.slots)-(reserved in self.slots)>=self.capacity):
+                raise MemoryError('deadline key limit reached')
         self.slots[key]=self.slots.get(key,0)+1
         return DeadlineReservation(self,key)
 
-    def set(self,key,deadline):
+    def set(self,key,deadline,*,priority=0):
         reservation=self.reserve(key)
-        try:reservation.commit(deadline)
+        try:reservation.commit(deadline,priority=priority)
         finally:reservation.abort()
 
     def _release(self,key):
@@ -68,17 +75,21 @@ class DeadlineQueue:
     def _compact(self):
         if not self.pending:self.heap.clear();self.pending.clear()
         elif len(self.heap)>2*len(self.pending)+64:
-            self.heap=[(deadline,serial,key) for key,(deadline,serial) in self.pending.items()];heapq.heapify(self.heap)
+            self.heap=[entry for entry in self.heap if self._scheduled(entry)];heapq.heapify(self.heap)
+
+    def _scheduled(self,entry):
+        deadline,_,serial,key=entry
+        return self.pending.get(key)==(deadline,serial)
 
     def _trim(self):
-        while self.heap and self.pending.get(self.heap[0][2])!=self.heap[0][:2]:heapq.heappop(self.heap)
+        while self.heap and not self._scheduled(self.heap[0]):heapq.heappop(self.heap)
 
-    async def _execute(self,key,epoch):
+    async def _execute(self,key,epoch,priority):
         task=asyncio.current_task();token=_OWNER.set((self,task))
         try:await self.callback(key)
         except BaseException as error:
             if self.active and self.epoch==epoch:
-                self.set(key,self.clock()+.05)
+                self.set(key,self.clock()+.05,priority=priority)
                 if not isinstance(error,asyncio.CancelledError):self.error=f'{type(error).__name__}: {error}'
             if not isinstance(error,Exception):raise
         finally:
@@ -93,11 +104,12 @@ class DeadlineQueue:
         async with self.lock:
             self._trim();selected=[];now=self.clock();epoch=self.epoch
             while self.heap and self.heap[0][0]<=now and len(selected)<self.fanout:
-                deadline,serial,key=heapq.heappop(self.heap)
+                deadline,priority,serial,key=heapq.heappop(self.heap)
                 if self.pending.get(key)!=(deadline,serial):continue
-                self.pending.pop(key);selected.append(key)
-            for key in selected:self.running[key]=asyncio.create_task(self._execute(key,epoch),name='deadline-callback')
-            if selected:await asyncio.gather(*(self.running[key] for key in selected),return_exceptions=True)
+                self.pending.pop(key);selected.append((key,priority))
+            for key,priority in selected:
+                self.running[key]=asyncio.create_task(self._execute(key,epoch,priority),name='deadline-callback')
+            if selected:await asyncio.gather(*(self.running[key] for key,_ in selected),return_exceptions=True)
             self._compact();return len(selected)
 
     def _ensure_worker(self):

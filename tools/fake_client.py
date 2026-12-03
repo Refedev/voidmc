@@ -132,7 +132,8 @@ def skip_nbt_payload(r: PacketReader, tag: int) -> None:
 
 def skip_network_nbt(r: PacketReader) -> int:
     tag = r.read_ubyte()  # kök etiketin ADI yok
-    skip_nbt_payload(r, tag)
+    if tag != 0:
+        skip_nbt_payload(r, tag)
     return tag
 
 
@@ -177,8 +178,15 @@ def parse_chunk(r: PacketReader, sections: int) -> dict:
         parse_container(data, 64)
     if data.remaining():
         fail(f"chunk bölümlerinden {data.remaining()} bayt artık")
-    if r.read_varint() != 0:
-        fail("block entity bekleniyordu: 0")
+    block_entities = r.read_varint()
+    if block_entities < 0:
+        fail("negatif block entity sayısı")
+    for _ in range(block_entities):
+        r.read_ubyte()
+        r.read_short()
+        r.read_varint()
+        if skip_network_nbt(r) not in (0, 10):
+            fail("block entity NBT compound bekleniyordu")
     sky, blk, esky, eblk = (parse_bitset(r) for _ in range(4))
     sky_arrays = [r.read_byte_array() for _ in range(r.read_varint())]
     blk_arrays = [r.read_byte_array() for _ in range(r.read_varint())]
@@ -223,7 +231,7 @@ def parse_player_metadata(r):
         if kind == 0: r.read_byte()
         elif kind == 3: r.read_float()
         elif kind == 8: r.read_bool()
-        elif kind in (1, 20, 42): r.read_varint()
+        elif kind in (1, 20, 23, 28, 30, 42): r.read_varint()
         else: fail(f"unexpected demo metadata type {kind}")
     if r.remaining(): fail("player metadata trailing bytes")
     return entity_id

@@ -4,12 +4,13 @@ from .protocol.packets.play import SystemChat
 
 
 class Player:
-    __slots__ = ("_handler", "game_mode", "spawn")
+    __slots__ = ("_handler", "game_mode", "spawn", "spawn_instance")
 
     def __init__(self, handler) -> None:
         self._handler = handler
         self.game_mode = 1
         self.spawn = (0.5, 64.0, 0.5)
+        self.spawn_instance = None
 
     @property
     def connection(self):
@@ -56,7 +57,13 @@ class Player:
     @property
     def can_interact(self):
         """Opt-in modules may suspend gameplay via synchronous action guards."""
-        if not self.connection.play_joined or self.connection.closing:return False
+        if self._handler._transfer_task is not None:
+            return False
+        return self._allowed_to_act()
+
+    def _allowed_to_act(self):
+        if not self.connection.play_joined or self.connection.closing:
+            return False
         for guard in getattr(self.connection.server,'_action_guards',()):
             if not guard(self):return False
         return True
@@ -82,5 +89,36 @@ class Player:
     async def teleport(self, x: float, y: float, z: float, yaw: float = 0.0, pitch: float = 0.0) -> None:
         await self._handler.teleport(x, y, z, yaw, pitch)
 
+    async def set_game_mode(self, mode: int) -> bool:
+        return await self._handler.set_game_mode(mode)
+
+    def transfer(self, instance, *, position=None, rotation=None, portal_cooldown=0) -> bool:
+        """Request a transfer. Safe from packet callbacks while the old ACK is pending.
+
+        PlayerWorldChangedEvent announces a committed transfer. Position defaults
+        to the destination spawn, rotation and gameplay data follow the player.
+        """
+        return self._handler.request_transfer(instance,position,rotation,portal_cooldown)
+
     async def disconnect(self, reason: str) -> None:
         await self.connection.disconnect(reason)
+
+    async def transfer_server(self, host: str, port: int = 25565) -> None:
+        from .protocol.packets.protocol_extra import PlayTransfer
+        await self.connection.send(PlayTransfer(host, int(port)))
+
+    async def send_resource_pack(self, url: str, *, pack_uuid=None, sha1: str = "", forced: bool = False, prompt=None) -> None:
+        import uuid as _uuid
+        from .protocol.packets.protocol_extra import PlayAddResourcePack
+        uid = _uuid.uuid3(_uuid.NAMESPACE_URL, url) if pack_uuid is None else pack_uuid
+        await self.connection.send(PlayAddResourcePack(uid, url, sha1, forced, prompt))
+
+    async def set_rotation(self, yaw: float, pitch: float) -> None:
+        from .protocol.packets.protocol_extra import PlayerRotation
+        self._handler.yaw = float(yaw)
+        self._handler.pitch = float(pitch)
+        await self.connection.send(PlayerRotation(float(yaw), float(pitch)))
+
+    async def face(self, x: float, y: float, z: float, *, eyes: bool = True) -> None:
+        from .protocol.packets.protocol_extra import FacePlayer
+        await self.connection.send(FacePlayer(1 if eyes else 0, float(x), float(y), float(z)))

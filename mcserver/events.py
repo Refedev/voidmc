@@ -144,6 +144,7 @@ class PlayerMotionEvent:
     """Final proposal for every position, rotation or ground-only packet.
 
     Optional policies may validate/replace position and ground before commit.
+    Preserve movement when only correcting accepted client motion.
     Application teleports use Player.teleport instead of this client-input path.
     """
     player: "Player"
@@ -152,6 +153,7 @@ class PlayerMotionEvent:
     rotation: tuple[float, float]
     on_ground: bool
     cancelled: bool = False
+    preserve_movement: bool = False
 
 
 @dataclass(slots=True)
@@ -186,6 +188,23 @@ class PlayerEquipmentEvent:
 class PlayerFlightEvent:
     player: "Player"
     flying: bool
+
+
+@dataclass(slots=True)
+class PlayerGameModeEvent:
+    """Cancellable event emitted before a player's game mode changes."""
+    player: "Player"
+    previous_mode: int
+    game_mode: int
+    cancelled: bool = False
+
+
+@dataclass(slots=True)
+class PlayerGameModeChangedEvent:
+    """Notification emitted after a player's game mode change is committed."""
+    player: "Player"
+    previous_mode: int
+    game_mode: int
 
 
 @dataclass(slots=True)
@@ -287,6 +306,16 @@ class PlayerWorldResetEvent:
     """Respawn was sent; this client's world/entity view must be rebuilt."""
     player: "Player"
     timeout: float = .25
+    previous_instance: "Instance | None" = None
+    preserve_data: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerWorldChangedEvent:
+    """Membership and teleport have committed. Chunk acknowledgement follows."""
+    player: "Player"
+    previous_instance: "Instance"
+    instance: "Instance"
 
 
 @dataclass(slots=True)
@@ -354,18 +383,35 @@ class PlayerDeathLootEvent:
 
 @dataclass(slots=True)
 class PlayerRespawnEvent:
-    """Cancellable same-instance respawn plan before a transport reset."""
+    """Cancellable respawn plan before a transport reset."""
     player: "Player"
     position: tuple
     rotation: tuple
     cancelled: bool = False
     uses_default_spawn: bool = True
     resolve: object = None  # optional (position, rotation) -> (position, rotation, notice)
+    instance: "Instance | None" = None
 
 
 @dataclass(frozen=True,slots=True)
 class InstanceTimeEvent:
     instance: object
+
+
+@dataclass(frozen=True, slots=True)
+class GameRulesChangedEvent:
+    """The listed native rules changed together in this instance."""
+    instance: "Instance"
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WeatherChangedEvent:
+    """A world's effective rain or thunder changed at a weather threshold."""
+
+    instance: "Instance"
+    raining: bool
+    thundering: bool
 
 
 @dataclass(slots=True)
@@ -448,6 +494,18 @@ class NaturalSpawnEvent:
     kind: str
     player: "Player"
     cancelled: bool = False
+
+
+@dataclass(slots=True)
+class ExplosionEvent:
+    """Cancellable explosion proposal before block or health changes."""
+    instance: "Instance"
+    position: tuple
+    radius: float
+    source: object = None
+    destroy_blocks: bool = True
+    cancelled: bool = False
+    direct: object = None
 
 
 @dataclass(slots=True)
@@ -665,3 +723,17 @@ class ExperienceAwardEvent:
     position: tuple
     amount: int
     cancelled: bool = False
+
+
+@dataclass(slots=True)
+class ResourcePackStatusEvent:
+    connection: object
+    uuid: object
+    result: int
+
+
+@dataclass(slots=True)
+class CookieResponseEvent:
+    connection: object
+    key: str
+    value: bytes | None

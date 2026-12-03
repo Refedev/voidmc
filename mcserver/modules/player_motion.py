@@ -10,7 +10,7 @@ import struct
 import random
 
 from ..events import (PlayerJoinEvent,PlayerLeaveEvent,PlayerMotionEvent,PlayerPositionEvent,
-    PacketReceiveEvent,PlayerFlightEvent,PlayerDeathEvent,PlayerWorldResetEvent,PlayerRespawnedEvent,PlayerSprintEvent)
+    PacketReceiveEvent,PlayerFlightEvent,PlayerGameModeChangedEvent,PlayerDeathEvent,PlayerWorldResetEvent,PlayerRespawnedEvent,PlayerSprintEvent)
 from ..game_data import game_data
 from ..enchantments import landing_data
 from ..protocol.state import State
@@ -76,6 +76,7 @@ class PlayerMotionModule:
         context.on(PlayerMotionEvent,self.on_motion,priority=100)
         context.on(PlayerPositionEvent,self.on_position,priority=-40)
         context.on(PlayerFlightEvent,self.on_flight)
+        context.on(PlayerGameModeChangedEvent,self.on_game_mode)
         context.on(PacketReceiveEvent,self.on_input,priority=-60)
         context.on(PlayerSprintEvent,self.on_sprint,priority=-60)
 
@@ -119,6 +120,11 @@ class PlayerMotionModule:
     def on_flight(self,event):
         state=self._ensure(event.player)
         if state is not None:state.flying=bool(event.flying);state.fall=0.;state.revision+=1
+
+    def on_game_mode(self,event):
+        if event.game_mode in (1,3):return
+        state=self._states.get(event.player)
+        if state is not None:state.flying=False;state.fall=0.;state.revision+=1
 
     def on_sprint(self,event):
         if event.guard is not None and not event.guard():return
@@ -244,12 +250,33 @@ class PlayerMotionModule:
                     if by+surface>=bottom:return True
         return False
 
+    def _piston_solver(self, player):
+        state = self._ensure(player)
+        return self._solvers[state.pose] if state is not None else None
+
+    async def _piston_displace(self, player, world, epoch, previous, point, grounded):
+        if (not self._active or player.position != previous or player.instance is not world
+                or player.movement_epoch != epoch or player.game_mode == 3 or not player.can_interact):
+            return
+        handler = player._handler
+        try:
+            await handler._teleport(*point, *player.rotation, reset_movement=False, motion_on_ground=grounded,
+                                    preserve_velocity=True)
+        except (ConnectionError, OSError, TimeoutError):
+            await player.connection.close()
+        else:
+            await handler._update_chunks()
+
     def on_motion(self,event):
         if event.cancelled:return
         player=event.player;state=self._ensure(player)
         if state is None:event.cancelled=True;return
         if player.game_mode==3:return
-        if sum((b-a)**2 for a,b in zip(event.previous,event.position))>self.max_distance**2:
+        max_dist=self.max_distance
+        if self.effects is not None and self.effects._active:
+            speed_lvl=self.effects.level(player,'speed')
+            if speed_lvl>0:max_dist=min(40.,max_dist*(1.+.2*speed_lvl))
+        if sum((b-a)**2 for a,b in zip(event.previous,event.position))>max_dist**2:
             self.rejections+=1;event.cancelled=True;return
         r=self._solvers['standing'].width/2
         for cz in range(math.floor(min(event.previous[2],event.position[2])-r)//16,
@@ -283,15 +310,18 @@ class PlayerMotionModule:
         if event.reset_movement:
             state.known=tuple(b-a for a,b in zip(old,player.position)) if old!=player.position else (0.,0.,0.)
             state.received_movement=True
-        if player.game_mode in (1,3) or state.flying:
+        if player.game_mode==3 or state.flying:
             state.fall=0.;return
+        if self.effects is not None and self.effects._active:
+            if self.effects.level(player,'slow_falling')>0 or self.effects.level(player,'levitation')>0:
+                state.fall=0.;return
         solver=self._solvers[state.pose]
         if self._water(player,player.position,solver.height):state.fall=0.;return
         dy=player.position[1]-old[1]
         if dy<0:state.fall-=struct.unpack('>f',struct.pack('>f',dy))[0]
         if not player.on_ground:return
         distance=state.fall;state.fall=0.
-        if distance<=0:return
+        if distance<=0 or player.game_mode==1:return
         support=supporting_block(solver,player.instance,player.position)
         if support is None:return
         block_position,block_state=support;attributes=self.fall_attributes(player)

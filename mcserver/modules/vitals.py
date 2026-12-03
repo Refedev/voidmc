@@ -160,7 +160,7 @@ class VitalsModule:
         state=self._states[player]=Vitals(self.default_max_health);self._by_id[player.entity_id]=player
         await self._send(player,ServerDifficulty(self.difficulty))
         await self._send(player,self._attributes(player,state))
-        await self._send(player,SetSpawnPosition(player.instance.encoder.dimension,tuple(math.floor(v) for v in player.spawn)))
+        await self._spawn_position(player)
         await self._experience(player)
         await self._health(player,state)
 
@@ -199,6 +199,10 @@ class VitalsModule:
         from .damage_sources import valid_damage_source
         return valid_damage_source(attacker,self.server,instance)
 
+    def _rule_damage(self, player, damage_type, attacker, bypass):
+        rules = getattr(self.server, '_game_rules', None)
+        return bypass or rules is None or rules.allows_player_damage(player.instance, damage_type, attacker)
+
     async def damage(self,player,amount,*,damage_type='minecraft:generic',attacker=None,
                      direct=None,position=None,bypass_immunity=False,guard=None,on_commit=None,
                      blocking_amount=None,on_block=None,impact_strength=None,impact_steps=(),impact_restore=None):
@@ -215,6 +219,7 @@ class VitalsModule:
         if (not self.can_act(player) or state.busy or not amount or
             (not bypass_immunity and (state.invulnerable or player.game_mode in (1,3)))):return False
         if attacker is not None and not self._valid_attacker(attacker,player.instance):return False
+        if not self._rule_damage(player,damage_type,attacker,bypass_immunity):return False
         if position is not None and (len(position)!=3 or not all(math.isfinite(v) for v in position)):raise ValueError('finite source position required')
         armor=getattr(self,'_armor_service',None);armor_plan=None;impulse=None
         motion_owner=getattr(self.server,'_player_motion',None)
@@ -228,6 +233,7 @@ class VitalsModule:
                 amount=self._amount(event.amount)
             if (not self.can_act(player) or self.get(player) is not state or state.revision!=before or
                 player.instance is not instance or not amount):return False
+            if not self._rule_damage(player,damage_type,attacker,bypass_immunity):return False
             if not bypass_immunity and (state.invulnerable or player.game_mode in (1,3)):return False
             if guard is not None and not guard():return False
             if attacker is not None and not self._valid_attacker(attacker,instance):return False
@@ -311,7 +317,8 @@ class VitalsModule:
             state.health=max(0.,state.health-(applied-absorbed));state.revision+=1
             if not state.health:
                 state.dead=True
-                state.death_location=(instance.encoder.dimension,tuple(math.floor(v) for v in player.position))
+                state.death_location=(instance.level_name,tuple(math.floor(v) for v in player.position))
+                player._handler._last_death_location=state.death_location
                 state.death_message=f'{player.username} died'
             if on_commit is not None:
                 try:on_commit()
@@ -429,7 +436,17 @@ class VitalsModule:
         state.max_health,state.health=value,health;state.revision+=1
         await self._entity(player,(self._attributes(player,state),));await self._health(player,state);return True
 
-    async def respawn(self,player,position=None,rotation=(0.,0.)):
+    def _home(self,player):
+        home=player.spawn_instance
+        if home is not None and self.server.instances.get(home.name) is home:
+            return home,player.spawn
+        return player.instance,player.spawn if home is None else player.instance.spawn
+
+    async def _spawn_position(self,player):
+        home,spawn=self._home(player)
+        await self._send(player,SetSpawnPosition(home.level_name,tuple(math.floor(v) for v in spawn)))
+
+    async def respawn(self,player,position=None,rotation=(0.,0.),*,instance=None):
         """Accept one respawn request. A temporary job waits for old chunk ACKs.
 
         Returns acceptance, not client loading completion. PlayerRespawnedEvent
@@ -437,33 +454,45 @@ class VitalsModule:
         """
         state=self.get(player)
         if not self._live(player,state) or not state.dead or state.respawning or player in self._jobs:return False
-        p=player.spawn if position is None else position;e=player.instance.encoder
+        home,spawn=self._home(player)
+        target=instance if instance is not None else home if position is None else player.instance
+        if self.server.instances.get(target.name) is not target:raise ValueError('unknown respawn instance')
+        p=(spawn if instance is None else target.spawn) if position is None else position
+        e=target.encoder
         if (len(p)!=3 or not all(math.isfinite(v) and abs(v)<30000000 for v in p) or not e.min_y<=p[1]<e.min_y+e.height or
             len(rotation)!=2 or not all(math.isfinite(v) for v in rotation)):
             raise ValueError('invalid respawn position/rotation')
         state.respawning=True
         if state.busy and state.idle is None:state.idle=asyncio.get_running_loop().create_future()
-        job=asyncio.create_task(self._respawn(player,state,position,rotation,self._epoch),name='respawn-'+str(player.entity_id))
+        job=asyncio.create_task(self._respawn(player,state,p,rotation,self._epoch,target,position is None),name='respawn-'+str(player.entity_id))
         self._jobs[player]=job;return True
 
-    async def _respawn(self,player,state,position,rotation,epoch):
+    async def _respawn(self,player,state,position,rotation,epoch,target,uses_default):
         reset=False
         try:
             if state.idle is not None:await asyncio.shield(state.idle)
+            transfer=player._handler._transfer_task
+            if transfer is not None:
+                await asyncio.shield(transfer)
             if not self._live(player,state) or epoch!=self._epoch:return
             before=state.revision;instance=player.instance
-            event=PlayerRespawnEvent(player,player.spawn if position is None else position,rotation,
-                                     uses_default_spawn=position is None)
+            event=PlayerRespawnEvent(player,position,rotation,uses_default_spawn=uses_default,instance=target)
             if self.server.events.has(PlayerRespawnEvent):await self.server.events.emit(event)
             if (event.cancelled or not self._live(player,state) or self.get(player) is not state or
                 state.revision!=before or player.instance is not instance or epoch!=self._epoch):return
-            p,r=event.position,event.rotation;e=instance.encoder
+            target=event.instance
+            if target is None or self.server.instances.get(target.name) is not target:
+                return
+            p,r=event.position,event.rotation;e=target.encoder
             if (len(p)!=3 or not all(math.isfinite(v) and abs(v)<30000000 for v in p) or
                 not e.min_y<=p[1]<e.min_y+e.height or len(r)!=2 or not all(math.isfinite(v) for v in r)):
                 raise ValueError('invalid respawn position/rotation')
             reset=True
-            await player._handler.reload_world(tuple(p),tuple(r),state.death_location,
-                                               event_timeout=self.write_timeout,resolve=event.resolve)
+            if not await player._handler.reload_world(tuple(p),tuple(r),state.death_location,
+                    event_timeout=self.write_timeout,resolve=event.resolve,destination=target,
+                    guard=lambda:self._live(player,state) and self.get(player) is state
+                    and state.revision==before and player.instance is instance and epoch==self._epoch):
+                return
             if not self._live(player,state):return
             state.respawning=False
             await self._notify(player)
@@ -483,7 +512,7 @@ class VitalsModule:
     async def on_world_reset(self,event):
         player=event.player;state=self.get(player)
         if not self._live(player,state):return
-        if state.respawning:
+        if state.respawning and not event.preserve_data:
             had_absorption=state.absorption>0 or state.sent_absorption>0
             state.health=state.max_health;state.food=20;state.saturation=5.;state.dead=False
             state.absorption=state.sent_absorption=0.
@@ -492,7 +521,7 @@ class VitalsModule:
                 await self._send(player,EntityMetadata(player.entity_id,((self._data['absorption_key'],3,0.),)))
         await self._send(player,ServerDifficulty(self.difficulty))
         await self._send(player,self._attributes(player,state))
-        await self._send(player,SetSpawnPosition(player.instance.encoder.dimension,tuple(math.floor(v) for v in player.spawn)))
+        await self._spawn_position(player)
         await self._experience(player)
         await self._send(player,UpdateHealth(state.health,state.food,state.saturation))
 

@@ -43,7 +43,7 @@ class Connection:
     __slots__ = ("server", "cfg", "reader", "writer", "id", "peer", "state", "compression_threshold",
                  "closing", "_disconnecting", "_send_lock", "_warned", "log", "packets_in", "packets_out",
                  "bytes_in", "bytes_out", "protocol_version", "server_address", "username", "uuid",
-                 "client_info", "entity_id", "_handler")
+                 "client_info", "entity_id", "profile_properties", "_handler")
     def __init__(self, server, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.server = server
         self.cfg = server.cfg
@@ -71,6 +71,7 @@ class Connection:
         self.uuid = None
         self.client_info = None  # son Client Information paketi
         self.entity_id: int | None = None
+        self.profile_properties: tuple = ()
 
         self._handler = HandshakeHandler(self)
 
@@ -266,11 +267,36 @@ class Connection:
             if not self.closing:
                 await self._write_frame(frame)
 
+    async def send_bundle(self, packets) -> None:
+        """Send Play packets atomically bracketed by bundle_delimiter frames."""
+        if self.closing or self.state is not State.PLAY:
+            return
+        from .protocol.packets.protocol_extra import BundleDelimiter
+        seq = tuple(packets)
+        if not seq:
+            return
+        delim = BundleDelimiter()
+        frames = (self._frame_for(delim), *(self._frame_for(p) for p in seq), self._frame_for(delim))
+        async with self._send_lock:
+            if not self.closing and self.state is State.PLAY:
+                for frame in frames:
+                    self.writer.write(frame)
+                await asyncio.wait_for(self.writer.drain(), self.cfg.write_timeout)
+
     async def _send_current(self, make_packet) -> None:
         """Evaluate an optional synchronous packet factory in actual write order."""
         async with asyncio.timeout(self.cfg.write_timeout), self._send_lock:
             if not self.closing and (packet := make_packet()) is not None:
                 await self._write_frame(self._frame_for(packet))
+
+    async def _send_current_packets(self, make_packets) -> None:
+        """Write a current group of dependent packets in order under one lock."""
+        async with asyncio.timeout(self.cfg.write_timeout), self._send_lock:
+            if not self.closing and (packets := make_packets()):
+                frames = tuple(map(self._frame_for, packets))
+                for frame in frames:
+                    self.writer.write(frame)
+                await self.writer.drain()
 
     def _write_frame(self, frame):
         self.writer.write(frame)

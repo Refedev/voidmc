@@ -4,10 +4,38 @@ Ana hedef aktif: orijinal protokolün geniş bir kısmı ve temel oynanış; hı
 
 ## Doğrulanan ilerleme
 
+- [x] Redstone meşalesi. Yer ve duvar desteği, tersleyici çıkışı, kısa giriş darbesi, 60 tiklik sönüş penceresi, yanma efekti ve yeniden yanma sınandı.
+
+- [x] Redstone tekrarlayıcısı ve karşılaştırıcı. Yönlü sinyal, ayarlanabilir gecikme, kısa darbe, yan kilit, iki analog mod, depo doluluğu ve yerleştirme ile mod tıklaması sınandı.
+
+- [x] Huni. Beş yuvalı yerel menü, sekiz tiklik aktarım, sandık ve varil, fırın yüzleri, düşen eşyaların kısmi toplanması ve redstone kilidi. Chunk onayı, canlı pencere güncellemesi ve kırmada içerik korunması yerel TCP ile sınandı.
+
+- [x] End portalı ve End adaları. Göz, End portalı blok varlığı, platform, ilk jenerik, yatak dönüşü ve bekleyen chunk onayında hedefin değişmesi doğrulandı. Ana ada, dış adalar, obsidiyen sütunları ve chorus bitkileri seed’den gelir.
+
+- [x] Hafif Nether arazisi. Beş biyom, lav denizi ve düşen lav, mantar ormanları, kemik kalıntıları, bazalt kümeleri ve ışık. Sıvı başlığı ve biyomlar TCP paketinde, yeni portal çıkışının zemini ise canlı dünya verisinde sınandı.
+
+- [x] İsteğe bağlı Nether portalları ve örnek dünyalar arası transfer. Ateşleme, iki eksen, Survival beklemesi, koordinat ölçeği, çıkış kurma ve geri dönüş TCP ile sınandı. `Respawn` baytları Java 26.1 ile eşleşti.
+- [x] Yağmur ve karın yüzey etkileri. Blok ışığı, açık su kenarı, kar katmanı sınırı ve su/toz kar kazanı ayrımı. Biyom düzenlemesi, chunk onay sırası, sıvı sayısı ve kar üzerinde varlık yükseltme sınandı.
+
+- [x] Yıldırım. Doğal ve programla seçilen çarpma, geçici entity ve ağdan kaldırma, darbe hasarı, yanma, paratoner, bakır oksitlenmesi ve başlangıç alevi. Geç katılım, dünya yalıtımı ve lambaya güç TCP ile sınandı.
+
+- [x] Hava durumu. Dünya başına yağmur ve fırtına, ayrı süreler, oyun kuralıyla durdurma, uyku sonrası açılma ve fırtınada doğal zombi doğması. Geç katılım ve respawn TCP ile sınandı.
+
+- [x] Ender Sandığı. Boyutlar arasında ve yeniden bağlanmada kişisel 27 yuva, sandık kırıldığında içeriğin korunması, kapak ve geç chunk onayı TCP ile sınandı.
+
+- [x] Dünya sınırı. Java 26.1 paketleri ve kesirli kenarları doğrulandı. Bağlanma, yeniden doğma, hareket düzeltmesi, sınır dışı kazı ve daralan çapın hareketsiz oyuncuya verdiği hasar sınandı.
+
+- [x] Çift sandık. Normal, tuzaklı ve bakır yarılar atomik birleşir. İki taraf 54 yuvayı paylaşır. Kırılan yarının düşen eşyası, eski pencere reddi, kapak ve tuzaklı sandık sinyali TCP ile sınandı.
+
+- [x] Tabelalar ve ilk block entity aktarımı. Ayaklı, duvar tipi ve asılı yerleşim. Ön ve arka yüzde dört satır, düzenleme kilidi, boya, mürekkep ve balmumu. Geç katılım, ışıklı chunk ve ACK bekleyen metin TCP ile sınandı.
+
+- [x] Temel redstone. Kol, düğme, basınç plakası, redstone bloğu, doğrudan güç ve tek iletken. Lambanın gecikmeli sönmesi, iki kapı yarısının eşzamanlı açılması ve su dolu tuzak kapısı. TCP testleri oyuncu basışını ve plaka temasını kapsar.
+- [x] Redstone tozu. Survival ve Creative yerleştirme, yönlü bağlantılar, basamaklar, analog güç kaybı, iki kaynaklı devreler ve halkanın sönmesi. Geç chunk onayı alan oyuncuya telin ve lambanın son durumu gönderilir.
+- [x] Dünya başına 19 etkili oyun kuralı. Java 26.1 ekranında yetkili okuma ve toplu düzenleme. Oyun saati, hava durumu, kar birikimi, rastgele tik hızı, uyku, ölüm ganimeti, iyileşme, doğal doğma, PvP, çevresel hasar, ateş yarıçapı ve kaynak dönüşümü güncellenir.
 - [x] İsteğe bağlı ilerleme ağacı. Java 26.1’in üç ekran paketi, uygulama tanımları, AND/OR koşulları ve canlı sekme/yeniden bağlanma. Keşif Defteri gerçek yeme, içme ve zombi ölümlerine bağlanır.
 - [x] İsteğe bağlı İstatistikler ekranı. Java 26.1’in dokuz sayaç kategorisi, değişen değerlerin aktarımı, sınırlı oturum profilleri ve üretim, kazı, eşya, ölüm, uyku ile balık işlemlerinden sayım.
 - [x] İsteğe bağlı oyuncu havası ve boğulma. Göz hizası, akış yüksekliği, kabarcık sütunu, Respiration, üç koruyucu efekt ve iki iksir. Hava göstergesi, hasar, temiz yeniden doğma ve izleyici yayını TCP ile sınandı.
-- [x] İsteğe bağlı yatak, uyku ve doğma noktası. İki yarının işgali, gündüz doğma kaydı, güvenli kalkış, oyuncu eşiği ve sabaha geçiş. Geç izleyici, yatak kaybı ve eski chunk ACK’i sırasında değişen yatak TCP ile sınandı. Boyutlar arası doğma, patlama ve anchor açık.
+- [x] İsteğe bağlı yatak, uyku ve doğma noktası. İki yarının işgali, gündüz doğma kaydı, güvenli kalkış, oyuncu eşiği ve sabaha geçiş. Geç izleyici, yatak kaybı, eski chunk ACK’i sırasında değişen yatak ve Nether’dan yatağa dönüş TCP ile sınandı. Yatak patlaması ve respawn anchor açık.
 - [x] İsteğe bağlı balık avlama. İki el, şamandıra ve ısırma paketleri, açık su hazineleri, saklı kitap büyüleri ve eşya/XP teslimi. Yakalanan oyuncunun çekme paketi, dünya yalıtımı ve dolu kapasitede iptal TCP ile sınandı. Advancement entegrasyonu açık.
 - [x] İsteğe bağlı doğal ekin ve kamış büyümesi ile tarla nemi. Onaylı simülasyon alanı, oyuncunun ektiği ve önceden üretilmiş bitkiler, ham ışık ve izleyiciye blok yayını sınandı.
 - [x] Çapa, ekin ekimi, kemik tozu, sap ve meyve dönüşümü ile hasat. Ham ışık doğrulaması, kök eşyası, suya kapılma ve diğer istemciye efekt yayını TCP ile sınandı.
@@ -60,14 +88,20 @@ Ana hedef aktif: orijinal protokolün geniş bir kısmı ve temel oynanış; hı
 
 ## Hedefin devamı
 
+- [ ] Ender Dragon karşılaşması, End gateway, fırlatılan Ender Gözü, respawn anchor ve yaratıkların boyut geçişi.
+
 - [x] Oyuncu görünürlüğü/Tab: instance izolasyonu, chunk ACK sonrası spawn, destroy/re-entry, kabul edilen hareket/rotasyon, el animasyonu, temel crouch/sprint ve ekipman senkronizasyonu (backend/TCP doğrulandı).
 - [x] Yaygın placement state kuralları (yön, slab, stairs, log axis, waterlogged), atomik çok bloklu kapı/yatak; kapı/trapdoor/gate/lever kullanımı ve temel su/lava/powder snow bucket (unit/TCP doğrulandı).
-- [ ] Özel placement/komşu şekilleri, tüm destek/outline kuralları, redstone/button zamanlaması ve kalan item kullanım davranışları.
+- [ ] Özel placement/komşu şekilleri, tüm destek/outline kuralları ve kalan item kullanım davranışları.
+- [x] Normal ve yapışkan pistonların blok hareketi, kısa darbesi, 12 blok sınırı ve geç katılım animasyonu (Java 26.1 ve TCP).
+- [x] Pistonla oyuncu ve canlı itme, bal ile taşıma ve balçık hızı. Java 26.1 şekilleri ve oyuncu düzeltmesi TCP ile sınandı.
+- [x] Normal ve parlayan eşya çerçevesi, yerleştirme, eşya döndürme ve yönlü karşılaştırıcı girişi. Java paketleri ve yerel TCP doğrulandı.
+- [ ] Pistonla diğer varlık türlerinin hareketi.
 - [x] Generic 9x1–9x6 ortak container ekranları; tek chest/barrel erişimi; revision/pencere kontrolü, iptal ve stale plan doğrulaması (creative sağlayıcı ile unit/TCP).
 - [x] Ortak creative/survival/adventure envanteri; son game-mode'a göre clone/drag/fly kısıtları; armor filtresi; item tüketimi ve damage/block_state alt kümesi.
 - [x] Player 2×2 / crafting-table 3×3, 1030 normal tarif, recipe book/autofill, doğru material/remainder/output commit ve shared screen/window kimliği.
 - [x] Furnace/blast furnace/smoker: 107 cooking tarifi, 280 yakıt, paylaşılan üç slot, yanma/ilerleme, native kitap/display/property ve sınırlı autofill (unit/TCP).
-- [ ] Tam item component verisi, özel crafting, double chest/block-entity/disk; furnace XP orb/çıktı ödülü, autofill taşma drop'u, hoppers, campfire/stonecutter/trade/smithing.
+- [ ] Tam item component verisi, özel crafting, sandık kilidi ve loot tabloları, block entity disk kaydı, furnace XP orb/çıktı ödülü, autofill taşma drop'u, huni vagonu, campfire/stonecutter/trade/smithing.
 - [x] İsteğe bağlı item entity, held/GUI throw, cursor/bucket taşması, dolu tek chest/barrel içerik düşürme, kısmi pickup, merge/expiry ve temel fizik (unit/TCP).
 - [x] Temel survival kırma süresi, blok çatlama animasyonu, büyüsüz block loot, alet yıpranması ve atomik kaynak tüketimi.
 - [ ] Değişen kazı koşullarında kalan ilerleme, büyülü/dynamic loot adaptörleri; vanilla item çevre/akış/hasar kurallarının tamamı.
@@ -86,6 +120,9 @@ Ana hedef aktif: orijinal protokolün geniş bir kısmı ve temel oynanış; hı
 - [ ] Kalan doğal yaratıklar, AI, yaratık ekipmanı, ganimet, XP, kazan yağmuru ve damlataşı, yıkama, doğrudan kova ganimeti ve diğer oynanış paketleri.
 - [x] Açık yetişkin zombi hedef/geri saldırı, bounded ground navigation, fizik üzerinden takip/sıçrama, native temel hasar/menzil/cooldown ve hasar kaynağı aktarımı (unit/TCP).
 - [x] İsteğe bağlı doğal Overworld zombi doğması: native flag/biyom/ışık, bounded aday/pending/cap, atomic kaynak kontrolü, owned despawn; lazy saat ve ham ışık API'si (unit/TCP).
+- [x] Normal iskelet için yay ekipmanı, görüş hattı, çekiş ve zorluk zamanlaması, ok isabeti, doğma ağırlığı ve temel ganimet. Java 26.1 referans çıktıları ve TCP senaryoları.
+- [x] Creeper yaklaşması, fitil, siper, çakmak, ateş topu ve yıldırım. Java 26.1 patlama paketi, oyuncuya özel itme, dünya kuralları, blok ve ganimet işlemi ile doğal doğma.
+- [x] TNT. Elle, redstone ve alevli okla ateşleme, kararsız blok, katı blok fiziği, geç katılım ve kısa fitilli zincir tepkime. Java 26.1 paketleri ve hareket örnekleri karşılaştırıldı.
 - [ ] Diğer doğal mob türleri ve native population/ticket/pack/finalizeSpawn; tüm native mob goal/navigation davranışları, zombi güneş/kapı/dönüşüm/reinforcement, entity armor/loot/XP, mermi/patlama itişi, tam player travel/pose/effect kapsamı ve GUI.
 - [x] Açıkça izlenen kara entity'lerinde bounded yerçekimi/gerçek blok çarpışması, uyku/uyandırma ve hasarla aynı commit'te melee geri itme; otomatik ve TCP kontrolü.
 - [ ] Kara fiziğinin step-up, değişken yüzey sürtünmesi, yüzme/akış, düşme hasarı/attribute ve entity-entity collision kapsamı; doğal spawn ve tüm mob AI davranışları hâlâ açık.

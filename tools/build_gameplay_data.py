@@ -31,7 +31,7 @@ def build(source, output):
     stacks = bytearray(len(mapping))
     for item in items:
         stacks[item['id']]=min(99,item['stackSize'])
-        block=by_name.get(item['name'])
+        block=by_name.get('redstone_wire' if item['name']=='redstone' else item['name'])
         if block:
             mapping[item['id']]=block['defaultState']
     crop_file=Path(__file__).resolve().parents[1]/'mcserver/data/crops.json'
@@ -45,10 +45,16 @@ def build(source, output):
     output.mkdir(exist_ok=True,parents=True)
     reverse = [65535]*len(flags)
     for item in items:
-        block=by_name.get(item['name'])
-        if block and item['id']:
-            for state in range(block['minStateId'],block['maxStateId']+1):
-                reverse[state]=item['id']
+        name = item['name']
+        variants = ['redstone_wire' if name == 'redstone' else name]
+        if name.endswith('_sign'):
+            suffix = '_hanging_sign' if name.endswith('_hanging_sign') else '_sign'
+            variants.append(name.removesuffix(suffix) + '_wall' + suffix)
+        for variant in variants:
+            block = by_name.get(variant)
+            if block and item['id']:
+                for state in range(block['minStateId'], block['maxStateId'] + 1):
+                    reverse[state] = item['id']
     (output/'state_items.bin').write_bytes(struct.pack('<'+'H'*len(reverse),*reverse))
     names=('air','stone','dirt','grass_block','sand','gravel','water','bedrock','oak_log','oak_leaves','short_grass','poppy','dandelion')
     defaults={name:by_name[name]['defaultState'] for name in names}

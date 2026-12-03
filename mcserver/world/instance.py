@@ -1,5 +1,6 @@
 """Isolated player group + generator, with a bounded encoded-chunk cache."""
 from ..cache import ByteCache
+from ..protocol.buffer import PacketWriter, encode_varint
 from ..protocol.packets.play import ChunkDataAndLight, MAX_CHUNK_BIOME_ROWS, packed_chunk_position
 from .generator import EmptyGenerator
 from .blocks import ChunkBlocks, validate_state
@@ -7,15 +8,19 @@ import sys
 import copy
 from .clock import WorldClock,clock_ticks,clock_rate
 
+_MAX_CHUNK_BLOCK_ENTITIES = 1024
+_MAX_CHUNK_BLOCK_ENTITY_BYTES = 1024 * 1024
+
 
 class Instance:
-    __slots__ = ("server", "name", "encoder", "generator", "spawn", "game_mode", "players", "cache",
+    __slots__ = ("server", "name", "level_name", "encoder", "generator", "spawn", "game_mode", "players", "cache",
                  "_time", "_time_revision", "_modified", "lighting")
 
-    def __init__(self, server, name, encoder, generator=None, spawn=(0.5, 64.0, 0.5), game_mode=1):
+    def __init__(self, server, name, encoder, generator=None, spawn=(0.5, 64.0, 0.5), game_mode=1, *, level_name=None):
         if game_mode not in (0, 1, 2, 3):
             raise ValueError("game_mode must be 0, 1, 2 or 3")
         self.server, self.name, self.encoder = server, name, encoder
+        self.level_name = encoder.dimension if level_name is None else level_name
         self.generator = generator if generator is not None else EmptyGenerator()
         self.spawn, self.game_mode = spawn, game_mode
         self._time,self._time_revision=6000,0
@@ -24,6 +29,13 @@ class Instance:
         self.lighting = None
         cfg = server.cfg
         self.cache: ByteCache[tuple] = ByteCache(cfg.chunk_cache_bytes, cfg.chunk_cache_entries)
+
+    @property
+    def sea_level(self):
+        """The generator's sea level or the dimension's 26.1 default."""
+        dimension = self.encoder.dimension
+        default = 0 if dimension=='minecraft:the_end' else 32 if dimension=='minecraft:the_nether' else 63
+        return getattr(self.generator,'sea_level',default)
 
     @property
     def time_of_day(self):
@@ -56,13 +68,17 @@ class Instance:
         Concurrent newer calls supersede an older broadcast before its next
         peer. Network cancellation preserves authoritative time; retry to resync.
         """
-        import asyncio
-        from ..protocol.packets.play import UpdateTime
         clock_ticks(ticks)
         if rate is not None:clock_rate(rate)
         self.time_of_day=ticks
         if rate is not None:self.time_rate=rate
-        revision=self._time_revision
+        await self._publish_time(self._time_revision)
+
+    async def _publish_time(self, revision):
+        import asyncio
+        from ..protocol.packets.play import UpdateTime
+        if self._time_revision != revision:
+            return
         for player in tuple(self.players):
             if self._time_revision!=revision:break
             if player.instance is not self or player.connection.closing or not player.connection.play_joined:continue
@@ -108,14 +124,53 @@ class Instance:
             result = self.lighting.cached(self, cx, cz)
             if result is None:
                 raise RuntimeError('lighting requires await instance.chunk_async() on a cache miss')
-            return result.packet(cx, cz)
-        sections, _ = self._snapshot(cx, cz)
-        return ChunkDataAndLight(cx, cz, sections, self.encoder.light_data)
+            packet = result.packet(cx, cz)
+        else:
+            sections, _ = self._snapshot(cx, cz)
+            packet = ChunkDataAndLight(cx, cz, sections, self.encoder.light_data)
+        return self._attach_block_entities(packet)
 
     async def chunk_async(self, cx, cz) -> ChunkDataAndLight:
         if self.lighting is None:
             return self.chunk(cx, cz)
-        return await self.lighting.chunk(self, cx, cz)
+        return self._attach_block_entities(await self.lighting.chunk(self, cx, cz))
+
+    def _attach_block_entities(self, packet):
+        count, writer = 0, None
+        for provider, section_data in getattr(self.server, '_block_entity_sources', ()):
+            source = provider.chunk_block_entities
+            rows = (source(self, packet.chunk_x, packet.chunk_z, packet.section_data) if section_data
+                    else source(self, packet.chunk_x, packet.chunk_z))
+            for row in rows:
+                if writer is None:
+                    writer = PacketWriter()
+                row.write_chunk_row(writer)
+                count += 1
+                if count > _MAX_CHUNK_BLOCK_ENTITIES or len(writer.buf) > _MAX_CHUNK_BLOCK_ENTITY_BYTES:
+                    raise ValueError('chunk block entity payload exceeds the limit')
+        if count:
+            packet.block_entities = encode_varint(count) + writer.getvalue()
+        return packet
+
+    def _block_entity_at(self, position):
+        for provider, _ in getattr(self.server, '_block_entity_sources', ()):
+            packet = provider.block_entity_at(self, position)
+            if packet is not None:
+                return packet
+        return None
+
+    async def publish_block_entity(self, position):
+        """Send the current block entity to viewers, including a batch in flight."""
+        position = tuple(position)
+        self._coordinates(*position)
+        for player in tuple(self.players):
+            handler = player._handler
+            if not handler._can_publish_chunk_data(self):
+                continue
+            if not handler.defer_block_updates((position,), entity=True):
+                await player.disconnect('Pending block update limit reached')
+            elif player.has_chunk(position[0] // 16, position[2] // 16):
+                await handler._send_block_entity(self, position)
 
     def _generate(self, cx, cz):
         result = self.generator.generate(cx, cz, self.encoder)
@@ -189,12 +244,13 @@ class Instance:
             if len(self._modified) >= self.server.cfg.block_store_chunks:
                 raise MemoryError("modified chunk limit reached; reset blocks or increase block_store_chunks")
             blocks = copy.deepcopy(blocks)
+        previous = {(x, y, z): blocks.get_block(lx, y, lz)} if getattr(self.server, '_block_history_observers', 0) else None
         if not blocks.set_block(lx, y, lz, state, fluid=fluid):
             return False
         self._modified[key] = blocks
         self.invalidate(cx, cz)
         if getattr(self.server, '_block_commit_observers', None):
-            self.server._notify_block_commits(self, ((x, y, z, state),))
+            self.server._notify_block_commits(self, ((x, y, z, state),), previous=previous)
         return True
 
     def get_biome(self,x,y,z):
@@ -247,7 +303,7 @@ class Instance:
         viewers = []
         for player in self.players:
             handler = player._handler
-            if handler._can_publish_biomes(self):
+            if handler._can_publish_chunk_data(self):
                 handler._defer_biomes(keys)
                 viewers.append(handler)
         payloads = {}
@@ -274,21 +330,25 @@ class Instance:
         False without changing the world. All clones, bounds, fluid metadata and
         modified-chunk budget checks complete before committing any chunk.
         """
+        return self._set_blocks(changes, expected, 64, 512)
+
+    def _set_blocks(self, changes, expected, limit, dependency_limit):
         updates = {}
         for count, change in enumerate(changes, 1):
-            if count > 64:
-                raise ValueError("atomic block batch is limited to 64 changes")
+            if count > limit:
+                raise ValueError(f"atomic block batch is limited to {limit} changes")
             x, y, z, state, fluid = change
             self._coordinates(x, y, z)
             validate_state(state, fluid)
             updates[(x, y, z)] = (state, fluid)
         if expected is not None:
-            if len(expected) > 512:
-                raise ValueError("block batch dependencies are limited to 512 positions")
+            if len(expected) > dependency_limit:
+                raise ValueError(f"block batch dependencies are limited to {dependency_limit} positions")
             for position, state in expected.items():
                 if self.get_block(*position) != state:
                     return False
         sources, pending = {}, {}
+        previous = {} if getattr(self.server, '_block_history_observers', 0) else None
         for (x, y, z), (state, fluid) in updates.items():
             cx, cz, lx, lz = self._coordinates(x, y, z)
             key = (cx, cz)
@@ -300,6 +360,8 @@ class Instance:
             old = section.value(index) if section else 0
             if old != ((state << 1) | fluid):
                 pending.setdefault(key, []).append((lx, y, lz, state, fluid))
+                if previous is not None:
+                    previous[x, y, z] = old >> 1
         added = sum(key not in self._modified for key in pending)
         if len(self._modified) + added > self.server.cfg.block_store_chunks:
             raise MemoryError("modified chunk limit reached")
@@ -315,7 +377,7 @@ class Instance:
         if staged and getattr(self.server, '_block_commit_observers', None):
             cells = tuple((cx*16+x, y, cz*16+z, state)
                           for (cx,cz), edits in pending.items() for x,y,z,state,_ in edits)
-            self.server._notify_block_commits(self, cells)
+            self.server._notify_block_commits(self, cells, previous=previous)
         return bool(staged)
 
     @property
@@ -344,6 +406,8 @@ class Instance:
             self.cache.discard((cx, cz))
         if self.lighting is not None:
             self.lighting.invalidate(self, cx, cz)
+        if getattr(self.server, '_chunk_invalidation_observers', None):
+            self.server._notify_chunk_invalidation(self, cx, cz)
 
     async def broadcast_message(self, text, color=None, exclude=None):
         for player in tuple(self.players):

@@ -121,6 +121,27 @@ def appearance(client,player,start=0):
 
 
 class SleepTCPTests(unittest.IsolatedAsyncioTestCase):
+    async def test_successful_sleep_clears_configured_storm(self):
+        from mcserver.modules.weather import WeatherModule
+        from mcserver.world.weather import CLEAR_WEATHER
+
+        self.world.time_of_day = 18000
+        weather = WeatherModule(auto=False, clock=self.clock)
+        self.server.install(weather)
+        await weather.set_weather(self.world, 'thunder', immediate=True)
+        client, player = await self.connect()
+        await self.click(client)
+        await self.confirm(client, player)
+        self.assertIsNotNone(self.sleep.sleeping_at(player))
+        self.clock.advance(5.01)
+        self.assertEqual(await self.sleep.tick(), 1)
+        self.clock.advance(5.2)
+        self.assertEqual(await weather.step(), 1)
+        await client.barrier()
+        self.assertEqual(weather.snapshot(self.world), CLEAR_WEATHER)
+        self.assertIn(('game_state_change', bytes.fromhex('0200000000')), client.packets)
+        self.assertEqual(self.world.time_of_day, 24000)
+
     async def asyncSetUp(self):
         self.server = Server(ServerConfig(host='127.0.0.1',port=0,view_distance=2,chunk_batch_size=8))
         self.world = self.server.create_instance('beds',PlatformGenerator(radius=32),game_mode=0)

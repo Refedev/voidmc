@@ -14,3 +14,10 @@ from . import processing
 from . import light
 from . import statistics
 from . import advancements
+from . import gamerules
+from . import signs
+from . import block_events
+from . import world_border
+from . import commands
+from . import hud
+from . import protocol_extra

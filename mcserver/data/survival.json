@@ -16,10 +16,10 @@
     "https://github.com/PrismarineJS/minecraft-data/tree/master/data/pc/26.1",
     "https://github.com/misode/mcmeta/tree/26.1-summary/item_components"
   ],
-  "loot_format": 1,
+  "loot_format": 2,
   "loot_tables": 1085,
   "loot_programs": 1062,
-  "loot_program_bytes": 32372,
+  "loot_program_bytes": 33254,
   "loot_sources_sha256": "8d744f07318a7b4b5b61bac82ebac4cfe70e40e3c1dd9e8634353b85630ec9d7",
   "loot_archive": {
     "version": "26.1",
@@ -30,5 +30,5 @@
   "dynamic_loot_requires_adapter": [
     "minecraft:sherds"
   ],
-  "loot_context": "player mining; unenchanted tools; no block-entity components/explosion parameter"
+  "loot_context": "unenchanted mining tools or explosion radius; no block-entity components"
 }

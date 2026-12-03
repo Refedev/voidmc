@@ -5,7 +5,8 @@ import random
 import time
 
 from ..deadlines import DeadlineQueue
-from ..events import BlocksChangedEvent, ChunkPreparedEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldResetEvent
+from ..events import BlocksChangedEvent, ChunkPreparedEvent, GameRulesChangedEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldResetEvent
+from ..gamerules import world_game_rule
 from ..log import get_logger
 from ..protocol.buffer import ProtocolError
 from ..world.growth import BEETROOT, CROP, FARMLAND, STEM, growth_rules, mask_position, section_masks
@@ -46,6 +47,7 @@ class NaturalGrowthModule:
         self.instances = set(instances)
         self._all_worlds = not instances
         self.speed = random_tick_speed
+        self._world_speed = random_tick_speed is None
         self.rng = rng if rng is not None else random.Random()
         self.clock, self.raining = clock, raining
         self.max_chunks, self.max_sections = max_chunks, max_sections
@@ -76,6 +78,8 @@ class NaturalGrowthModule:
             context.on(PlayerWorldResetEvent, self._on_leave)
             context.add_cleanup(self.server.observe_block_commits(self._on_commits))
             context.add_cleanup(self.server.observe_instance_removals(self._forget_world))
+            if self._world_speed:
+                context.on(GameRulesChangedEvent, self._on_speed)
         context.add_async_cleanup(self.close)
 
     def _live(self, world):
@@ -202,6 +206,14 @@ class NaturalGrowthModule:
         for chunk in tuple(self._chunks.values()):
             self._refresh(chunk)
 
+    def _on_speed(self, event):
+        if 'random_tick_speed' in event.names:
+            for chunk in tuple(self._chunks.values()):
+                if chunk.key[0] is event.instance:
+                    for section in chunk.sections.values():
+                        self.queue.discard(section)
+                    self._refresh(chunk)
+
     def _forget_world(self, world):
         self._clear_world(world)
         self.instances.discard(world)
@@ -229,7 +241,7 @@ class NaturalGrowthModule:
         if not chunk.waiting and (not chunk.sections or not self._watched(chunk.key)):
             self._drop(chunk)
             return
-        active = self._watched(chunk.key, simulate=True)
+        active = self._tick_speed(chunk.key[0]) and self._watched(chunk.key, simulate=True)
         for section in chunk.sections.values():
             if active:
                 if section not in self.queue.slots:
@@ -290,22 +302,29 @@ class NaturalGrowthModule:
             self._refresh(chunk)
 
     def _schedule(self, section, after=None):
+        speed = self._tick_speed(section.key[0])
+        if not speed:
+            return
         count = section.mask.bit_count()
         # Under uniform draws, skipping misses is exactly a geometric wait.
         skips = 1 if count == 4096 else 1 + int(
             math.log1p(-self.rng.random()) / math.log1p(-count/4096))
         tick = math.floor(self.clock()*20)
-        cursor = tick * self.speed
+        cursor = tick * speed
         if after is not None:
-            cursor = max(after, (tick-1)*self.speed)
+            cursor = max(after, (tick-1)*speed)
         section.draw = cursor + skips
-        due = (section.draw + self.speed - 1) // self.speed
+        due = (section.draw + speed - 1) // speed
         self.queue.set(section, due/20)
+
+    def _tick_speed(self, world):
+        return min(64, world_game_rule(world, 'random_tick_speed', self.speed)) if self._world_speed else self.speed
 
     def _current(self, section):
         chunk = self._chunks.get(section.key)
         return (chunk is not None and chunk.sections.get(section.index) is section
-                and self._live(section.key[0]) and self._watched(section.key, simulate=True))
+                and self._live(section.key[0]) and self._tick_speed(section.key[0])
+                and self._watched(section.key, simulate=True))
 
     async def _tick_section(self, section):
         if not self._current(section):
@@ -316,7 +335,7 @@ class NaturalGrowthModule:
         y = world.encoder.min_y + 16*section.index + (cell >> 8)
         position = cx*16+(cell & 15), y, cz*16+((cell >> 4) & 15)
         await self._attempt(section, position)
-        if self._current(section):
+        if self._current(section) and section not in self.queue.pending:
             self._schedule(section, after=draw)
 
     async def _attempt(self, section, position):

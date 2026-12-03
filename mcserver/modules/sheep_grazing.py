@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import asyncio,math,random
 from ..deadlines import DeadlineQueue
+from ..gamerules import world_game_rule
 from ..events import (AnimalGrazeEvent,BlocksChangedEvent,EntityBabyChangedEvent,EntityDeathEvent,
                       PlayerViewEvent,PlayerLeaveEvent,PlayerWorldResetEvent)
 from ..protocol.packets.gameplay import LevelEvent
@@ -118,7 +119,7 @@ class SheepGrazingModule:
     def _grief(self,entity,pos):
         result=self.mob_griefing(entity,pos) if callable(self.mob_griefing) else self.mob_griefing
         if type(result) is not bool:raise ValueError('mob_griefing predicate must return bool')
-        return result
+        return result and world_game_rule(entity.instance, 'mob_griefing', True)
 
     def _food(self,entity):
         x,y,z=map(math.floor,entity.position);world=entity.instance;encoder=world.encoder

@@ -16,7 +16,12 @@ from .configuration import _ClientInformationBase
 TRACE = 5  # log.py ile aynı değer (döngüsel import olmasın diye burada tekrar)
 
 # Game Event (game_state_change) sebepleri
+GAME_EVENT_START_RAINING = 1
+GAME_EVENT_STOP_RAINING = 2
 GAME_EVENT_CHANGE_GAME_MODE = 3
+GAME_EVENT_WIN_GAME = 4
+GAME_EVENT_RAIN_LEVEL_CHANGE = 7
+GAME_EVENT_THUNDER_LEVEL_CHANGE = 8
 GAME_EVENT_LEVEL_CHUNKS_LOAD_START = 13
 
 
@@ -186,6 +191,28 @@ class ChatCommand(Packet):
     @classmethod
     def read(cls, r: PacketReader) -> "ChatCommand":
         return cls(r.read_string(32767))
+
+
+@register(State.PLAY, Direction.SERVERBOUND, "chat_command_signed")
+@dataclass(slots=True)
+class ChatCommandSigned(Packet):
+    command: str
+
+    @classmethod
+    def read(cls, r: PacketReader) -> "ChatCommandSigned":
+        command = r.read_string(32767)
+        r.read_rest()
+        return cls(command)
+
+
+@register(State.PLAY, Direction.SERVERBOUND, "change_gamemode")
+@dataclass(slots=True)
+class ChangeGameMode(Packet):
+    game_mode: int
+
+    @classmethod
+    def read(cls, r: PacketReader) -> "ChangeGameMode":
+        return cls(r.read_varint())
 
 
 # ============================================================================ sunucu -> istemci
@@ -362,16 +389,18 @@ class ChunkDataAndLight(Packet):
     section_data: bytes
     light_data: bytes
     heightmaps: bytes = b'\0'
+    block_entities: bytes = b'\0'
 
     def cache_key(self):
-        return (type(self), self.chunk_x, self.chunk_z, self.section_data, self.light_data, self.heightmaps)
+        return (type(self), self.chunk_x, self.chunk_z, self.section_data, self.light_data,
+                self.heightmaps, self.block_entities)
 
     def write(self, w: PacketWriter) -> None:
         w.write_int(self.chunk_x)
         w.write_int(self.chunk_z)
         w.write_bytes(self.heightmaps)
         w.write_byte_array(self.section_data)
-        w.write_varint(0)  # block entities: yok
+        w.write_bytes(self.block_entities)
         w.write_bytes(self.light_data)
 
     def describe(self, limit: int = 220) -> str:

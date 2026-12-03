@@ -21,6 +21,27 @@ class ModuleContext:
         self._subscriptions.append(unsubscribe)
         return unsubscribe
 
+    def provide(self, key, service):
+        """Register a named service on the server and automatically remove it on teardown."""
+        if self._closed:
+            raise RuntimeError('Module has been uninstalled')
+        services = getattr(self.server, '_services', None)
+        if services is None:
+            services = self.server._services = {}
+        if key in services:
+            raise ValueError(f'service {key!r} is already registered')
+        services[key] = service
+
+        def remove():
+            current = getattr(self.server, '_services', None)
+            if current is not None and current.get(key) is service:
+                current.pop(key, None)
+                if not current:
+                    del self.server._services
+
+        self.add_cleanup(remove)
+        return service
+
     def add_cleanup(self, callback):
         """A synchronous release action; setup itself must stay synchronous."""
         if self._closed:

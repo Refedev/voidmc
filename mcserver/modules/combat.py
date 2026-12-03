@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 
 from ..events import (PacketReceiveEvent,PlayerLeaveEvent,PlayerAttackEvent,PlayerEntityEvent,PlayerRespawnedEvent,
-                      PlayerFlightEvent,PlayerDeathEvent,PlayerWorldResetEvent,PlayerSprintEvent,PlayerEquipmentEvent,PlayerJoinEvent,PlayerSweepEvent)
+                      PlayerFlightEvent,PlayerGameModeChangedEvent,PlayerDeathEvent,PlayerWorldResetEvent,PlayerSprintEvent,PlayerEquipmentEvent,PlayerJoinEvent,PlayerSweepEvent)
 from ..protocol.state import State
 from ..protocol.packets.vitals import Attack
 from ..protocol.packets.entities import EntityVelocity,EntityAnimation
@@ -122,6 +122,7 @@ class PlayerCombatModule:
         context.on(PlayerDeathEvent,lambda e:self._fighters.pop(e.player,None))
         context.on(PlayerWorldResetEvent,lambda e:self._fighters.pop(e.player,None))
         context.on(PlayerFlightEvent,self.on_flight)
+        context.on(PlayerGameModeChangedEvent,self.on_game_mode)
         context.on(PlayerSprintEvent,self.on_sprint,priority=-50)
         context.on(PlayerEquipmentEvent,self.on_equipment,priority=-50)
         context.on(PlayerJoinEvent,self.on_join,priority=20)
@@ -313,6 +314,9 @@ class PlayerCombatModule:
                     accepted=True
                     if burn is not None:burn.commit()
                     if physics is not None and not target.dead:
+                        if not physics.tracked(target) and 0 < target.width <= 4 and 0 < target.height <= 8:
+                            try:physics.track(target)
+                            except (ValueError,MemoryError):pass
                         if fresh:physics.knockback(target,(target.position[0]-after[0][1][0],target.position[2]-after[0][1][2]),strength=f32(.4))
                         physics.knockback(target,(-direction[0],-direction[1]),strength=f32(.4))
                 kwargs={} if entity else dict(blocking_amount=raw,impact_steps=((direction,f32(.4)),),impact_restore=False)
@@ -380,6 +384,10 @@ class PlayerCombatModule:
         source=self._equipment(attacker);defense=_DEFAULT_EQUIPMENT if entity else self._equipment(target)
         item=source[0];self._sync_weapon(attacker,fighter,item)
         base,speed,minimum,special=self.weapon(item.item_id if item else 0)
+        if self.effects is not None and self.effects._active:
+            haste=self.effects.level(attacker,'haste')
+            fatigue=self.effects.level(attacker,'mining_fatigue')
+            speed=max(.01,speed*(1.+.1*haste)*max(.1,1.-.1*fatigue))
         bonus=self.effects.attack_bonus(attacker) if self.effects is not None else 0.
         base=f32(max(0.,base+bonus))
         if special:return False
@@ -462,6 +470,9 @@ class PlayerCombatModule:
                         if signature[6].sprinting:
                             signature[6].sprinting=False;signature[6].revision+=1;stopped=True
                 if motion is not None and not target.dead:
+                    if not motion.tracked(target) and 0 < target.width <= 4 and 0 < target.height <= 8:
+                        try:motion.track(target)
+                        except (ValueError,MemoryError):pass
                     dx,dz=target.position[0]-attacker.position[0],target.position[2]-attacker.position[2]
                     if math.hypot(dx,dz)<1e-8:
                         yaw=math.radians(attacker.rotation[0]);dx,dz=-math.sin(yaw),math.cos(yaw)
@@ -542,6 +553,11 @@ class PlayerCombatModule:
         if not self._active:return
         fighter=self._fighter(event.player)
         if fighter is not None:fighter.flying=bool(event.flying)
+
+    def on_game_mode(self,event):
+        if not self._active or event.game_mode in (1,3):return
+        fighter=self._fighter(event.player)
+        if fighter is not None:fighter.flying=False
 
     def on_sprint(self,event):
         if not self._active or event.player.connection.server is not self.server or not self.vitals.can_act(event.player) or (event.guard is not None and not event.guard()):return

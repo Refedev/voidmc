@@ -1,7 +1,7 @@
 # VoidMC sürüm ve yayın düzeni
 
 Kaynak deposu https://github.com/BestMarker/voidmc. Güncel geliştirme sürümü
-0.2.0’dır. Python çalışma ve test hedefi 3.15+, çalışma zamanı bağımlılıkları
+0.3.0’dır. Python çalışma ve test hedefi 3.15+, çalışma zamanı bağımlılıkları
 yalnız standart kütüphanedir. Minecraft hedefi Java 26.1, protokol 775’tir.
 
 ## Haftalık commit

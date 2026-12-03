@@ -1,5 +1,227 @@
 # Ana hedef ve geliştirme sınırı
 
+## Hava durumu
+
+`WeatherModule` yalnız yapılandırılmış instance'lar için yağmur ve
+gök gürültüsü seviyesi tutar. Geçişler 26.1'in float32 tik adımlarını
+kullanır. Uç değerler ortak geçiş tablolarını paylaşır. Sabit hava
+iki sayı ile tutulur. Yağmur ve gök gürültüsü sayaçları
+`advance_weather` kuralına göre birlikte durur ve kaldığı yerden devam eder.
+
+Her instance için en çok bir sonraki süre bekler. Oyuncusuz
+dünyadaki yumuşak geçiş yalnız bitişte işlenir. Bağlanma, yeniden doğma
+ve modül kapanışında bağlantı, güncel seviyeleri yazma kilidi altında
+aynı sırayla alır. Geçişler yalnız hava durumu paketleriyle taşınır.
+
+`LightningModule` isteğe bağlıdır. Bir fırtına, uygun oyuncu varken tek
+zaman kaydı tutar. Geometrik seçim, her onaylı simülasyon chunk'ı için
+tik başına uygulanan 100.000'de bir denemenin boş geçecek kısmını atlar.
+Çakışan oyuncu alanlarında chunk'ı ilk uygun oyuncu temsil eder. Fırtına
+dışında açık yıldırımlar ve paratoner darbeleri bitince kuyruk boşalır.
+Görünüm kayıtları yalnız aktif yıldırımlar için ayrılır. Çarpma,
+paratoner ve bakır değişimlerini tek blok işlemiyle kesinleştirir ve
+mevcut chunk önbelleği geçersizleştirme yolunu kullanır.
+
+`PrecipitationModule`, gönderilmekte olan bölüm paletlerinden ve biyomlardan
+kar, donma veya kazan adayı olabilecek chunk’ları seçer. İndekste her aday
+chunk için bir bit maskesi tutulur. Karar anında hareketi engelleyen en
+yüksek blok ve güncel biyom okunur. Kuşkulu blok ışığı, kurulu ışık
+modülünden doğrulanır. Dünya başına tek zaman kaydı, `random_tick_speed`
+kadar 48’de bir denemeyi geçerli chunk’lara dağıtır. ACK gelmeden ve
+simülasyon mesafesi dışındayken aday işlenmez. Blok veya biyom düzenlemesi,
+mevcut önbellek geçersizleştirmesi üzerinden adayı yeniden değerlendirir.
+
+## Dünya sınırı
+
+`WorldBorderModule` yalnız yapılandırılmış instance'lar için bir
+değişmez durum tutar. Çap geçişi, monoton saatten 20 Hz'lik tik
+hesabıyla okunur. Java 26.1'de hareketli sınırın sunucu çarpışması
+bir önceki tikin kenarlarını kullanır. İstemciye güncel çap, hedef çap
+ve kalan tik sayısı gönderilir. Gönderim yazma sırasına geldiğinde
+durum yeniden okunur. İlk giriş ve dünya yenilemesi tam kurulum alır.
+
+Kenar düzeltmesi kabul edilmiş hareketi ve düşüş takibini sürdürür.
+Oyuncunun blok işlem planı kesinleşirken etkilenen koordinatlar tekrar
+denetlenir. Vitals verilen kurulumda, daralan sınırın hareketsiz bir
+oyuncuya ulaşacağı an tek bir süre kaydıyla hesaplanır. Yalnız hasara
+maruz kalan oyuncular için kısa aralıklı işlem yapılır. Boşta çalışan
+bir sınır döngüsü yoktur.
+
+## Ender Sandığı
+
+Her oyuncu UUID'si için en çok bir kişisel depo bulunur. Boş depolar
+ortak 27 elemanlı tuple kullanır. İlk eşya girdiğinde yuva listesi
+açılır. Açık pencere, fiziksel sandığın konumunu ayrı tutar. Kapak
+sayısı konuma göre hesaplanır. İçerik yalnız ilgili oyuncunun
+pencerelerine gönderilir.
+
+Ender penceresi varken blok commit aboneliği kaldırılan bir sandığı
+eşzamanlı olarak işaretler. Bir click olayı beklerken sandık kaldırılıp
+yeniden yerleştirilse bile eski pencereyle işlem kesinleşmez. Depolama
+sınırları, eşya ve oyuncu envanteri birlikte değiştirilmeden önce
+denetlenir. Bağlantı kesilince dolu depo UUID ile erişilebilir kalır.
+
+Sandıklar ve bakır varyantları, giden chunk paletinde seçilen blok
+durumlarından boş blok varlığı kaydı alır. Eşleşmeyen paletlerde
+4.096 blok indeksi atlanır. Aynı okuma yordamı düz, fiziksel ışıklı
+ve eski byte generator görünümünü destekler.
+
+## Çift sandık
+
+İlk açılışta her fiziksel yarı için 27 yuvalı bir depo açılır. Çift sandık görünümü
+iki depoya bağlanır. İlk 27 yuva Java 26.1'in `right` olarak
+işaretlediği yarıya gider. Sağ ve sol yarı içerik revizyonlarını ayrı
+artırır. Ortak pencere bir düzenleme kesinleşmeden önce iki revizyonu da
+denetler. Birleşme sırasında dünya işlemi iki blok durumunu birlikte
+yazar. Ayrılınca ortak pencere kapanır. Kalan yarıya yeniden tıklayan
+oyuncu o yarının 27 yuvasını görür.
+
+Etkin sandık kapakları chunk başına seyrek tutulur. Kapak paketi yayımlanmadan
+önce güncel blok türü ve izleyici sayısı okunur. Geç gelen bağlantı,
+ilgili chunk'ı onayladığında açık kapağı alır. Normal ve bakır kapak
+sesleri yerel yakınlığa göre iletilir. Tuzaklı sandığın açık izleyici
+sayısı, kurulu redstone modülünü komşular için uyandırır. Her yarı en
+fazla 15 güç verir ve doğrudan altında duran iletkeni besler.
+
+## Huni
+
+`HopperModule` blok konumlarını chunk anahtarına göre indeksler. Var olan
+huniler, giden chunk’ın blok varlığı satırları hazırlanırken keşfedilir.
+Oyuncu menüyü açınca veya ilk eşya yerleşince depo ayrılır. Boş depolar ortak
+beş yuvalı tuple kullanır. Blok, komşu depo, eşya veya onaylı görüş
+değiştiğinde yalnız ilgili huniler bir kez zamanlanır. Dolu ya da kapalı
+hat, bir sonraki ilgili değişikliğe kadar kuyruktan çıkar.
+
+Aktarım önce çıkışa, sonra üstten içeri denenir. Kaynak ve hedef yuvaları
+tek event-loop adımında güncellenir. Menü ve eşya paketleri commit'ten
+sonra mevcut yayın yollarından geçer. Fırın yüzleri, pişirme hesabı ve
+sayaçları aynı fırın deposunu kullanır. Ham blok değişimi eski huniyi
+eşzamanlı olarak ayırır ve bekleyen tıklamaların o konuma yazmasını önler.
+
+## Tabelalar ve block entity aktarımı
+
+`SignsModule` içeriği dünya ve chunk anahtarı altında seyrek tutar.
+Değiştirilmemiş tabelalar ortak boş değeri kullanır. Metin, renk,
+parlama ve balmumu değiştiğinde iki yüzün Java 26.1 NBT etiketi
+bir kez üretilir. Varsayılan sınırlar sunucu başına 4.096 kayıt ve
+4 MiB etiket, chunk başına 256 kayıt ve 128 KiB etikettir. 256 eşzamanlı
+düzenleme kilidi için bir zamanlayıcıya ihtiyaç duyulmaz. Oyuncu
+uzaklaştığında, ayrıldığında veya tabela değiştiğinde kilit bırakılır.
+
+`Server.provide_block_entities(provider)` bir sağlayıcıya chunk
+satırlarını ve güncel blok verisini sağlama imkânı verir. Chunk
+paketi önbelleğinin anahtarı etiketleri de içerir. Fiziksel ışık
+açıkken aynı satırlar ışıkla hazırlanmış pakete eklenir. Genel
+taşıma sınırı chunk başına 1.024 satır ve 1 MiB etiket yüküdür.
+ACK bekleyen blok durumu ve metin değişiklikleri bir konum girdisini
+paylaşır. Önce son blok durumu, ardından yazma sırası geldiğinde
+okunan güncel etiket gider.
+
+## Temel redstone
+
+Redstone meşalesi yalnız bağlandığı bloğu giriş olarak okur. Güç değişimi,
+diğer devre elemanlarıyla paylaşılan kuyrukta iki tiklik iş açar. Sönmüş
+meşale için son sönüş tikleri konuma göre seyrek tutulur. Eski kayıtlar
+sonraki meşale işleminde ayıklanır. Yanma sonrası uyanma da aynı konumun
+tek kuyruk kaydını kullanır. Yer ve duvar desteği için 26.1’in sıkıştırılmış
+durum tablosu kullanılır.
+
+Tekrarlayıcı ve karşılaştırıcı aynı sınırlı zaman kuyruğunu kullanır.
+Tekrarlayıcının geçişi giriş değiştiğinde yazılır. Kısa darbe sona erse de
+yazılan geçiş çalışır. Yan kilit geçiş anında yeniden örneklenir. Aynı oyun
+tikine düşen geçişler Java öncelik sırasına göre işlenir.
+
+Karşılaştırıcı blok tipi, modu ve yönü chunk durumunda bulunur. Dünya
+başına seyrek kayıtta yalnız sıfırdan büyük analog çıkış tutulur. Depo
+yuvaları değişince doğrudan veya bir iletken arkasındaki karşılaştırıcı
+uyandırılır. Çift sandığın iki yarısı aynı toplam doluluğa katkı verir.
+Analog seviye değişirken blok durumu aynı kalabilir. Bu durumda toz ve
+ön komşular yine güncellenir. Blok varlığı satırları yalnız karşılaştırıcı
+konumu kayıtlı chunk’ların paletinde aranır.
+
+Eşya çerçevesi blok deposuna yazılmaz. Kapasiteli varlık deposu konuma
+ve yöne göre seyrek indeks tutar. Paylaşılan varlık yayını çerçeveyi
+chunk onayından sonra gönderir. Çerçevenin içeriği veya dönüşü değişince
+yalnız ilgili karşılaştırıcılar uyandırılır. Destek ve boşluk,
+yakındaki bloklar değiştiğinde denetlenir. Düşen eşya kapasitesi
+yetmiyorsa mevcut sıra boş yer açıldığında tekrar dener.
+
+Piston her hareketi en çok 12 blokluk bir bağımlılık planı olarak çözer.
+Başlangıç ve bitiş, blok deposuna iki atomik işlem olarak yazılır.
+İki geçiş aynı konumun tek zaman kuyruğu yuvasını kullanır. Geçici
+hareket satırları yalnız hareket süresince ilgili chunk’larda tutulur.
+Mevcut izleyiciler blok eylemini, hareket sırasında chunk alanlar ise
+ilgili blok varlığı verisini alır. Kuyruk boşken piston için görev çalışmaz.
+
+Pistonun iki çarpışma adımı da aynı kuyruk yuvasını kullanır. Geçici
+şekiller yalnız hareket eden blokların chunk indeksinden okunur.
+Oyuncu düzeltmesi hızı ve hareket oturumunu korur. Takip edilen
+canlılar konum ve hızını mevcut fizik sağlayıcısından yayımlar.
+Bir gövdeye tek tikte aynı eksende toplam en çok 0,51 blokluk piston
+hareketi uygulanır. Bu sayaçlar hareket bitince temizlenir.
+
+`RedstoneModule`, eski ve yeni blok durumlarını isteğe bağlı commit
+aboneliğinden alır. Eski biçimi kullanan dinleyicilere dört alan gider.
+Yerleşik kontrol durumları, doğrudan güç ve komşu gücü, iletkenlik,
+plaka desteği ve temas kutuları kurulu Java 26.1 dosyasından çıkarılır.
+İletkenlik ve plaka desteği iki bit dizisiyle paylaşılır.
+Kontrol ve alıcı kayıtları, ortak durum tablosu üzerinden blok türü
+başına bir kez tutulur. Aynı yönlere güç gönderen durumlar sinyal
+dizisini paylaşır.
+
+Sinyal değişikliği yalnızca komşu alıcıları ve doğrudan beslenen
+iletkenin komşularını kuyruğa alır. Modül iki kapı yarısını birlikte
+kesinleştirir ve trapdoor değişikliğinde su durumunu korur. Lamba
+gücünü kaybettikten dört tick sonra söner. Düğme ve plaka yeniden
+kontrolleri türlerine göre zamanlanır. Mesafe ve temas taraması
+etkin hücreler ve sağlayıcıların var olan entity indeksleriyle
+sınırlıdır.
+
+Toz, güç seviyesini ve dört bağlantı yönünü dünyanın mevcut blok durumunda
+tutar. Java 26.1'den çıkarılan 9.512 baytlık tablo destek yüzeylerini,
+bağlantı kurallarını ve tozun 1.296 durumunun sinyal özelliklerini içerir.
+Her 16×16×16 bölüm için izlenen teller bir bit dizisiyle tutulur. İş
+bekleyen bölümlerde ek diziler, gücü ve bağlantı şeklini yeniden
+hesaplamak gereken konumları işaretler. Sıradaki bölümden en fazla
+20 konum tek blok işleminde güncellenir. İletkenlerden gelen harici
+güç hesabı tozun kendi çıkışını dışarıda bırakır. Böylece son kaynağı
+kaldırılan bir halka söner.
+
+Varsayılan sınırlar 2.048 zamanlanmış anahtar, 1.024 temas
+sensörü ve tel içeren 1.024 bölümdür. Tüm teller güncelleme için
+bir ek zamanlayıcı anahtarını paylaşır. Bekleyen iş bitince çalışan görev
+kapanır. Düğme etkileşimi blok commitinden önce süre için yer ayırır. Sınır
+dolduğunda `capacity_hits` artar. Ham blok API'siyle eklenen
+sensör ve alıcılar için yer açıldığında uygulama `refresh_at`
+ile yeniden kontrol isteyebilir. Yayın, bağlantının yazma kilidini
+alınca güncel blok durumunu okur ve mevcut blok paketlerini kullanır.
+
+## Oyun kuralları
+
+`GameRulesModule` 26.1’in yerleşik değer tiplerini kullanır. Ekrana
+uygulanmış 16 kural ve uygulamanın açıkça üstlendiği ek kurallar
+gider. Yerleşik değerlerden ayrılan ayarlar dünya başına seyrek
+bir sözlükte, durdurulmuş saatlerin hızı da aynı dünya sınırı içinde
+saklanır. Modül kurulunca kendi varsayılanları ve `defaults` ayarları
+etkin olur. Çekirdek bu modülü ve oyun kuralı verisini kendiliğinden
+yüklemez.
+
+Ağdan gelen bir paketteki bütün değerler önce doğrulanır. Geçersiz,
+tekrarlı ya da ayarlanamayan giriş bütün düzenlemeyi durdurur.
+Kurallar ve varsa saat hızı birlikte kesinleşir. Tek
+`GameRulesChangedEvent` sonrasında uyku, iyileşme ve doğal doğma
+planları yeniden değerlendirilir. Bekleyen bir akış işlemi, kaynak
+kuralı değişirse güncel kuralla tekrar planlanır. Saat güncellemesi
+var olan sürüm kontrolüyle yayınlanır. Ek bir genel tick döngüsü
+veya zamanlayıcı kurulmaz.
+
+İstemci menü yetkisini yerleşik entity durum paketinden alır.
+Sunucu okuma, yazma ve paketi gönderme anında uygulamanın
+yetki kararını kontrol eder. `refresh_editor_access(player)` açık
+bağlantının yetkisini günceller. Modül kaldırılırken menü yetkisi
+geri alınır. Varsayılan sınırlar 64 değişiklik içeren dünya ve
+32 yetkili bağlantıdır.
+
 ## İlerleme ağacı
 
 `AdvancementsModule` uygulamanın tanımlarını bir kez kodlayıp
@@ -277,6 +499,34 @@ Yay kullanımı yemek/kalkan ile aynı envanter kullanım sahipliğini paylaşı
 
 `ArrowsModule` yaşayan varlık depolamasından bağımsız, sınırlı ve isteğe bağlı bir mermi deposudur. Ok sahibini entity ID ile tutar; bağlantı nesnesini saklamaz. Sahibi ayrılmışsa hasar kaynağı okun kendisidir; bu tek başına oyuncu XP hakkı yaratmaz. Uçuş, çarpışma ve toplama ortak ACK-aware entity yayınına bağlanır. Ortak yayıncının varsayılan spawn/absolute paketleri eşya ve XP için korunur; ok kendi açılarını ve native tam owner ID'sini sağlar. Hasar paketindeki cause/direct alanları ise ID+1 kullanır.
 
+`SkeletonModule` düzenli iskeletlerin hedef, yay çekme ve rotasını sınırlı
+bir servis kaydında tutar. Fizik, varlık adına göre zombi ve iskelet
+sürücülerini aynı geçici işçiden çağırır. İskeletin yayı modül başına tek
+stack'tir. Ekipman ve poz bilgisi yalnız bu sağlayıcıyı kullanan varlıkların
+izleyici kayıtlarına eklenir. Hedef olabilecek onaylı oyuncu varken bir yay
+işçisi çalışır. İskelet okları mevcut mermi deposunda aynı rezervasyon ve
+çarpışma sürecini kullanır. Yaşayan oyuncu dışı sahip doğrulanırsa ok hasarı
+oyuncu hedefinde zorlukla ölçeklenir. Doğma modülü aynı yer/ışık tablolarını
+kullanır ve etkin türlerin ağırlığını Java 26.1 biyom verisinden alır.
+
+`ExplosionsModule` şiddet düzeyine göre en fazla 31 × 31 × 31 hücrelik
+bir geçici short dizisi tutar. Java 26.1’den ölçülen direnç kayıpları blok
+durumu başına tek baytlık indekstedir. Patlama ışınları ve hedefler kısa
+adımlara bölünür. Hesap sırasında ilgili chunk değişirse öneri geçersiz
+olur. Ganimet yer ayrıldıktan ve bloklar tek işlemde değiştirildikten sonra
+kesinleşir. Çekirdeğin `set_blocks` çağrısı 64 değişikliği, patlama politikası
+aynı depoda en fazla 2.048 değişikliği destekler. Patlama paketi aynı dünyada
+64 bloktan yakın oyunculara gider. Her oyuncu yalnız kendi itme vektörünü
+alır. Creeper hedef ve fitil kaydı yaklaşma veya fitil esnasında işlenir.
+
+`TntModule` yerleştirilmiş bloktan ağ varlığına geçiş için önce yer
+ayırır. Oyuncu işlemi iptal olursa blok ve eşya korunur, rezervasyon bırakılır.
+Redstone durum değişiklikleri sınırlı bir aday kuyruğunu besler. Zincirde
+her patlama, yeni TNT’leri aynı blok işlemine ekler. Ateşlenmiş TNT için
+hareket ve fitil tek, gerektiğinde başlayan görevde yürütülür. İzleyiciler
+chunk onayıyla varlığı ve kalan fitili alır. Hasar paketi TNT ve sahibinin
+kimliklerini ayrı taşır. Sahip için canlı oyuncu veya bağlantı nesnesi tutulmaz.
+
 Uçuşta ilk hız yol çizgisi için korunur. Bir önceki tick'te önbelleğe alınmış su durumu varsa canlı hız önce native float32 0,6 ile azalır; aynı tick'te ayrıca hava sürtünmesi uygulanmaz. Kuru durumda 0,99, sonra 0,05 yerçekimi uygulanır. Su durumu tick sonunda güncellenir. Blok ray'i mevcut collision şekillerini kullanır; actor kenar payı yaşa bağlıdır ve genişletilmiş kutudan gerçek gövdeye duvar kontrolü yapar. Ok için geçici blok okuma snapshot'ı 2.048 girdiye sınırlıdır. Native trig tablosunun yalnız istenen float32 girdileri hesaplanır; 65.536 Python float nesnesi ayrılmaz. Görsel dönüş hesabı `atan2` ile native matematik probuna 0,0001 derece toleransla sınanır.
 
 Başarılı hedef vuruşunda ok kaldırma ve sağlık aynı commit'e bağlanır. Hedef veya çarpışma geometrisi asenkron kancada değişirse eski hedef üzerinden sekme/gravity uygulanmaz; sonraki adım yeniden hesaplar. Kalkan reddi native ters çevirme ölçeğini kullanır. Çok yavaş reddedilen ok isteğe bağlı eşya servisine aktarılır; bu kapasite doluysa ok kaldırılır ve eşya üretilmez. Bu sınırlı kapasite politikası native sınırsız entity depolaması değildir. Geç eşya/sağlık IO iptalinde ok çoğaltılmaz. Pickup da envanter ve ok revision'ını doğrular.
@@ -521,7 +771,23 @@ VitalsModule bağlı oyuncu başına küçük slotted sağlık/food/XP ve monoto
 
 Olay öncelikleri kayıt sırasında stable sıralanır; varsayılan kayıt sırası korunur. Modülün senkron add_action_guard koşulu Player.can_interact üzerinden commit noktalarında yeniden çalışır. Ölüm veya respawn sırasında sadece başlangıçtaki packet hook'a güvenilmez: await sırasında değişen yaşam durumu eski blok/inventory/drop/pickup/move planını geçersiz kılar. Guard listesi yalnızca kullanılan sunucuda ayrılır ve son guard kaldırılınca bırakılır. Çekirdek sağlık kuralı tutmaz.
 
-Respawn eski in-flight chunk batch'ini kesmez. Ayrı, oyuncu başına en fazla bir geçici operation task okuyucuyu serbest bırakır; streamer mevcut grubun ACK'inden sonra durur. Sonra aynı instance Respawn paketi, client world reset olayı, abilities/time/position ve yeniden chunk akışı hazırlanır. Eski ACK'in yeni grubun ilerlemesine sayılması böyle önlenir. View koordinat kümesi yine kalıcı tutulmaz; tracker/confirmed prefix sıfırlanır. PlayerWorldResetEvent görünürlük/item snapshot'larını ve açık container'ı temizler, canonical inventory/UI state yeniden gönderilir. Client Tab profilleri survive eder. Remote corpse remove/spawn ile yenilenir. Tüm yeni chunk'lar normal ACK yolunu kullanır.
+Yeniden doğma ve `Player.transfer` ayrı bir geçici görevde mevcut chunk
+grubunun ACK’ini bekler. Okuyucu bu sırada ACK’i alabilir. Geçiş dünya
+üyeliğini, konumu ve hareket sürümünü ağ yazımından önce birlikte değiştirir.
+`Respawn`, istemcinin dimension type kimliğini ve `Instance.level_name`
+ile tanımlanan dünyayı taşır. Aynı tipteki dünyalar ayrı anahtarlar alır.
+`PlayerWorldResetEvent` ACK görünümünü, eski varlıkları ve açık menüleri
+temizleyen modülleri çalıştırır. Dünya değişirse eski oyuncuların Tab
+profilleri de kaldırılır. Canlı geçişte envanter, sağlık, XP ve etkin
+etkiler yeniden eşitlenir. Hedef ortadan kalkarsa kaynak dünyada chunk
+akışı yeniden başlar.
+
+`NetherPortalModule` en fazla 128 çerçeve ve 128 temas/bekleme kaydı
+tutar. Çerçeveler chunk başına indekslenir ve blok değişiklikleri toplu
+geçersizleştirmeye gider. İşçi yalnız temas veya çerçeve kontrolü
+beklediğinde çalışır. En büyük çerçeve tek blok işlemiyle yazılır ve
+önbellekler mevcut chunk düzenleme yoluyla geçersizleştirilir. Çıkış
+kurma araması yatay halkalar arasında event loop’a kontrolü verir.
 
 Health state ölümü commit eder, fakat respawn işi son damage yayını bitene kadar gerektiğinde tek future bekler. Sonraki respawn callback'i içinde yeniden ölüm olsa bile mevcut iş tamamlanmadan ikinci görev açılmaz. Cancellation/disconnect kapanış yolu işi bırakır; yarım transport reset client'ı kapatır. Aynı görevden reentrant ModuleContext.aclose kendi completion future'ını beklemez, farklı görevler beklemeye devam eder.
 
@@ -734,6 +1000,33 @@ XP, tam fluid/özel surface/pose ve native chunk fazı. Bütün ham kaynak/evide
 JSON'u runtime'da saklanmaz; yalnız küçük seçili XP kimlikleri tutulur.
 
 ## Arazi örneklemesi ve biyom depolama
+
+`EndGenerator`, ana ve dış adaları iki yatay kafes örneklemesiyle
+hesaplar. Sütun profili taş aralığını ve quart biyomu belirler.
+Obsidiyen sütunları ve küçük chorus şablonları aynı dünya koordinatlarından
+türetilir. Tamamen boş chunk’ta blok bölümü ya da malzeme dizisi ayrılmaz.
+
+`EndPortalModule`, chunk başına sınırlı portal alanı dizini kullanır.
+Teması hareket ve chunk onayı olaylarında kontrol eder. Son göz, portal
+blokları, envanter ve hazırlanabilen blok ganimeti aynı işlemde kesinleşir.
+Portalın blok varlığı kaydı chunk ve canlı güncelleme yollarında gönderilir.
+Jenerik yalnız ilgili oyuncuya gider. İstemcinin dönüş komutu bağlantının
+eski chunk onayını tüketen geçişi başlatır. Yatak ve iniş alanı geçişin
+kesinleştiği anda yeniden doğrulanır.
+
+`NetherGenerator` taban, tavan ve küçük yükselti farkları için chunk
+başına dörder kafes değeri örnekler. Aynı sütun profili alçak geçitleri,
+kaya çıkıntılarını ve sıvı yüksekliğini belirler. Profil altı byte dizisinde
+saklanır. Chunk kurulurken 32 KiB geçici malzeme dizisine düşey aralıklar
+yazılır. Bölümler `ChunkBlocks.set_section` ile sıkıştırılır ve Y=128
+üzerinde blok bölümü ayrılmaz. Lav kaynakları ve düşen lav aynı sıvı
+sayısı alanına katkı verir. Dekor konumları dünya koordinatlarına bağlıdır.
+
+Nether sütun önbelleği varsayılan olarak 16 KiB ve sekiz girişle sınırlıdır.
+Modül boşta işçi açmaz. Yeni portal çıkışı, üreticinin zemin önerisini
+canlı bloklarla doğrular. Arama en fazla 16 blok öteye gider ve birkaç
+adaydan sonra event loop’a kontrolü verir. Son blok işlemi çerçeveyi,
+çıkış yolunu ve dayanakları aynı anda doğrular.
 
 Arazi hâlâ uygulamanın seçtiği bir generator'dır. Yeni LandscapeGenerator,
 continental/height/river/heat/moisture alanlarını sabit noktalı 2D kafesten alır.

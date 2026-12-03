@@ -179,6 +179,24 @@ class GrowthScheduleTests(unittest.IsolatedAsyncioTestCase):
         self.viewer.confirmed.add((cx,cz))
         await self.server.events.emit(PlayerViewEvent(self.viewer,((cx,cz),)))
 
+    async def test_default_growth_tracks_live_random_tick_rule(self):
+        from mcserver.modules.gamerules import GameRulesModule
+
+        rules = GameRulesModule()
+        self.server.install(rules)
+        before = self.put((0,64,0), 'nether_wart')
+        await self.prepare()
+        await self.confirm()
+        self.assertTrue(self.growth.queue.pending)
+        await rules.set(self.world, 'random_tick_speed', 0)
+        self.now = 100.
+        self.assertEqual(await self.growth.tick(), 0)
+        self.assertEqual(self.world.get_block(0,64,0), before)
+        await rules.set(self.world, 'random_tick_speed', 7)
+        self.now += .051
+        self.assertEqual(await self.growth.tick(), 1)
+        self.assertEqual(self.world.get_block(0,64,0), before+1)
+
     async def test_only_confirmed_in_range_sections_tick_and_two_viewers_share(self):
         pos=(33,64,0)
         start=self.put(pos,'nether_wart')

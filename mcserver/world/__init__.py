@@ -7,3 +7,5 @@ from .blocks import ChunkBlocks
 from .biomes import BiomeSection
 
 from .landscape import LandscapeGenerator
+from .nether import NetherGenerator
+from .end import EndGenerator

@@ -6,7 +6,14 @@ import math
 import time
 
 from ..events import BlocksChangedEvent,PlayerJoinEvent,EntityDeathEvent
+from ..gamerules import world_game_rule
 from ..world.living_physics import LivingPhysics
+
+_FALL_IMMUNE = frozenset((
+    'chicken', 'cat', 'ocelot', 'iron_golem', 'snow_golem', 'blaze',
+    'ghast', 'happy_ghast', 'bee', 'parrot', 'bat', 'phantom', 'allay',
+    'vex', 'breeze', 'slime', 'magma_cube', 'frog', 'wither', 'ender_dragon',
+))
 
 
 @dataclass(slots=True)
@@ -14,6 +21,7 @@ class _Body:
     solver: object
     queued: bool = False
     blocked: bool = False
+    fall_distance: float = 0.0
 
 
 class LivingPhysicsModule:
@@ -34,7 +42,7 @@ class LivingPhysicsModule:
         self.work_ms=work_ms
         self._bodies={};self._queue=deque();self._worker=None;self._stepping=False
         self._active=False;self._context=None;self.worker_error=None
-        self._driver=None
+        self._drivers={}
 
     def setup(self,context):
         parent=self.entities._context
@@ -54,6 +62,18 @@ class LivingPhysicsModule:
 
     def tracked(self,entity):return entity in self._bodies
 
+    def provide_driver(self, kind, driver):
+        """Attach one movement policy to a living entity kind."""
+        if not self._active or kind in self._drivers:
+            raise ValueError('physics already has a driver for this kind or is inactive')
+        self._drivers[kind] = driver
+
+        def remove():
+            if self._drivers.get(kind) is driver:
+                del self._drivers[kind]
+
+        return remove
+
     def resize(self,entity,width,height):
         body=self._bodies.get(entity)
         if body is None:return False
@@ -72,7 +92,8 @@ class LivingPhysicsModule:
     def forget(self,entity):
         body=self._bodies.pop(entity,None)
         if body is None:return False
-        if self._driver is not None:self._driver.forget(entity)
+        driver=self._drivers.get(entity.kind.name)
+        if driver is not None:driver.forget(entity)
         if body.queued:
             self._queue.remove(entity)
         if entity.velocity!=(0.,0.,0.) or entity.on_ground:
@@ -125,9 +146,39 @@ class LivingPhysicsModule:
             if any(abs(pos[0]+.5-x)<=r and y-2<=pos[1]<=y+entity.height+1 and abs(pos[2]+.5-z)<=r
                    for pos,*_ in event.changes):self.wake(entity)
 
+    def _update_body(self, entity, point, velocity, grounded):
+        if (point, velocity, grounded) == (entity.position, entity.velocity, entity.on_ground):
+            return False
+        old_cell = self.entities._cell(entity)
+        entity._position, entity._velocity, entity._on_ground = point, velocity, grounded
+        age = getattr(self.entities, '_age_service', None)
+        if age is not None:
+            age.update(entity)
+        entity._revision += 1
+        new_cell = self.entities._cell(entity)
+        if old_cell != new_cell:
+            self.entities._unindex(entity, key=old_cell)
+            self.entities._index(entity, key=new_cell)
+        self.entities._cell_changed(entity, old_cell, new_cell)
+        cactus = getattr(self.entities, '_cactus_service', None)
+        if cactus is not None:
+            cactus.notify_entity_moved(entity)
+        hazards = getattr(self.entities, '_hazards_service', None)
+        if hazards is not None:
+            hazards.notify_entity_moved(entity)
+        return True
+
+    def _piston_displace(self, entity, point, velocity, grounded):
+        if not self.tracked(entity) or not self.entities.contains(entity) or entity.dead:
+            return False
+        if (point, velocity, grounded) == (entity.position, entity.velocity, entity.on_ground):
+            return False
+        self.wake(entity)
+        return self._update_body(entity, point, velocity, grounded)
+
     async def step(self):
         if not self._active or self._stepping:return 0
-        self._stepping=True;worlds=set();cache={};processed=0;started=time.perf_counter()
+        self._stepping=True;worlds=set();cache={};processed=0;started=time.perf_counter();fall_hits=[]
         try:
             for _ in range(min(self.max_steps,len(self._queue))):
                 if processed and (time.perf_counter()-started)*1000>=self.work_ms:break
@@ -135,8 +186,10 @@ class LivingPhysicsModule:
                 if body is None:continue
                 body.queued=False
                 if not self.entities.contains(entity) or entity.dead:self.forget(entity);continue
+                old_y=entity.position[1]
                 try:
-                    if self._driver is not None:self._driver.drive(entity)
+                    driver=self._drivers.get(entity.kind.name)
+                    if driver is not None:driver.drive(entity)
                     point,velocity,grounded,resting=body.solver.move(entity.instance,entity.position,entity.velocity,cache,on_ground=entity.on_ground)
                 except BaseException:
                     # The source may fail before a motion commit. Keep this
@@ -149,18 +202,28 @@ class LivingPhysicsModule:
                     self.entities._retire(entity);worlds.add(entity.instance);continue
                 if abs(point[0])>=30000000 or abs(point[2])>=30000000 or point[1]>=encoder.min_y+encoder.height:
                     point=entity.position;velocity=(0.,0.,0.);resting=True;grounded=False
-                if (point,velocity,grounded)!=(entity.position,entity.velocity,entity.on_ground):
-                    old_cell=self.entities._cell(entity)
-                    entity._position,entity._velocity,entity._on_ground=point,velocity,grounded
-                    age=getattr(self.entities,'_age_service',None)
-                    if age is not None:age.update(entity)
-                    entity._revision+=1;new_cell=self.entities._cell(entity);worlds.add(entity.instance)
-                    if old_cell!=new_cell:
-                        self.entities._unindex(entity,key=old_cell);self.entities._index(entity,key=new_cell)
-                    self.entities._cell_changed(entity,old_cell,new_cell)
+                at_state=body.solver.state(entity.instance,math.floor(point[0]),math.floor(point[1]),math.floor(point[2]),cache)
+                in_water=body.solver.data.block(at_state).name=='water' or body.solver.data.properties(at_state).get('waterlogged',False)
+                if in_water or body.solver.gravity<=0.05:
+                    body.fall_distance=0.0
+                elif point[1]<old_y:
+                    body.fall_distance+=old_y-point[1]
+                if grounded:
+                    if (
+                        body.fall_distance>3.0
+                        and entity.kind.name not in _FALL_IMMUNE
+                        and world_game_rule(entity.instance,'fall_damage',True)
+                    ):
+                        fall_hits.append((entity,float(math.ceil(body.fall_distance-3.0))))
+                    body.fall_distance=0.0
+                if self._update_body(entity, point, velocity, grounded):
+                    worlds.add(entity.instance)
                 if not resting:self.wake(entity)
             # Scratch collision states must not live across network callbacks.
             cache.clear()
+            for ent, dmg in fall_hits:
+                if self._active and self.entities.contains(ent) and not ent.dead:
+                    await self.entities.damage(ent, dmg, damage_type='minecraft:fall')
             for world in worlds:
                 if self._active:await self.entities.refresh(instance=world)
             return processed

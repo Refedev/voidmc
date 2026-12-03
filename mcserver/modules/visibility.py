@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ..events import (PlayerJoinEvent, PlayerLeaveEvent, PlayerPositionEvent,
                       PlayerViewEvent, PlayerSettingsEvent, PlayerEquipmentEvent,
-                      PlayerFlightEvent, PacketReceiveEvent,PlayerWorldResetEvent,PlayerEntityEvent,PlayerVitalsEvent,PlayerRespawnedEvent,PlayerSprintEvent,PlayerFlagsEvent)
+                      PlayerFlightEvent, PlayerGameModeChangedEvent, PacketReceiveEvent,PlayerWorldResetEvent,PlayerEntityEvent,PlayerVitalsEvent,PlayerRespawnedEvent,PlayerSprintEvent,PlayerFlagsEvent)
 from ..protocol.packets.entities import (PlayerProfile, PlayerInfoUpdate, PlayerInfoRemove,
     SpawnPlayer, RemoveEntities, EntityPositionSync, EntityMove, EntityMoveLook, EntityLook,
     EntityHeadLook, EntityEquipment, EntityMetadata, EntityAnimation, angle_byte)
@@ -81,6 +81,7 @@ class PlayerVisibilityModule:
         context.on(PlayerSettingsEvent, self.on_settings)
         context.on(PlayerEquipmentEvent, self.on_equipment)
         context.on(PlayerFlightEvent, self.on_flight)
+        context.on(PlayerGameModeChangedEvent, self.on_game_mode)
         context.on(PacketReceiveEvent, self.on_packet)
         context.on(PlayerWorldResetEvent,self.on_world_reset)
         context.on(PlayerEntityEvent,self.on_entity)
@@ -220,7 +221,10 @@ class PlayerVisibilityModule:
         profile = (target.game_mode, bool(actor.appearance[2] & 64))
         old = participant.profiles.get(target)
         if old != profile:
-            packet = PlayerInfoUpdate((PlayerProfile(target.uuid, target.username, *profile),), add=old is None)
+            packet = PlayerInfoUpdate(
+                (PlayerProfile(target.uuid, target.username, *profile, properties=target.connection.profile_properties),),
+                add=old is None,
+            )
             if not await self._send(viewer, packet):
                 return False
             participant.profiles[target] = profile
@@ -402,13 +406,22 @@ class PlayerVisibilityModule:
                     # Respawn unloaded entities on this client. Tab survives.
                     state.visible.clear();state.self_appearance=None
                     state.crouching=state.sprinting=False
-                    state.flying=player.game_mode==3
+                    if not event.preserve_data:
+                        state.flying=player.game_mode==3
                     state.appearance=self._appearance(player,state)
-                else:await self._hide_locked(viewer,state,player)
+                    if event.previous_instance is not None:
+                        for target in tuple(state.profiles):
+                            if target.instance is not viewer.instance:
+                                await self._profile_locked(viewer,state,target)
+                elif event.previous_instance is not None:
+                    await self._profile_locked(viewer,state,player)
+                else:
+                    await self._hide_locked(viewer,state,player)
         async def bounded(viewer,state):
             try:await asyncio.wait_for(reset(viewer,state),event.timeout)
             except asyncio.TimeoutError:await viewer.connection.close()
-        selected=tuple((p,s) for p,s in self._players.items() if p is player or player in s.visible)
+        selected=tuple((p,s) for p,s in self._players.items() if p is player or player in s.visible
+                       or (event.previous_instance is not None and player in s.profiles))
         for start in range(0,len(selected),16):
             await asyncio.gather(*(bounded(p,s) for p,s in selected[start:start+16]))
 
@@ -474,6 +487,16 @@ class PlayerVisibilityModule:
         participant = self._players.get(event.player)
         if self._active and participant is not None:
             participant.flying = bool(event.flying)
+            participant.appearance = self._appearance(event.player, participant)
+            await self._sync_actor(event.player)
+
+    async def on_game_mode(self, event):
+        participant = self._players.get(event.player)
+        if self._active and participant is not None:
+            if event.game_mode == 3:
+                participant.flying = True
+            elif event.game_mode in (0, 2):
+                participant.flying = False
             participant.appearance = self._appearance(event.player, participant)
             await self._sync_actor(event.player)
 

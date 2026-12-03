@@ -1,4 +1,4 @@
-"""Compile vanilla 26.1 block tables for player mining with canonical tools.
+"""Compile vanilla 26.1 block tables for canonical mining and explosions.
 
 No enchantments or block-entity component adapter exists in the current model.
 Those context values are explicit defaults, never inferred from item names.
@@ -36,7 +36,7 @@ class Compiler:
         return tlv(b'\x06'+struct.pack('<HH',block['minStateId'],len(mask))+mask)
     def condition(self,node):
         kind=node['condition'].removeprefix('minecraft:')
-        if kind=='survives_explosion':return tlv(b'\x01')  # player mining: no explosion parameter
+        if kind=='survives_explosion':return tlv(b'\x09')
         if kind=='block_state_property':return self.states(node['block'],node['properties'])
         if kind=='match_tool':
             pred=node['predicate'];enchant=pred.get('predicates',{}).get('minecraft:enchantments')
@@ -78,11 +78,11 @@ class Compiler:
         functions=[]
         for node in nodes:
             kind=node['function'].removeprefix('minecraft:');condition=self.conditions(node.get('conditions',()))
-            if kind=='explosion_decay':continue
             if kind=='copy_components':
                 if node['source']!='block_entity':raise ValueError('unexpected component source')
                 continue  # current world has no block-entity component adapter
-            if kind=='set_count':body=b'\x14'+condition+bytes((node.get('add',False),))+self.number(node['count'])
+            if kind=='explosion_decay':body=b'\x18'+condition
+            elif kind=='set_count':body=b'\x14'+condition+bytes((node.get('add',False),))+self.number(node['count'])
             elif kind=='limit_count':
                 limit=node['limit']
                 if isinstance(limit,(int,float)):limit={'min':limit,'max':limit}
@@ -130,9 +130,9 @@ def build(source,output,tags_path):
         index.extend(struct.pack('<II',*cache[program]))
     (output/'block_loot.bin').write_bytes(blob);(output/'block_loot_index.bin').write_bytes(index)
     metadata_path=output/'survival.json';metadata=json.loads(metadata_path.read_text(encoding='utf-8'))
-    metadata.update(loot_format=1,loot_tables=tables,loot_programs=len(cache),loot_program_bytes=len(blob),
+    metadata.update(loot_format=2,loot_tables=tables,loot_programs=len(cache),loot_program_bytes=len(blob),
         loot_sources_sha256=digest.hexdigest(),loot_archive=json.loads((source/'survival-reference/source.json').read_text(encoding='utf-8')),
-        dynamic_loot_requires_adapter=sorted(compiler.special),loot_context='player mining; unenchanted tools; no block-entity components/explosion parameter')
+        dynamic_loot_requires_adapter=sorted(compiler.special),loot_context='unenchanted mining tools or explosion radius; no block-entity components')
     metadata_path.write_text(json.dumps(metadata,indent=2)+'\n',encoding='utf-8')
     print('Compiled',tables,'block loot tables into',len(blob),'program bytes and',len(index),'index bytes')
 

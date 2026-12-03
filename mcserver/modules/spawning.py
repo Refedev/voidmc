@@ -1,4 +1,4 @@
-"""Optional bounded natural Overworld zombie spawning; no global world tick."""
+"""Optional bounded Overworld spawning for configured hostile species."""
 import asyncio
 from contextvars import ContextVar
 import math
@@ -6,30 +6,33 @@ import random
 import time
 
 from ..events import (NaturalSpawnEvent,PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,
-    PlayerViewEvent,PlayerWorldResetEvent,PlayerVitalsEvent,EntityDeathEvent)
+    PlayerViewEvent,PlayerWorldResetEvent,PlayerVitalsEvent,EntityDeathEvent,GameRulesChangedEvent)
+from ..gamerules import world_game_rule
 from ..world.spawning import spawning_data
 from ..world.item_physics import ItemPhysics
+from ..world.experience import f32
 
 _ACTION=ContextVar('natural_spawn_action',default=None)
 
 
 class ZombieSpawningModule:
-    """Native zombie block/biome/light checks, bounded application scheduling.
+    """Native hostile block/biome/light checks, bounded application scheduling.
 
     Activates with survival/adventure players. NaturalSpawner's entire native
     category/chunk-ticket/population system is not reproduced. Candidate Y uses
     the whole column range, not only the surface. Unsupported monster selections
-    are skipped, preserving the biome's zombie share rather than substituting it.
+    are skipped, preserving each enabled species' native biome share.
     """
     def __init__(self,zombies,lighting,*instances,max_entities=8,max_per_instance=8,
                  max_pending=4,groups=8,radius=64,interval=.5,work_ms=3.,auto_tick=True,
-                 random_source=None):
+                 random_source=None,skeletons=None,creepers=None):
         for name,value,lo,hi in (('max_entities',max_entities,0,256),('max_per_instance',max_per_instance,0,256),
             ('max_pending',max_pending,1,64),('groups',groups,1,64),('radius',radius,25,128)):
             if type(value) is not int or not lo<=value<=hi:raise ValueError(name+' outside limits')
         if not math.isfinite(interval) or not .1<=interval<=60:raise ValueError('interval must be .1..60')
         if not math.isfinite(work_ms) or not .1<=work_ms<=20:raise ValueError('work_ms must be .1..20')
         self.zombies,self.entities,self.lighting=zombies,zombies.entities,lighting
+        self.skeletons,self.creepers=skeletons,creepers
         self.max_entities,self.max_per_instance,self.max_pending=max_entities,max_per_instance,max_pending
         self.groups,self.radius,self.interval,self.work_ms=groups,radius,interval,work_ms
         self.auto_tick=bool(auto_tick);self.random=random_source if random_source is not None else random.Random()
@@ -42,10 +45,25 @@ class ZombieSpawningModule:
             raise ValueError('install matching zombie and lighting providers first')
         if getattr(self.zombies,'_natural_spawner',None) is not None:raise ValueError('zombie provider already has a natural spawner')
         self.data=spawning_data();self._collision=ItemPhysics(.6,1.95)
+        self._policies={'zombie':self.zombies}
+        self._size={'zombie':(.6,1.95)}
+        self._health={'zombie':self.zombies.data['max_health']}
+        self._weights={}
+        parents=[self.zombies._context,self.lighting._context]
+        for kind,policy in (('skeleton',self.skeletons),('creeper',self.creepers)):
+            if policy is None:
+                continue
+            if not policy._active or policy.motion is not self.zombies.motion or policy.vitals is not self.zombies.vitals:
+                raise ValueError(f'install a {kind} provider with the same motion and vitals first')
+            self._policies[kind]=policy
+            self._size[kind]=tuple(f32(v) for v in policy.data['dimensions'][:2])
+            self._health[kind]=policy.max_health
+            self._weights[kind]=policy.data['weights']
+            parents.append(policy._context)
         self._active=True;self._context=context;self._epoch+=1
         self.zombies._natural_spawner=self
         context.add_cleanup(self._clear);context.add_async_cleanup(self.close)
-        for parent in (self.zombies._context,self.lighting._context):context.add_cleanup(parent.add_async_cleanup(context.aclose))
+        for parent in parents:context.add_cleanup(parent.add_async_cleanup(context.aclose))
         selected=self._requested or tuple(w for w in context.server.instances.values()
             if w.lighting is self.lighting and w.encoder.dimension in ('minecraft:overworld','minecraft:overworld_caves'))
         if len(selected)>64:raise ValueError('at most64 selected instances')
@@ -55,6 +73,7 @@ class ZombieSpawningModule:
         for event in (PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,PlayerViewEvent,PlayerWorldResetEvent,PlayerVitalsEvent):
             context.on(event,self.on_player)
         context.on(EntityDeathEvent,self.on_death)
+        context.on(GameRulesChangedEvent,self.on_rules)
 
     def _clear(self):
         self._active=False
@@ -64,7 +83,7 @@ class ZombieSpawningModule:
         if not self._active or self.entities.server.instances.get(world.name) is not world or world.lighting is not self.lighting:
             raise ValueError('current light-enabled instance required')
         if world.encoder.dimension not in ('minecraft:overworld','minecraft:overworld_caves'):
-            raise ValueError('this policy supports Overworld zombie spawning')
+            raise ValueError('this policy supports Overworld hostile spawning')
         if len(self._selected)>=64 and world.name not in self._selected:raise MemoryError('selected instance limit')
         self._selected.add(world.name)
         dimension=world.encoder.dimension
@@ -82,25 +101,27 @@ class ZombieSpawningModule:
     def _world(self,world):
         return (self._active and world.name in self._selected and self.entities._active and self.zombies._active
             and self.lighting._active and world.lighting is self.lighting
-            and self.entities.server.instances.get(world.name) is world)
+            and self.entities.server.instances.get(world.name) is world
+            and world_game_rule(world, 'spawn_mobs', True) and world_game_rule(world, 'spawn_monsters', True))
 
     def _player(self,player):
         return self._world(player.instance) and player.game_mode in (0,2) and player.can_interact and self.zombies.vitals.can_act(player) and self.zombies.vitals.difficulty!=0
 
     def _population(self,world):
-        return sum(e.instance is world and not e.dead and e.kind.name=='zombie' for e in self.entities._entities.values())
+        return sum(e.instance is world and not e.dead and e.kind.name in self._policies for e in self.entities._entities.values())
 
-    def _capacity(self,world,*,reserved=False):
+    def _capacity(self,world,*,reserved=False,kind=None):
         pending=self._pending-(1 if reserved else 0)
         local=self._reserved.get(world.name,0)-(1 if reserved else 0)
+        policies=self._policies.values() if kind is None else (self._policies[kind],)
         return (len(self._owned)+pending<self.max_entities and self._population(world)+local<self.max_per_instance
             and len(self.entities._entities)<self.entities.max_entities
-            and len(self.zombies._brains)<self.zombies.max_entities
+            and any(len(policy._brains)<policy.max_entities for policy in policies)
             and len(self.zombies.motion._bodies)<self.zombies.motion.max_entities)
 
-    def _place(self,player,position):
+    def _place(self,player,position,kind=None):
         world=player.instance
-        if not self._player(player) or not self._capacity(world,reserved=True):return False
+        if not self._player(player) or not self._capacity(world,reserved=True,kind=kind):return False
         x,y,z=position;encoder=world.encoder
         if any(type(v) is not int for v in position) or not encoder.min_y<y<encoder.min_y+encoder.height-1 or not abs(x)<29999999 or not abs(z)<29999999:return False
         if not player.has_chunk(x//16,z//16):return False
@@ -115,7 +136,8 @@ class ZombieSpawningModule:
         if sum((a-b)**2 for a,b in zip(spawn,point))<576:return False
         flags=self.data.flags
         if not flags[world.get_block(x,y-1,z)]&1 or not flags[world.get_block(x,y,z)]&2 or not flags[world.get_block(x,y+1,z)]&2:return False
-        body=(x+.2,y,z+.2,x+.8,y+1.95,z+.8)
+        width,height=self._size[kind or 'zombie'];r=width/2
+        body=(point[0]-r,y,point[2]-r,point[0]+r,y+height,point[2]+r)
         if not self._collision.clear(world,body,{}):return False
         for entity in self.entities._entities.values():
             if entity.instance is not world or entity.dead:continue
@@ -136,7 +158,18 @@ class ZombieSpawningModule:
             x,y,z=position;biome=world.get_biome(x,y,z)
             name=next((name for name,identity in world.encoder.biome_ids.items() if identity==biome),None)
             weight,total,_,_=self.data.biomes.get(name,(0,0,0,0))
-            if not weight or self.random.randrange(total)>=weight:return None
+            if not total or not (weight or any(weights.get(name,0) for weights in self._weights.values())):return None
+            selection=self.random.randrange(total)
+            kind='zombie'
+            if selection>=weight:
+                for kind,weights in self._weights.items():
+                    weight+=weights.get(name,0)
+                    if selection<weight:
+                        break
+                else:
+                    return None
+            policy=self._policies[kind]
+            if self._weights and not self._place(player,position,kind):return None
             revision=self.lighting.revision;encoder=world.encoder
             try:sky,block=await self.lighting.levels(world,x,y,z)
             except MemoryError:return None
@@ -148,16 +181,20 @@ class ZombieSpawningModule:
             if sky>sky_roll or block>limit:return None
             threshold=self.random.randint(low,high)
             def valid():
-                return (self._epoch==epoch and player.instance is world and world.encoder is encoder and self._world(world)
-                    and self.lighting.revision==revision and self._place(player,position)
-                    and max(block,sky-self.data.sky_darken(world.time_snapshot()[0]))<=threshold)
+                if not (self._epoch==epoch and player.instance is world and world.encoder is encoder and self._world(world)
+                        and self.lighting.revision==revision and self._place(player,position,kind)):
+                    return False
+                weather = getattr(world.server, '_weather', None)
+                # Monster.isDarkEnoughToSpawn uses fixed sky subtraction during thunderstorms.
+                darken = 10 if weather is not None and weather.snapshot(world).thundering else self.data.sky_darken(world.time_snapshot()[0])
+                return max(block,sky-darken)<=threshold
             if not valid():return None
             if world.server.events.has(NaturalSpawnEvent):
-                event=await world.server.events.emit(NaturalSpawnEvent(world,position,'zombie',player))
-                if event.cancelled or (event.instance,event.position,event.kind,event.player)!=(world,position,'zombie',player):return None
+                event=await world.server.events.emit(NaturalSpawnEvent(world,position,kind,player))
+                if event.cancelled or (event.instance,event.position,event.kind,event.player)!=(world,position,kind,player):return None
             if not valid():return None
-            entity=self.entities.create(world,'zombie',(x+.5,float(y),z+.5),max_health=self.zombies.data['max_health'])
-            try:self.zombies.track(entity)
+            entity=self.entities.create(world,kind,(x+.5,float(y),z+.5),max_health=self._health[kind])
+            try:policy.track(entity)
             except BaseException:self.entities._retire(entity);raise
             self._owned.add(entity)
             await self.entities.refresh(instance=world)
@@ -174,6 +211,10 @@ class ZombieSpawningModule:
     def on_death(self,event):self.on_remove(event.entity)
     def on_player(self,event):
         if isinstance(event,PlayerLeaveEvent) or self._player(event.player):self._ensure_worker()
+
+    def on_rules(self,event):
+        if event.instance.name in self._selected and ('spawn_mobs' in event.names or 'spawn_monsters' in event.names):
+            self._ensure_worker()
 
     def _players(self):
         if not self._active:return ()

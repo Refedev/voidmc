@@ -7,6 +7,7 @@ import struct
 from ..interaction_data import interaction_data
 from ..game_data import game_data
 from ..protocol.packets.gameplay import ItemStack
+from .experience import f32
 
 
 class UnsupportedLoot(ValueError):pass
@@ -18,20 +19,28 @@ class BlockLoot:
         root=Path(__file__).parents[1]/'data'
         self.programs=(root/'block_loot.bin').read_bytes();self.index=(root/'block_loot_index.bin').read_bytes()
         self.metadata=json.loads((root/'survival.json').read_text(encoding='utf-8'))
-        if self.metadata['loot_format']!=1:raise ValueError('unsupported block loot format')
+        if self.metadata['loot_format'] not in (1,2):raise ValueError('unsupported block loot format')
         self.data=interaction_data();self.items=game_data()
-    def roll(self,state,item,position,read_original,rng,*,ore_enchantments=None):
+    def roll(self,state,item,position,read_original,rng,*,ore_enchantments=None,explosion_radius=None):
+        if explosion_radius is not None and (not math.isfinite(explosion_radius) or explosion_radius<=0):
+            raise ValueError('positive finite explosion radius required')
         if item and item.components:
             from .ores import ore_loot, ore_tables
             name = self.data.block(state).name
-            if name in ore_tables() and item.enchantments:
+            enchantments = item.enchantments if name == 'ender_chest' or name in ore_tables() else ()
+            if enchantments:
                 if ore_enchantments is None:
                     from ..enchantments import landing_data
                     registry = landing_data()['enchantment_registry']
                     ore_enchantments = (registry.index('minecraft:silk_touch'),registry.index('minecraft:fortune'))
-                return ore_loot(name,item,self.items,*ore_enchantments,rng)
+                if name == 'ender_chest':
+                    if any(kind == ore_enchantments[0] and level >= 1 for kind, level in enchantments):
+                        return (ItemStack(self.items.item_id(name)),)
+                else:
+                    return ore_loot(name,item,self.items,*ore_enchantments,rng)
         kind=self.data.state_blocks[state];offset,length=struct.unpack_from('<II',self.index,kind*8)
-        reader=_Roll(self,position,read_original,rng,state,item.item_id if item else 0)
+        reader=_Roll(self,position,read_original,rng,state,item.item_id if item else 0,
+                     None if explosion_radius is None else f32(1/explosion_radius))
         result,end=reader.table(offset)
         if end!=offset+length:raise ValueError('corrupt loot program')
         output=[]
@@ -44,9 +53,10 @@ class BlockLoot:
 
 
 class _Roll:
-    __slots__=('owner','data','position','read','rng','state','tool')
-    def __init__(self,owner,position,read,rng,state,tool):
+    __slots__=('owner','data','position','read','rng','state','tool','blast_chance')
+    def __init__(self,owner,position,read,rng,state,tool,blast_chance):
         self.owner,self.data,self.position,self.read,self.rng,self.state,self.tool=owner,owner.programs,position,read,rng,state,tool
+        self.blast_chance=blast_chance
     def end(self,pos):return pos+2+struct.unpack_from('<H',self.data,pos)[0]
     def condition(self,pos,state=None,location=None):
         state=self.state if state is None else state;location=self.position if location is None else location
@@ -69,6 +79,7 @@ class _Roll:
         if op==8:
             delta=struct.unpack_from('<bbb',self.data,pos);point=tuple(a+b for a,b in zip(location,delta))
             value,_=self.condition(pos+3,self.read(point),point);return value,end
+        if op==9:return self.blast_chance is None or f32(self.rng.random())<=self.blast_chance,end
         raise ValueError('invalid loot condition opcode')
     def number(self,pos):
         end=self.end(pos);pos+=2;op=self.data[pos];pos+=1
@@ -86,7 +97,10 @@ class _Roll:
     def functions(self,pos,stack):
         count=self.data[pos];pos+=1
         for _ in range(count):
-            end=self.end(pos);at=pos+2;op=self.data[at];condition,at=self.condition(at+1)
+            end=self.end(pos);at=pos+2;op=self.data[at]
+            if op==24 and self.blast_chance is None:
+                pos=end;continue
+            condition,at=self.condition(at+1)
             if condition:
                 if op==20:
                     add=self.data[at];value,_=self.number(at+1);stack=stack.with_count(value+(stack.count if add else 0))
@@ -100,6 +114,9 @@ class _Roll:
                         size=self.data[at];at+=1;key=self.data[at:at+size].decode('utf-8');at+=size
                         value=properties[key];updates[key]=str(value).lower()
                     stack=stack.with_block_state({**stack.block_state,**updates})
+                elif op==24:
+                    count=sum(f32(self.rng.random())<=self.blast_chance for _ in range(stack.count))
+                    stack=stack.with_count(count)
                 else:raise ValueError('invalid loot function opcode')
             pos=end
         return stack,pos

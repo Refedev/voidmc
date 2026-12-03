@@ -14,7 +14,8 @@ import uuid
 
 from ..events import (PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,PlayerViewEvent,
     PlayerWorldResetEvent,EntityDamageEvent,EntityDeathEvent)
-from ..protocol.packets.entities import SpawnEntity,RemoveEntities,EntityPositionSync,EntityMetadata,angle_byte
+from ..protocol.packets.entities import (SpawnEntity, RemoveEntities, EntityPositionSync, EntityMetadata,
+                                        EntityEquipment, EntityHeadLook, angle_byte)
 from ..protocol.packets.vitals import EntityAttributes,DamageEvent,HurtAnimation,EntityStatus
 
 
@@ -93,6 +94,14 @@ class _Seen:
 class _Viewer:
     __slots__=('lock','seen')
     def __init__(self):self.lock=asyncio.Lock();self.seen={}
+
+
+@dataclass(slots=True)
+class _Equipped:
+    health: object
+    equipment: tuple
+    fields: tuple
+    defaults: tuple
 
 
 class LivingEntitiesModule:
@@ -199,6 +208,7 @@ class LivingEntitiesModule:
         return remove
 
     def _cell_changed(self,entity,old,new):
+        if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(entity)
         if old==new:return
         for callback in getattr(self,'_cell_observers',()):
             try:callback(entity,old,new)
@@ -223,6 +233,7 @@ class LivingEntitiesModule:
         entity=LivingEntity(identity,instance,kind,position,rotation,float(max_health))
         entity._owner=self
         self._entities[identity]=entity;self._index(entity);self._watch()
+        if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(entity)
         return entity
 
     async def spawn(self,*args,**kwargs):
@@ -309,7 +320,7 @@ class LivingEntitiesModule:
         except (ConnectionError,OSError,asyncio.TimeoutError):
             await player.connection.close();return False
 
-    def _metadata(self,entity,health,kind=None):
+    def _metadata(self,entity,health,kind=None,fields=()):
         # Common keys and types come from exact 26.1 metadata + existing vitals
         # fixtures. No per-type metadata is inferred from ordinal inheritance.
         entries=((5,8,True),(9,3,health),(6,20,self._data['dying_pose'] if health==0 else 0))
@@ -319,6 +330,12 @@ class LivingEntitiesModule:
             entries=((0,0,flags if flags<128 else flags-256),)+entries
         kind=entity.kind if kind is None else kind
         if kind.baby_key>=0:entries+=((kind.baby_key,8,kind.baby),)
+        if fields:
+            keys={key for key,_,_ in entries}
+            for key,_,_ in fields:
+                if type(key) is not int or not 0<=key<255 or key in keys:raise ValueError('duplicate or invalid metadata key')
+                keys.add(key)
+            entries+=fields
         for provider in getattr(self,'_metadata_providers',()):
             extra=provider(entity)
             if type(extra) is not tuple or len(entries)+len(extra)>32:raise ValueError('bounded metadata tuple required')
@@ -342,6 +359,28 @@ class LivingEntitiesModule:
             if not providers and hasattr(self,'_metadata_providers'):del self._metadata_providers
         return remove
 
+    def observe_equipment(self, kind, provider, *, metadata=None, defaults=()):
+        """Publish sparse equipment and its optional pose fields with view updates."""
+        if not callable(provider) or (metadata is not None and not callable(metadata)):
+            raise TypeError('equipment and metadata providers must be synchronous')
+        if kind not in living_entity_types() or type(defaults) is not tuple or len(defaults)>16:
+            raise ValueError('living entity kind and bounded metadata defaults required')
+        providers = getattr(self, '_equipment_providers', None)
+        if providers is None:
+            providers = self._equipment_providers = {}
+        if kind in providers:
+            raise ValueError('living entity kind already has equipment')
+        record = (provider,metadata,defaults)
+        providers[kind] = record
+
+        def remove():
+            if providers.get(kind) is record:
+                del providers[kind]
+            if not providers and getattr(self, '_equipment_providers', None) is providers:
+                del self._equipment_providers
+
+        return remove
+
     async def refresh_metadata(self,entity,*,defaults=()):
         """Publish current metadata under each viewer's lock; defaults reset removed fields."""
         if type(defaults) is not tuple or len(defaults)>32:raise ValueError('bounded metadata defaults required')
@@ -351,7 +390,10 @@ class LivingEntitiesModule:
             defaults_keys.add(key)
         if not self.contains(entity):return False
         def packets():
-            packet=self._metadata(entity,entity.health)
+            providers=getattr(self,'_equipment_providers',None)
+            loadout=None if providers is None else providers.get(entity.kind.name)
+            fields=loadout[1](entity) if loadout is not None and loadout[1] is not None else ()
+            packet=self._metadata(entity,entity.health,fields=fields)
             keys={entry[0] for entry in packet.entries}
             extra=tuple(entry for entry in defaults if entry[0] not in keys)
             if len(packet.entries)+len(extra)>32:raise ValueError('metadata entry limit reached')
@@ -393,8 +435,21 @@ class LivingEntitiesModule:
             velocity,grounded=entity.velocity,entity.on_ground
             kind=entity.kind
             metadata_state=(health,kind) if kind.baby_key>=0 else health
+            providers=getattr(self,'_equipment_providers',None)
+            loadout=None if providers is None else providers.get(kind.name)
+            equipment=fields=defaults=()
+            if loadout is not None:
+                provider,pose,defaults=loadout
+                equipment=provider(entity)
+                if pose is not None:
+                    fields=pose(entity)
+                    if type(fields) is not tuple or len(fields)>16:raise ValueError('bounded equipment metadata required')
             seen=viewer.seen.get(entity.entity_id)
-            if seen is not None and seen.revision==revision:continue
+            old=seen.health if seen is not None else None
+            old_health=old.health if isinstance(old,_Equipped) else old
+            old_equipment=old.equipment if isinstance(old,_Equipped) else ()
+            old_fields=old.fields if isinstance(old,_Equipped) else ()
+            if seen is not None and seen.revision==revision and old_equipment==equipment and old_fields==fields:continue
             if seen is None:
                 seen=viewer.seen[entity.entity_id]=_Seen(entity)
                 yaw,pitch=map(angle_byte,rotation)
@@ -404,11 +459,25 @@ class LivingEntitiesModule:
             elif (seen.position,seen.rotation,seen.velocity,seen.grounded)!=(position,rotation,velocity,grounded):
                 seen.uncertain=True
                 if not await self._send(player,EntityPositionSync(entity.entity_id,*position,*rotation,grounded,*velocity)):return
+                if self._viewers.get(player) is not viewer or not self._eligible(player,entity):continue
+                if angle_byte(seen.rotation[0])!=angle_byte(rotation[0]):
+                    if not await self._send(player,EntityHeadLook(entity.entity_id,angle_byte(rotation[0]))):return
             if self._viewers.get(player) is not viewer or not self._eligible(player,entity):continue
-            if seen.health!=metadata_state and not await self._send(player,self._metadata(entity,health,kind)):return
+            metadata_changed=old_health!=metadata_state or old_fields!=fields
+            if metadata_changed:
+                published_fields=fields if loadout is not None or not isinstance(old,_Equipped) else old.defaults
+                seen.uncertain=True
+                if not await self._send(player,self._metadata(entity,health,kind,published_fields)):return
+            if self._viewers.get(player) is not viewer or not self._eligible(player,entity):continue
+            if old_equipment!=equipment:
+                entries=tuple(sorted((dict.fromkeys(slot for slot,_ in old_equipment) | dict(equipment)).items()))
+                seen.uncertain=True
+                if not await self._send(player,EntityEquipment(entity.entity_id,entries)):return
             if self._viewers.get(player) is not viewer:return
             seen.revision=revision;seen.position=position;seen.rotation=rotation;seen.uncertain=False
-            seen.velocity,seen.grounded,seen.health=velocity,grounded,metadata_state
+            seen.velocity,seen.grounded=velocity,grounded
+            if metadata_changed or old_equipment!=equipment:
+                seen.health=_Equipped(metadata_state,equipment,fields,defaults) if equipment or fields else metadata_state
             if health==0 and not await self._send(player,EntityStatus(entity.entity_id,self._data['death_status'])):return
 
     async def _refresh_viewer(self,player):
@@ -434,7 +503,8 @@ class LivingEntitiesModule:
             s.entity.instance is instance for s in self._viewers.get(p,_EMPTY_VIEWER).seen.values())]
         for start in range(0,len(selected),16):
             await asyncio.gather(*(self._refresh_viewer(p) for p in selected[start:start+16]))
-        if self._motion is not None and self._motion._driver is not None:self._motion._driver._ensure_worker()
+        if self._motion is not None:
+            for driver in self._motion._drivers.values():driver._ensure_worker()
 
     async def _publish(self,entity,packets,*,exclude=None):
         players=tuple(player for player in self._viewers if player is not exclude) if exclude is not None else tuple(self._viewers)
@@ -509,7 +579,13 @@ class LivingEntitiesModule:
             if not self.contains(entity):return True
             cause=attacker.entity_id+1 if attacker is not None else 0
             direct_id=direct.entity_id+1 if direct is not None else cause
-            await self._publish(entity,(DamageEvent(entity.entity_id,kind,cause,direct_id,position),HurtAnimation(entity.entity_id,0.)))
+            hurt_yaw=0.
+            src_pos=position if position is not None else (getattr(direct,'position',None) or getattr(attacker,'position',None))
+            if src_pos is not None:
+                dx=src_pos[0]-entity.position[0];dz=src_pos[2]-entity.position[2]
+                if dx*dx+dz*dz>=1e-8:
+                    hurt_yaw=float((math.degrees(math.atan2(dz,dx))-entity.rotation[0])%360.)
+            await self._publish(entity,(DamageEvent(entity.entity_id,kind,cause,direct_id,position),HurtAnimation(entity.entity_id,hurt_yaw)))
             await self.refresh(instance=entity.instance);return True
         finally:entity._busy=False
 

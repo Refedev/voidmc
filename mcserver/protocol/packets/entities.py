@@ -27,6 +27,7 @@ class PlayerProfile:
     name: str
     game_mode: int
     show_hat: bool = True
+    properties: tuple = ()
 
 
 @register(State.PLAY, Direction.CLIENTBOUND, 'player_info')
@@ -41,7 +42,12 @@ class PlayerInfoUpdate(Packet):
         for entry in self.entries:
             w.write_uuid(entry.uuid)
             if self.add:
-                w.write_string(entry.name).write_varint(0)  # offline profile, no textures
+                w.write_string(entry.name).write_varint(len(entry.properties))
+                for prop in entry.properties:
+                    w.write_string(prop.name).write_string(prop.value)
+                    w.write_bool(prop.signature is not None)
+                    if prop.signature is not None:
+                        w.write_string(prop.signature)
             w.write_varint(entry.game_mode).write_varint(1).write_bool(entry.show_hat)
 
 
@@ -224,6 +230,14 @@ class EntityMetadata(Packet):
                 if value is not None:
                     write_position(w, value)
             elif kind in (1, 20, 42):  # varint, pose, humanoid arm (26.1)
+                w.write_varint(value)
+            elif kind == 12:  # Direction, using the legacy six-facing index
+                if type(value) is not int or not 0 <= value < 6:
+                    raise ValueError('invalid entity direction')
+                w.write_varint(value)
+            elif kind == 14:  # target 26.1 block-state registry ID
+                if type(value) is not int or not 0<=value<=32767:
+                    raise ValueError('invalid entity block state')
                 w.write_varint(value)
             elif kind in FARM_VARIANT_SERIALIZERS:
                 if type(value) is not int or not 0 <= value <= 0x7fffffff:

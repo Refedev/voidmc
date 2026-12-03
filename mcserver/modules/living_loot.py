@@ -2,6 +2,7 @@
 import random
 from ..player import Player
 from ..events import EntityDeathEvent, ExperienceAwardEvent
+from ..gamerules import world_game_rule
 from ..world.experience import split
 from .world_loot import WorldLoot, WorldLootDelivery
 
@@ -123,6 +124,8 @@ class LivingLootModule(WorldLootDelivery):
                 del self._credit[entity]
             return
         credit = self._credit.pop(entity,None)
+        if not world_game_rule(entity.instance, 'mob_drops', True):
+            return
         recent = attacker is not None or (credit is not None and now < credit[1])
         record = WorldLoot(entity.instance,entity.position,self._epoch)
         if self.items is not None:

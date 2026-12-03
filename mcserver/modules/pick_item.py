@@ -59,6 +59,9 @@ def target_stack(inventory, player, inv, packet):
         box = (*pos,pos[0]+1,pos[1]+1,pos[2]+1)
         if not _in_range(eye,box,6. if creative else 5.5):return None
         return block_stack(inventory.data,player.instance.get_block(*pos),creative and packet.include_data)
+    frames = getattr(server, '_item_frames', None)
+    if frames is not None and (frame := frames.get(packet.entity_id)) is not None:
+        return frames.pick(player, frame, eye, creative)
     for source in getattr(server,'_living_pick_sources',()):
         entity = source.get(packet.entity_id)
         if entity is None:continue

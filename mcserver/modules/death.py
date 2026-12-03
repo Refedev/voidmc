@@ -12,6 +12,7 @@ import random
 
 from .world_loot import WorldLoot as _Loot, WorldLootDelivery
 from ..events import (PlayerDeathEvent,PlayerDeathLootEvent,PlayerRespawnedEvent,PlayerLeaveEvent,ExperienceAwardEvent)
+from ..gamerules import world_game_rule
 from ..world.death import death_data,reward,scatter
 from ..world.experience import split
 
@@ -71,7 +72,7 @@ class PlayerDeathModule(WorldLootDelivery):
     def _keep(self,player):
         value=self.keep_inventory(player) if callable(self.keep_inventory) else self.keep_inventory
         if type(value) is not bool:raise ValueError('keep_inventory callback must return bool')
-        return value
+        return world_game_rule(player.instance, 'keep_inventory', value)
 
     def _stacks(self,values):
         values=tuple(islice(values, 129))

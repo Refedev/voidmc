@@ -36,6 +36,8 @@ def lava_data():
 
 
 class LavaRules(_FlowGeometry):
+    conversion_rule = 'lava_source_conversion'
+
     def __init__(self, water, *, source_conversion=None):
         self.water = water
         self.basic, self.blocks = water.basic, water.blocks

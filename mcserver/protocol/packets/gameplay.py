@@ -1,9 +1,60 @@
 """26.1 gameplay packet subset. Fields verified against minecraft-data 26.1."""
 from dataclasses import dataclass
 import math
+import struct
 from ..buffer import ProtocolError,PacketReader,PacketWriter
 from ..packet import Packet, register
 from ..state import State, Direction
+
+CUSTOM_NAME_COMPONENT = 6
+
+
+def _decode_nbt_text(payload: bytes) -> str | None:
+    if not payload or len(payload) > 1024:
+        return None
+    tag = payload[0]
+    if tag == 8 and len(payload) >= 3:
+        n = struct.unpack_from('>H', payload, 1)[0]
+        if 3 + n <= len(payload):
+            return payload[3:3 + n].decode('utf-8', errors='replace')
+        return None
+    if tag == 10:
+        pos = 1
+        while pos < len(payload):
+            kind = payload[pos]
+            pos += 1
+            if kind == 0:
+                break
+            if pos + 2 > len(payload):
+                return None
+            nlen = struct.unpack_from('>H', payload, pos)[0]
+            pos += 2
+            if pos + nlen > len(payload):
+                return None
+            key = payload[pos:pos + nlen].decode('utf-8', errors='replace')
+            pos += nlen
+            if kind == 8:
+                if pos + 2 > len(payload):
+                    return None
+                vlen = struct.unpack_from('>H', payload, pos)[0]
+                pos += 2
+                if pos + vlen > len(payload):
+                    return None
+                val = payload[pos:pos + vlen].decode('utf-8', errors='replace')
+                pos += vlen
+                if key == 'text':
+                    return val
+            elif kind == 1:
+                pos += 1
+            elif kind == 2:
+                pos += 2
+            elif kind in (3, 5):
+                pos += 4
+            elif kind in (4, 6):
+                pos += 8
+            else:
+                return None
+    return None
 
 
 def read_position(r):
@@ -59,6 +110,17 @@ class ItemStack:
     def with_damage(self,value):
         if type(value) is not int or not 0<=value<=0x7fffffff:raise ValueError('invalid item damage')
         return self._with_component(3,PacketWriter().write_varint(value).getvalue() if value else None)
+    @property
+    def custom_name(self):
+        payload=self._component(CUSTOM_NAME_COMPONENT)
+        return _decode_nbt_text(payload) if payload is not None else None
+    def with_custom_name(self,name):
+        if name is None or name=='':
+            return self._with_component(CUSTOM_NAME_COMPONENT,None)
+        if not isinstance(name,str) or len(name)>64:
+            raise ValueError('custom_name must be a string up to 64 characters')
+        from .. import nbt
+        return self._with_component(CUSTOM_NAME_COMPONENT,nbt.encode_network_nbt(nbt.text_component(name)))
     @property
     def enchantments(self):
         from ...enchantments import ENCHANTMENTS_COMPONENT,read_enchantments
@@ -148,6 +210,9 @@ def read_untrusted_slot(r):
             source=PacketReader(payload);value=limited_count(source,0x7fffffff)
             if source.remaining():raise ProtocolError('damage component trailing bytes')
             stack=stack.with_damage(value)
+        elif kind==CUSTOM_NAME_COMPONENT:
+            if not 1<=len(payload)<=1024 or payload[0] not in (8,10):raise ProtocolError('invalid custom_name component')
+            stack=stack._with_component(CUSTOM_NAME_COMPONENT,payload)
         elif kind in (13,42):
             from ...enchantments import read_enchantments
             stack=stack._with_enchantment_map(kind,read_enchantments(payload))
@@ -330,6 +395,23 @@ class CloseContainer(Packet):
     window:int
     @classmethod
     def read(cls,r): return cls(r.read_varint())
+
+
+@register(State.PLAY,Direction.SERVERBOUND,'name_item')
+@dataclass(slots=True)
+class NameItem(Packet):
+    name:str
+    @classmethod
+    def read(cls,r): return cls(r.read_string(32767))
+
+
+@register(State.PLAY,Direction.SERVERBOUND,'enchant_item')
+@dataclass(slots=True)
+class ContainerButtonClick(Packet):
+    window:int
+    button:int
+    @classmethod
+    def read(cls,r): return cls(r.read_varint(),r.read_varint())
 
 
 @register(State.PLAY,Direction.CLIENTBOUND,'block_change')

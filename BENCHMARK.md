@@ -1692,3 +1692,566 @@ yapıldı. Modül zamanlanan görev oluşturmadı.
 Çekirdek `--count 1000 --radius 8` ölçümünde sunucu ve tek instance
 489.120 bayt, bekleyen sahte bağlantılar 1.396.856 bayt ve görüş
 takipçileri 120.856 bayt tuttu.
+
+## Oyun kuralları
+
+Java 26.1 dosyasından 59 yerleşik kuralın adları, türleri, varsayılan
+değerleri ve sayı sınırları çıkarıldı. Dört paket kimliği, kural
+isteği, okuma ve yazma örneği, izin işaretleri ve dört oyuncu hasar
+grubu doğrulandı. Demo 15 kuralı çalışan oynanış modüllerine bağlar.
+
+Asıl proje klasöründe CPython 3.15.2 ile 1.335 test 321,202 saniyede
+geçti. On yeni test yerel TCP üzerinden okuma ve yazma yetkisini,
+iki ayrı dünyanın yalıtımını, toplu doğrulamayı, saat kesrini ve
+oynanış işlemlerine canlı geçişi kapsar. Envanter ve XP, yaratık
+ganimeti, çevresel hasar, iyileşme ve kaynak oluşumu test edildi.
+38 demo ve örnek senaryosu yerel TCP ile tamamlandı. Varsayılan
+demoda, kapalı modülde ve Survival örneğinde kural isteği izin
+almadı. `--local-rule-editor` ile değerler okundu ve dünya ayarları
+değişti. Chunk bölüm başlığındaki `fluid_count` alanı doğrulandı.
+Gerçek Minecraft istemcisiyle kontrol sonraya kaldı.
+
+CPython 3.15.2 ile ortak sözlük ve boş modül 17.996 bayt tuttu.
+Önceden oluşturulmuş 1.000 sahte dünyaya dörder özel değer
+verildiğinde 221.104 bayt ek Python tahsisi tutuldu. Varsayılan
+değerler geri yüklenince 432 bayt ek tahsis kaldı. Ölçüm
+tracemalloc ile yapıldı. Modül zamanlanmış görev oluşturmadı.
+
+Çekirdek `--count 1000 --radius 8` ölçümünde sunucu ve tek instance
+489.002 bayt, 1.000 bekleyen sahte bağlantı 1.396.856 bayt ve görüş
+takipçileri 120.856 bayt tuttu.
+
+## Temel redstone
+
+Java 26.1 dosyasından 420 kontrol durumu, 54 kapı ve çit kapısı
+türü, lamba durumları ve 2.849 iletken durum doğrulandı. Basınç
+plakası desteği ve iletkenlik için toplam 7.470 baytlık iki bit
+dizisi kullanılıyor.
+
+Asıl proje klasöründe CPython 3.15.2 ile 1.347 test 300,977 saniyede
+geçti. 12 yeni test düğme süresini, plaka temasını, iki kapı
+yarısını, su dolu tuzak kapısını, chunk sınırındaki sinyali ve
+bekleyen ağ güncellemelerinin sırasını kapsar. Chunk bölümündeki
+`fluid_count` alanı doğrulandı.
+
+39 demo ve örnek senaryosu yerel TCP ile geçti. Varsayılan demo
+ve Survival örneğinde lamba açıldı ve gecikmeli söndü.
+`--no-redstone` seçeneğinde lamba pasif kaldı. Gerçek Minecraft
+istemcisiyle doğrulama sonraya kaldı.
+
+Ortak blok verileri önceden yüklenmişken tracemalloc, paylaşılan
+redstone verisi ve boş modüle 71.664 bayt Python tahsisi ölçtü.
+Önceden yerleştirilmiş 1.000 boşta plakanın temas takibi 219.639
+bayt ek tahsis tuttu. Denetimler tamamlanınca zamanlayıcı görevi
+kalmadı.
+
+Çekirdek `--count 1000 --radius 8` ölçümünde sunucu ve tek instance
+489.120 bayt, 1.000 bekleyen sahte bağlantı 1.396.856 bayt ve görüş
+takipçileri 120.856 bayt tuttu.
+
+
+## Redstone tozu — 24 Kasım 2026
+
+CPython 3.15.2 ile asıl projedeki 1.359 test 292,941 saniyede
+geçti. Toza özgü 12 test arasında Survival tüketimi, ağırlıklı basınç plakası,
+destek kaybı, iki kaynaklı halka ve chunk onayı bekleyen oyuncu bulunur.
+Java 26.1 dosyasından alınan 112 komşuluk örneği ile üç devrenin toplam
+15 aşaması aynı bağlantı, güç seviyesi ve çıkışları verdi.
+
+39 demo ve örnek senaryosu yerel TCP ile geçti. Varsayılan demoda ve
+Survival örneğinde iki toz sırasıyla 15 ve 14 güç iletti, lamba yandı
+ve kaynak kaldırılınca söndü. `--no-redstone` ile aynı hat pasif kaldı.
+Gerçek Minecraft istemcisiyle görsel kontrol sonraya bırakıldı.
+
+`python tools/benchmark_redstone_dust.py` önceden yerleştirilmiş 32×32
+tel ızgarasını kullanır. Ortak eşya ve blok tabloları önceden yüklenir.
+Tracemalloc, paylaşılan redstone verisiyle boş modül için 86.124
+bayt, dört bölümde 1.024 telin takibi için ek 10.485 bayt tuttu.
+Süreler tracemalloc durdurulduktan sonra ölçüldü.
+
+| 1.024 telli ızgara | Güncelleme grubu | Toplam süre | En uzun grup |
+| --- | ---: | ---: | ---: |
+| Ortadaki kaynak 421 teli besliyor | 94 | 80,81 ms | 1,77 ms |
+| Kaynak kaldırılıyor ve tüm teller sönüyor | 201 | 190,62 ms | 1,79 ms |
+
+Ayrı bir devrede otomatik zamanlayıcının hem açılma hem sönme sonrasında
+kapandığı doğrulandı. `python tools/benchmark_memory.py --count 1000 --radius 8`
+ile çekirdeğin tek dünyası 489.120 bayt, 1.000 bekleyen sahte
+bağlantı 1.396.856 bayt ve 1.000 görüş takipçisi
+120.856 bayt Python tahsisi tuttu. Ölçümün kapsamı
+Python'da tutulan tahsislerdir. İşletim sisteminin ağ tamponları ve
+oyunun gerçek oyuncularla süreç belleği bu deneyin dışındadır.
+
+
+## Tabelalar ve block entity paketleri — 24 Kasım 2026
+
+Asıl proje klasöründe CPython 3.15.2 ile 1.375 test
+253,559 saniyede geçti. Tabelaya özgü 16 test Java 26.1 paket
+baytlarını, UTF-16 uzunluk sınırını, 200 dayanak örneğini, envanter tüketimini,
+yerleştirme sırasını ve chunk onayı beklerken gelen son metni kapsar.
+Gerçek Minecraft istemcisinde görsel doğrulama sonraya bırakıldı.
+
+Yerel TCP ile 40 demo ve örnek senaryosu geçti. Varsayılan demo ile
+Survival örneğinde tabela düzenleme ekranı paketi ve güncellenmiş yazının
+geç katılan oyuncuya chunk içinde ulaşması doğrulandı. `--no-signs`
+profilinde düzenleme ekranı açılmadı.
+
+`python tools/benchmark_signs.py` ortak blok tablolarını önceden yükler.
+6 chunk içindeki önceden yerleştirilmiş 1.000 tabela için
+tracemalloc sonuçları aşağıdadır.
+
+| Tutulan Python tahsisi | Bayt |
+| --- | ---: |
+| Boş tabela modülü ve ortak verisi | 6.452 |
+| 1.000 boş tabelanın okunmasından sonra ek | 32 |
+| Her tabelanın ilk satırı doldurulunca ek | 568.885 |
+| Yukarıdaki yazılı tabela tahsisine dahil önceden kodlanmış NBT | 170.000 |
+
+Ölçümde tabela modülü arka planda görev açmadı.
+`python tools/benchmark_memory.py --count 1000 --radius 8` çalıştırıldığında
+çekirdek ve tek instance 489.120 bayt,
+1.000 bekleyen sahte bağlantı 1.396.856 bayt,
+1.000 görüş takipçisi 120.856 bayt tuttu. Bu deney
+tutulan Python tahsislerini ölçer. Gerçek soketler ve toplam işlem belleği
+ölçüm kapsamının dışındadır.
+
+
+## Çift sandık ve kapak paketleri — 24 Kasım 2026
+
+Asıl proje klasöründe CPython 3.15.2 ile 1.384 test
+256,873 saniyede geçti. Dokuz yeni çift sandık testi iki
+chunk'a yayılan 54 yuvayı, canlı eşya aktarımını, geciken pencere
+isteğini, kırılmada düşen yığını ve tuzaklı sandık gücünü sınadı.
+Java 26.1'den alınan 264 yerleşim örneği, 40 kapak paketi ve
+yedi izleyici sayısının sinyal çıktıları eşleşti.
+
+41 demo ve örnek profili yerel TCP ile geçti. Varsayılan demo
+ve Survival örneği iki yarıdan aynı 54 yuvayı açtı. Kapak
+paketleri her iki yarıyı da içerdi. `--no-containers` profilinde
+kapak ve ekran paketi gönderilmedi. Gerçek Minecraft istemcisiyle
+görsel kontrol sonraya kaldı.
+
+`python tools/benchmark_double_chests.py` mevcut 256 çift sandığı,
+ortak blok verisi önceden yüklenmiş bir dünyada ölçer.
+Boş modül için 8.051 bayt, 512 fiziksel yuva
+deposu için 398.888 bayt ek Python tahsisi tutuldu.
+Bu depolara bağlanan 256 ortak görünüm 112.672 bayt daha
+tuttu. Görünümler fiziksel yuva listelerini paylaştı. Açık ekran ve
+arka plan görevi olmadan ölçüm tamamlandı.
+
+Çekirdek ölçümünde tek instance ile sunucu 489.120 bayt,
+1.000 bekleyen sahte bağlantı 1.396.856 bayt ve
+1.000 görüş takipçisi 120.856 bayt Python tahsisi tuttu.
+Tracemalloc ölçümü gerçek soketleri ve toplam işlem belleğini kapsamaz.
+
+## Dünya sınırı ve tik hesabı
+
+Java 26.1 referansı 12 paket örneği ve 16 blok koordinatı
+üretti. On yeni test, canlı sınır güncellemelerini, geç katılımı,
+yeniden doğmayı, kesirli kenarda yürümeyi, izleyici hareketini,
+kazı onayını ve hareketsiz oyuncuya doğru daralan sınırı sınadı.
+Asıl proje klasöründe 1.394 test 257,799 saniyede tamamlandı.
+Varsayılan demo, sınır açık demo ve sınır açıkken yaşam modülü
+kapalı demo yerel TCP ile doğrulandı.
+
+CPython 3.15.2 ve tracemalloc ile, sunucu, yaşam modülü ve 64
+boş instance önceden hazırlanarak ölçüm yapıldı. Sınır modülü
+kurulduğunda 10.256 bayt Python tahsisi tutuldu. Oyuncusu
+olmayan 64 hareketli sınır 25.272 bayt daha tuttu. Bu durumda
+bekleyen hasar kaydı veya çalışan sınır görevi oluşmadı.
+
+`python tools/benchmark_memory.py --count 1000 --radius 8` ile
+çekirdek ölçümü tekrarlandı. Tek instance ile sunucu 489.120
+bayt, 1.000 bekleyen sahte bağlantı 1.396.856 bayt ve
+1.000 görüş takipçisi 120.856 bayt Python tahsisi tuttu.
+
+## Ender Sandığı ve chunk görünüm kayıtları
+
+CPython 3.15.2 ile asıl projede 1.403 test 308,464 saniyede geçti.
+Java 26.1 karşılaştırmasında 11 boş blok varlığı kaydı, 32 yerleşim
+örneği, kapak paketleri ve yerelleştirilmiş ekran başlığı doğrulandı.
+Varsayılan demo, sandıkları kapalı demo, dünya sınırı açık demo ve
+Survival örneği yerel TCP ile çalıştı. Aynı bağlantı yöntemiyle
+README'deki kısa Python örneği de sınandı.
+
+Tracemalloc ölçümü modül kurulumunda 8.611 bayt Python tahsisi
+gösterdi. Önceden yüklenmiş ortak taş değerinden bir eşya tutan
+256 kayıt için 183.352 bayt daha ayrıldı. Bu ölçümde etkin pencere
+ve arka plan görevi yoktu.
+
+Önceden kodlanmış 25 arazi chunk'ında 5.000 palet seçimi yapıldı.
+Sandık içermeyen bir chunk'ın paletlerini inceleme medyanı
+107,40 mikrosaniyeydi. Islak, kuru ve boş örneklerin section
+baytları önceki kodlayıcıyla eşleşti. Islak örnekte iki blok ve
+bir sıvı sayısı ayrı short alanlarından okundu.
+
+## Hava durumu
+
+Java 26.1 yağmur başlangıcı, açılma geçişi ve kuru gök
+gürültüsü için 309 örnek üretti. Testler iki float32 kanalı,
+yağış ve fırtına eşiklerini ve dört paket kodunu karşılaştırdı.
+Varsayılan demo, yağmur, Survival fırtınası ve otomatik döngü
+yerel TCP ile doğrulandı.
+CPython 3.15.2 ile tam test paketi 300,726 saniyede
+1.413 testi geçti.
+
+CPython 3.15.2 ve tracemalloc ile boş modül kurulumunda
+7.080 bayt Python tahsisi tutuldu. Önceden oluşturulmuş 64
+instance'a sabit yağmur vermek 11.960 bayt daha tuttu.
+64 hava geçişi ve her biri için sıradaki süre kaydı
+23.840 bayt ekledi. Ölçüm elle adımlanan zamanlayıcı
+ve oyuncusuz dünyalarla yapıldı.
+
+## Yıldırım
+
+Kurulu Java 26.1 arşivinden yıldırımın doğma ve kaldırma
+paketleri, 154 tiklik yaşam örneği, 192 paratoner durumu ve
+290 biyom sıcaklığı örneği alındı. Python sıcaklık değerleri
+float32 düzeyinde eşleşti. Yerel TCP testleri hasar, geç
+katılım, dünya yalıtımı, paratoner hedefi ve lamba darbesini
+kapsadı. Dört CLI profilinden biri doğal yıldırım üretti.
+CPython 3.15.2 ile asıl proje klasöründe 1.426 test
+286,735 saniyede geçti.
+
+CPython 3.15.2 ve tracemalloc ile ortak tablolar hazırken
+yıldırım modülü 12.856 bayt Python tahsisi tuttu. Önceden
+kurulmuş ve oyuncusuz 64 fırtınalı dünya yıldırım kuyruğuna
+iş eklemedi. Elle adımlanan kuyrukta 64 aktif yıldırım
+44.264 bayt daha tuttu. Önceden hazırlanmış 64 arazi
+chunk'ında 640 paratoner paleti taramasının ortancası 91,05 µs idi.
+Bu süre arazi üretimini, kodlamayı ve ağ aktarımını kapsamaz.
+
+Çekirdek `--count 1000 --radius 8` ölçümünde tek instance
+489.120 bayt, sahte bekleyen bağlantılar ek 1.396.856 bayt
+ve görüş takipçileri ek 120.856 bayt Python tahsisi tuttu.
+Bu ölçümler tracemalloc farklarını gösterir. Chunk bölüm
+başlığındaki `fluid_count` alanı korunur.
+
+## Kar, buz ve kazanlar
+
+Java 26.1’in gerçek sütun denemeleri 188 sonuç verdi. Sekiz ayrı
+`tickChunk` denemesi, rastgele tik hızı kadar 48’de bir seçim yapıldığını
+doğruladı. Sıcaklık, blok ışığı, su kenarı, kar desteği ve kazan
+durumları Python ile karşılaştırıldı. Chunk ACK’inden önce eklenen bir
+kazan, onaydan sonra zamanlayıcıya girdi. Altı CLI profili yerel TCP ile
+sınandı. Açık havada donma, kar birikmesi, kazan dolumu ve açıkta duran
+oyuncunun alevinin yağmurda sönmesi gerçek demo girişinden doğrulandı.
+Seed `-31` için başlangıç konumu karlı ova biyomundaydı.
+CPython 3.15.2 ile asıl proje klasöründe 1.439 test
+316,989 saniyede geçti.
+
+CPython 3.15.2 ile ortak veri tabloları hazırken modül 13.592 bayt tuttu.
+64 soğuk chunk indekslendiğinde ek 9.912 bayt Python tahsisi ölçüldü.
+Oyuncu yokken bu kayıtlar için zamanlayıcıya iş eklenmedi. Seed 42 ile
+önceden hazırlanmış 64 arazi chunk’ında 640 palet taramasının ortancası
+94,60 µs oldu. Bu örnekte hiç yağış etkisi adayı yoktu. Süreyi ölçerken
+chunk üretimi, paket kodlaması ve ağ aktarımı önceden tamamlanmıştı.
+
+Çekirdek `--count 1000 --radius 8` deneyinde tek instance 489.120 bayt,
+sahte bekleyen bağlantılar ek 1.396.856 bayt ve görüş takipçileri ek
+120.856 bayt Python tahsisi tuttu. Ölçüm tracemalloc farklarını kapsar.
+Su buza döndüğünde section’daki sıvı sayısı bir azalır. Blok ve sıvı
+sayıları iki ayrı short alanından okunur.
+
+## Normal iskeletler
+
+Java 26.1 JAR'ından üç senaryoda 390 yay davranışı adımı, dört zorlukta
+ok fırlatma örneği, ekipman ve metadata paketleri alındı. Zombi ve
+iskelet için 29.873 blok durumunun zemin ve boşluk kontrolleri eşleşti.
+14 yeni test bunları ve TCP üzerinden doğma, görüş engeli, hasar,
+ganimet, geç katılım ile modül temizliğini doğruladı.
+Asıl proje klasöründe CPython 3.15.2 ile 1.453 test 318,198 saniyede
+geçti. Beş CLI profili TCP ile sınandı. Platform demosunda komut ve
+doğma yumurtasıyla oluşan iskeletler zamanlayıcı üzerinden ok attı ve
+oyuncuya hasar verdi.
+
+CPython 3.15.2 ile ortak servisler hazırken iskelet modülünün kurulumu
+107.691 bayt, fizikte zaten kayıtlı 32 iskeletin davranış kaydı ek
+12.465 bayt tuttu. Oyuncu bulunmadığında iskelet işçisi başlamadı.
+`--count 1000 --radius 8` çalışmasında her sahte bekleyen bağlantı
+1.396,9 bayt, her görüş takipçisi 120,9 bayt tuttu. Bu değerler
+`tracemalloc` ile tutulan Python tahsisleridir. Gerçek soket,
+istemci yükü ve işlem belleği ölçümün kapsamı dışındadır.
+
+## Creeper ve patlamalar
+
+Java 26.1 kaynağıyla altı ışın alanındaki etkilenen konumların tamamı,
+on iki siper ve hasar örneği, 16 fitil koşulu, iki patlama paketi ve Creeper
+metadata paketi karşılaştırıldı. Direnç tablosu 29.873 blok durumunu 35
+seviyeye eşler. Blok ganimeti 1.085 Java 26.1 tablosundan derlendi.
+16 yeni test ile beş TCP demo profili geçti. Çakmak, ateş topu, yıldırım,
+su içinde blokların korunması, dünya kuralları ve dolu eşya kapasitesi
+bu senaryolarda sınandı.
+Asıl proje klasöründe CPython 3.15.2 ile 1.469 test 317,545 saniyede
+geçti. Arazi ve chunk sıvı sayımı TCP testleri dahil edildi.
+
+Sentetik toprak ve taş duvar dünyasında, her yarıçapta 12 çalışmanın
+ortancası yalnız ışın hesabı için normal patlamada 10,01 ms ve yüklü
+patlamada 17,89 ms oldu. Hesap varsayılan 2 ms çalışma dilimleriyle
+yürüdü. Paket, chunk kodlama, ışık, canlı hedef ve ganimet bu ölçümün
+kapsamı dışındadır. Geçici hücre dizisinin veri boyutu sırasıyla 13.718
+ve 59.582 bayttı. Paylaşılan ışın adımları 32.448 bayt tuttu.
+
+`--count 1000 --radius 8` ölçümünde tek instance 489.120 bayt, sahte
+bekleyen bağlantı başına 1.396,9 bayt, görüş takipçisi başına 120,9 bayt
+Python tahsisi tutuldu. Bu değerler `tracemalloc` farklarıdır.
+
+## TNT
+
+Java 26.1 varlık oluşturma ve metadata paketleri byte düzeyinde eşleşti.
+Havadaki ve taş zemindeki 32 hareket adımı karşılaştırıldı. 14 yeni test
+elle ve redstone ile ateşleme, alevli ok, kararsız blok, kapalı oyun kuralı,
+dolu kapasite, kısa fitil, geç katılım ve ayrılmış sahip senaryolarını kapsadı.
+Beş gerçek demo profili yerel TCP’de geçti. Bunlarda Survival zincir
+tepkimesi ve envanter bileşeni kapalıyken redstone ateşlemesi de sınandı.
+Asıl proje klasöründe CPython 3.15.2 ile 1.483 test 324,781 saniyede
+geçti. Arazi aktarımı ve chunk bölümündeki sıvı sayımı da doğrulandı.
+
+CPython 3.15.2 ile hazırlanan platformda 32 TNT’nin 40 hareket ve fitil
+adımının ortancası 1,99 ms oldu. Kurulum sırasında TNT kaynak dosyalarına
+atfedilen 5.696 bayt, 32 ateşlenmiş kayıt eklenince 12.296 bayt ek Python
+tahsisi tutuldu. Bu tahsisler `tracemalloc` ile ölçüldü.
+
+`--count 1000 --radius 8` çekirdek ölçümünde sahte bekleyen bağlantı
+başına 1.396,9 bayt ve görüş takipçisi başına 120,9 bayt Python tahsisi
+tutuldu.
+
+## Dünyalar arası geçiş ve Nether portalı
+
+`tools/ExportNetherPortals.java`, kurulu Java 26.1 JAR’ından `Respawn`
+paketini üretir. Paket numarası ve gövdesi Python ile bayt düzeyinde
+eşleşti. Yerel karşılaştırma ayrıca portal durumlarını, altı çerçeve
+ölçüsünü, iki yönlü koordinat ölçeğini ve portal sayaçlarını kapsadı.
+
+16 odaklı testten 11’i gerçek TCP bağlantısı kullanır. Kaynak chunk
+onayı, hedefin kaldırılması, geçiş sırasında ölüm, envanter ve etkiler,
+Tab görünümü, Nether’dan yatağa yeniden doğma ve atomik ateşleme sınandı.
+Dört demo profili geçti. Platform ile biyomlu dünyada Creative gidiş
+dönüşü ve platformda yaklaşık dört saniyelik Survival geçişi doğrulandı.
+Gerçek Minecraft arayüzü ayrı doğrulama gerektirir.
+
+Asıl proje klasöründe CPython 3.15.2 ile
+`python -m unittest discover -s tests -v` komutunda 1.499 test 344,941
+saniyede geçti. Chunk bölümü sıvı sayısı ve arazi aktarımı da tam pakete
+dahil edildi.
+
+CPython 3.15.2 üzerinde `--count 1000 --radius 8` ölçümünde sunucu ve
+bir instance 489.133 bayt tuttu. Sahte bekleyen bağlantı başına 1.396,9
+bayt, görüş takipçisi başına 120,9 bayt ölçüldü. Sonuçlar `tracemalloc`
+ile ölçülen Python tahsisleridir.
+
+## Nether arazisi
+
+Kurulu Java 26.1 JAR’ının Nether gürültü ayarlarında üretim yüksekliği
+128 ve deniz seviyesi 32 olarak doğrulandı. Dekor seçimi beş biyomun
+sürüm verileriyle karşılaştırıldı. İstemcinin boyut yüksekliği 256’dır.
+11 yeni test, negatif koordinatları, biyom paletlerini, kaya çıkıntılarını,
+alçak geçitleri, canlı lav düzenlemesini ve zeminli portal çıkışını kapsadı.
+TCP’de `map_chunk` paketi düşen lavı, kaynak lavı ve shroomlight ışığını
+taşıdı. Üç seed’de 33 Overworld chunk’ı bayt düzeyinde aynı kaldı.
+Seed 0–127 arasında her başlangıç örneğinde, `(0, 0)` çevresindeki
+48 blokluk arama zemini ve baş boşluğu uygun bir konum buldu.
+
+CPython 3.15.2 ve Windows’ta
+`python tools/benchmark_terrain.py --dimension nether --layout biomes --count 96 --seed 42`
+tek koşuda şu süreleri verdi.
+
+| İşlem | Ortanca | Yüzde 95 |
+| --- | ---: | ---: |
+| Chunk üretimi | 1,793 ms | 2,074 ms |
+| Section kodlama | 0,110 ms | 0,154 ms |
+| Zlib seviye 1 | 0,019 ms | 0,027 ms |
+
+Ölçümde instance chunk önbelleği kullanılmadı ve sütun örnekleme
+önbelleği etkin kaldı. Işık, aktarım ve ACK süreleri demo profillerinde
+ayrı ölçüldü. Altı TCP demo profili geçti. Görüş mesafesi 4 olan ışıklı
+Creative Nether geçişinde `Respawn` 0,070 saniyede ulaştı ve 81 chunk
+5,481 saniyede onaylandı. Survival geçişinde `Respawn` 4,072 saniyede
+ulaştı. Görsel kontrol, üretilen blokların renkli kesitini kapsadı.
+
+Asıl proje klasöründe CPython 3.15.2 ile
+`python -m unittest discover -s tests -v` komutu 1.510 testi
+338,077 saniyede tamamladı. Gerçek Minecraft arayüzüyle görsel kontrol
+bekliyor.
+
+`--count 1000 --radius 8` çekirdek ölçümünde `tracemalloc`, sunucu ve bir
+instance için 489.192 bayt Python tahsisi gösterdi. Sahte bekleyen bağlantı
+başına 1.396,9 bayt ve görüş takipçisi başına 120,9 bayt ölçüldü.
+
+## End portalı ve adalar
+
+`tools/ExportEndPortals.java`, kurulu Java 26.1 JAR’ında doğru çerçeveyi,
+eksik gözü, dışa bakan çerçeveyi ve 5×5 iniş tabanını sınadı. Göz, portal
+açılışı, jenerik ve portal blok varlığı için Java’nın ürettiği paketler
+Python çıktısıyla bayt düzeyinde eşleşti. Java istemcisinin jenerik
+ekranı ve dönüş komutu da incelendi.
+
+CPython 3.15.2’de 1.520 test 337,594 saniyede geçti.
+10 yeni test, canlı blok varlığı kaydı, geç katılım, envanter ve ganimet,
+korunan sandık, yatağa dönüş, iniş alanı değişirken bekleyen chunk onayı,
+ada geometrisi ve beş seed’de yürünebilir iniş yolunu kapsadı.
+Yedi yerel TCP demo profili geçti. Görüş mesafesi 4 olan Creative
+geçişinde 81 ışıklı End chunk’ı 5,444 saniyede onaylandı. Adalar,
+üretilen blokların renkli haritasında incelendi. Gerçek Minecraft
+arayüzüyle görsel kontrol bekliyor.
+
+CPython 3.15.2 ve Windows’ta
+`python tools/benchmark_terrain.py --dimension end --layout biomes --count 96 --seed 42`
+tek koşuda şu süreleri verdi.
+
+| İşlem | Ortanca | Yüzde 95 |
+| --- | ---: | ---: |
+| Chunk üretimi | 0,449 ms | 0,791 ms |
+| Section kodlama | 0,051 ms | 0,076 ms |
+| Zlib seviye 1 | 0,006 ms | 0,010 ms |
+
+96 örneğin 57’si ada, 39’u boşluk içerdi. Bunları ayrı gruplayan
+ikinci koşuda ada chunk’larının üretim ortancası 0,555 ms oldu.
+Aynı kaynakta `--count 1000 --radius 8` ile `tracemalloc`, sahte bekleyen
+bağlantı başına 1.396,9 bayt ve görüş takipçisi başına 120,9 bayt Python
+tahsisi gösterdi.
+
+## Huni aktarımı
+
+`tools/ExportHoppers.java`, Java 26.1 JAR’ından menü ve blok varlığı türünü,
+on blok durumunu, eşya toplama hacmini, fırın yuva sırasını ve boş huninin
+aktarım beklemesini çıkardı. Açılış paketi Python ile bayt düzeyinde eşleşti.
+CPython 3.15.2’de tam paket 1.533 testi 332,548 saniyede tamamladı.
+13 yeni test içinde 12 yerel TCP senaryosu geçti. Chunk onayı, aktarım
+sekiz tiki, çift sandık, fırın ürünü ve deneyimi, kısmi eşya toplama,
+redstone kilidi, menü yarışı ve dolu kapasitede eşya korunması sınandı.
+
+Dört CLI demo profili geçti. Creative ve Survival oyuncu paketleriyle
+sandık ve huni yerleştirildi. Survival’da yerleştirme eşya tüketti.
+Açık sandık menüsü yaklaşık 0,40 saniye arayla iki aktarım aldı. Aktarım
+tamamlandığında huni zamanlayıcısı durdu. Huni ve envanter kapalı
+seçenekleri ayrı çalıştırıldı. Gerçek Minecraft arayüzüyle huni kontrolü
+bekliyor.
+
+Aynı kaynakta End demo kontrolünde 81 ışıklı chunk 5,413 saniyede
+onaylandı ve oyuncu dönüş portalıyla başlangıç dünyasına döndü.
+
+CPython 3.15.2 ve Windows’ta, önceden hazırlanmış iki chunk içindeki 512
+huni konumunu indekslemek `tracemalloc` ile konum başına ortalama 113,4
+bayt tuttu. Aynı 512 konumda `HopperModule.create` ile boş depoları
+ayırmanın ek maliyeti depo başına 523,6 bayttı. Ölçüm boyunca kuyrukta
+bekleyen zaman kaydı ve çalışan huni zamanlayıcısı sayısı sıfırdı.
+
+Huni konumları, giden chunk’ın blok varlığı satırlarıyla aynı palet
+taramasında bulunur. Seed 42 ile üretilmiş hunisiz 49 Overworld chunk’ında
+14 ölçüm turu yapıldı. Önceden kodlanmış chunk başına huni işlemi ortancası
+iki taramayla 180,27 mikrosaniye, tek taramayla 86,01 mikrosaniye oldu.
+
+Çekirdek ölçümü `python tools/benchmark_memory.py --count 1000 --radius 8`
+ile tekrarlandı. `tracemalloc`, bir sunucu ve tek instance için 489.192
+bayt, sahte bekleyen bağlantı başına 1.396,9 bayt ve görüş takipçisi
+başına 120,9 bayt Python tahsisi gösterdi.
+
+## Tekrarlayıcı, karşılaştırıcı ve redstone meşalesi
+
+Java 26.1’den 64 tekrarlayıcı durumu, 512 karşılaştırma ve çıkarma
+vakası ile 72 depo doluluk ölçümü alındı. Meşalenin on durumundaki yönlü
+sinyaller, ışık ve yanma olayı paketi Java referansıyla eşleşti. Yer ve
+duvar desteği, 29.873 blok durumu için 5.948 baytlık tabloda saklanır.
+
+Altı yerel TCP demo profili geçti. Creative ve Survival’da ayar 3 olan
+tekrarlayıcı lambayı sırasıyla 0,267 ve 0,276 saniyede yaktı. Huni dolunca
+karşılaştırıcının önündeki tozun seviyesi 1’den 3’e çıktı. Creative
+meşale denemesinde yanma olayı görüldü ve meşale 7,978 saniye sonra
+yeniden yandı. Her devre denemesinde işler bitince kuyruk durdu.
+
+CPython 3.15.2’de 512 boş karşılaştırıcı konumunu kaydetmenin ek
+`tracemalloc` maliyeti konum başına ortalama 117,2 bayttı. Oturmuş
+devrede bekleyen zaman kaydı, saklanan analog çıkış ve çalışan redstone
+zamanlayıcısı sayısı sıfırdı. `--count 1000 --radius 8` çekirdek
+ölçümünde sahte bekleyen bağlantı başına 1.396,9 bayt ve görüş takipçisi
+başına 120,9 bayt Python tahsisi gözlendi.
+
+Python 3.15.2’de bu aşamanın 1.554 testi 421,489 saniyede geçti.
+
+## Piston blok hareketi
+
+Piston tepkisi 29.873 blok durumu için paylaşılan 2.454 baytlık tabloda
+saklanır. 178 hareket planı, üç blok eylemi ve geçici hareket etiketi
+yerel Java 26.1 örnekleriyle karşılaştırıldı. TCP testinde hareket
+sırasında bağlanan istemci başlık ve yükün blok varlığı satırlarını
+aldı. Chunk onayı hareketin sonuna kadar bekletildiğinde istemci onay
+sonrası son blokları aldı. Bir pistonun açık hareketi tek zaman kuyruğu
+yuvası kullanır.
+
+Yerel TCP demolarında kol kullanımından son blokların gelmesine kadar
+Creative uzamada 0,138 s ve çekilmede 0,148 s ölçüldü. Survival için
+değerler 0,154 s ve 0,149 s oldu. `--no-redstone` ile piston yerinde
+kaldı. Hareket bitince zaman kuyruğu ve hareket kayıtları boşaldı.
+
+512 hareketsiz pistonu izlemek, konum başına ortalama 139,7 bayt
+`tracemalloc` tahsisi tuttu. Ölçümde bloklar önceden dünyadaydı. Bekleyen
+iş, geçici blok varlığı ve çalışan piston görevi sayısı sıfırdı.
+`--count 1000 --radius 8` çekirdek ölçümü yine sahte bekleyen bağlantı
+başına 1.396,9 bayt, görüş takipçisi başına 120,9 bayt gösterdi.
+
+Python 3.15.2’de sekiz yeni piston testiyle birlikte tüm 1.562 test
+402,286 saniyede geçti.
+
+## Pistonla oyuncu ve canlı hareketi
+
+Java 26.1’den altı yönü, geri çekilen başlığı, bal ve balçığı içeren
+22 çarpışma örneği alındı. İki itme adımındaki konum ve hız ile üç
+aşamadaki çarpışma hacmi eşleşti. Yerel TCP istemcisi iki konum
+düzeltmesini de aldı. Paketteki hız bileşenleri Java ile eşleşti.
+Duvar, seyirci ve ayrı dünya davranışı ayrıca sınandı.
+
+Creative ve Survival demoları gerçek kol kullanımından sonra oyuncunun
+iki konum paketini ve canlının son konumunu ikinci TCP izleyicisine
+ulaştırdı. Fizik seçenekleri kapalıyken dünya blokları hareket etti,
+oyuncu ve canlı yerinde kaldı. `--count 1000 --radius 8` ile bekleyen
+sahte bağlantı başına 1.396,9 bayt ve görüş takipçisi başına 120,9 bayt
+Python tahsisi ölçüldü.
+
+Piston fiziği eklendikten sonra Python 3.15.2’de 1.567 test
+358,190 saniyede geçti.
+
+## Overworld sütun yazımı
+
+Üretici, geçici bölüm tamponlarını bölüm numarasıyla doğrudan bulur ve
+sütunu tek yerel indeksle yazar. Kuru sütunlar için su yazma çağrısı
+oluşmaz. Hız ölçümü Windows’ta Python 3.15.2 ile her sırada 360 farklı
+chunk üzerinden yapıldı. Altı tohum ve deniz seviyesi, mağara ve dekor
+ayarlarının çeşitli birleşimleri kullanıldı. Her sürüm için üç
+tekrardaki ortanca üretim süreleri karşılaştırıldı.
+
+Tohum 42 için ortanca üretim 2,061 ms’den 1,967 ms’ye düştü. Altı
+ayarda düşüş %4,6 ile %6,5 arasındaydı. 360 chunk’ın kodlanmış bölüm
+verisi birebir eşleşti. 96 chunk’lık ayrı `tracemalloc` denemesinde
+önbellek ısındıktan sonra Python tahsisi her iki ölçümde 269.313 bayttı.
+
+Arazi ve piston için 50 odaklı test geçti. Paket kontrolleri bölümdeki
+sıvı sayısını ve sonraki blok değişikliklerinin yeni chunk’a yansımasını
+da doğruladı.
+
+## Eşya çerçeveleri
+
+Java 26.1’den normal ve parlayan çerçeve için altı yönde 12 doğma
+paketi ve çarpışma kutusu çıkarıldı. Eşya ve yön verisiyle sekiz
+dönüş için 16 paket ve analog değer Python çıkışıyla eşleşti.
+29.873 blok durumu için destek bayrakları 7.469 baytlık tabloda
+saklanır.
+
+Dokuz odaklı testte Creative ve Survival yerleştirme, ikinci elden
+tüketim, dönüş, saldırı ganimeti, doğru karşılaştırıcı yönü, dünya
+yalıtımı ve chunk onayından sonra güncel eşyanın gelmesi doğrulandı.
+Tek yuvalı ganimet sağlayıcısı çerçeve ve içeriğini sırayla düşürdü.
+
+Creative ve Survival demo denemelerinde karşılaştırıcı, yerel TCP
+sağ tık paketinden sonra 0,088–0,111 saniye içinde yeni seviyeye geçti.
+`--no-item-frames` profilinde yerleştirme envanteri tüketmedi.
+
+İzleyici bağlanmadan, aynı yükü taşıyan 512 hareketsiz çerçeveyle
+yapılan `tracemalloc` ölçümünde çerçeve başına tutulan Python
+tahsisi 1.109,9 bayttan 693,8 bayta indi. Yön geometrisi paylaşılır,
+bir hücredeki çerçeveler küçük bir tuple ile indekslenir. Boşta
+bekleyen destek işi veya çalışan çerçeve görevi yoktu.
+
+Python 3.15.2’de tam paket 1.576 testi 358,820 saniyede geçti.
+Kayıt küçültüldükten sonra çerçeve, redstone ve orta tuş davranışı
+41 odaklı test ile yeniden doğrulandı.

@@ -55,7 +55,12 @@ class RecipeBook:
                     player in self.inventory.inventories and self.live('crafting') is crafting and
                     self.live('processing') is processing)
             try:
-                properties=processing.processing.properties if processing is not None else b'\x00\x00'
+                base_props = processing.processing.properties if processing is not None else b'\x00\x00'
+                workstations = player.connection.server.service('workstations')
+                if workstations is not None and workstations._active and workstations._stonecutter_recipes and base_props.endswith(b'\x00'):
+                    properties = base_props[:-1] + workstations.stonecutter_wire_bytes()
+                else:
+                    properties = base_props
                 packets=(RecipeProperties(properties),RecipeBookSettings(self.settings.get(player,0)))
                 for packet in packets:
                     if not current() or not await self.send(player,packet,timeout):return

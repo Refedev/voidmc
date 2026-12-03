@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import time
+from types import MappingProxyType
 
 from .cache import ByteCache
 from .config import ServerConfig
@@ -28,6 +29,7 @@ class Server:
         self.connections: dict[int, Connection] = {}
         self._encoders: dict[tuple[str, str], ChunkEncoder] = {}
         self._entity_ids = itertools.count(1)
+        self._level_ids = itertools.count(1)
         self._tasks: set[asyncio.Task] = set()
         self._modules: list[ModuleContext] = []
         self._listener: asyncio.Server | None = None
@@ -44,7 +46,10 @@ class Server:
         encoder = self._encoders.get(key)
         if encoder is None:
             encoder = self._encoders[key] = ChunkEncoder(self.registries, *key)
-        instance = Instance(self, name, encoder, generator, spawn, game_mode)
+        level_name = dimension
+        if any(existing.level_name == dimension for existing in self.instances.values()):
+            level_name = f"voidmc:instance/{next(self._level_ids)}"
+        instance = Instance(self, name, encoder, generator, spawn, game_mode, level_name=level_name)
         self.instances[name] = instance
         return instance
 
@@ -83,26 +88,84 @@ class Server:
 
         return remove
 
-    def observe_block_commits(self, callback):
-        """Observe synchronous (x,y,z,state) commits, or reset scope when changes is None."""
+    def observe_block_commits(self, callback, *, previous=False):
+        """Observe (x,y,z,state) commits, with old state before state when requested."""
         if not callable(callback):
             raise ValueError('block commit callback must be callable')
-        entry = object(), callback
+        entry = object(), callback, previous
         self._block_commit_observers = getattr(self, '_block_commit_observers', ()) + (entry,)
+        if previous:
+            self._block_history_observers = getattr(self, '_block_history_observers', 0) + 1
 
         def remove():
             remaining = tuple(row for row in getattr(self, '_block_commit_observers', ()) if row is not entry)
+            if len(remaining) == len(getattr(self, '_block_commit_observers', ())):
+                return
             if remaining:
                 self._block_commit_observers = remaining
             elif hasattr(self, '_block_commit_observers'):
                 del self._block_commit_observers
+            if previous:
+                self._block_history_observers -= 1
+                if not self._block_history_observers:
+                    del self._block_history_observers
 
         return remove
 
-    def _notify_block_commits(self, instance, changes, reset=None):
-        for _, callback in getattr(self, '_block_commit_observers', ()):
+    def observe_chunk_invalidations(self, callback):
+        """Observe invalidated chunk snapshots, including biome-only edits."""
+        if not callable(callback):
+            raise ValueError('chunk invalidation callback must be callable')
+        entry = object(), callback
+        self._chunk_invalidation_observers = getattr(self, '_chunk_invalidation_observers', ()) + (entry,)
+
+        def remove():
+            rows = tuple(row for row in getattr(self, '_chunk_invalidation_observers', ()) if row is not entry)
+            if rows:
+                self._chunk_invalidation_observers = rows
+            elif hasattr(self, '_chunk_invalidation_observers'):
+                del self._chunk_invalidation_observers
+
+        return remove
+
+    def _notify_chunk_invalidation(self, instance, cx, cz):
+        for _, callback in self._chunk_invalidation_observers:
             try:
-                callback(instance, changes, reset)
+                callback(instance, cx, cz)
+            except Exception:
+                log.exception('Chunk invalidation observer failed')
+
+    def provide_block_entities(self, provider, *, section_data=False):
+        """Register chunk and point providers. Pass section_data to receive the actual encoded chunk."""
+        if not all(callable(getattr(provider, name, None)) for name in ('chunk_block_entities', 'block_entity_at')):
+            raise TypeError('invalid block entity provider')
+        sources = getattr(self, '_block_entity_sources', ())
+        if any(source is provider for source, _ in sources):
+            raise ValueError('block entity provider is already installed')
+        entry = provider, section_data
+        self._block_entity_sources = (*sources, entry)
+
+        def remove():
+            sources = getattr(self, '_block_entity_sources', ())
+            if entry in sources:
+                remaining = tuple(row for row in sources if row is not entry)
+                if remaining:
+                    self._block_entity_sources = remaining
+                else:
+                    del self._block_entity_sources
+
+        return remove
+
+    def _notify_block_commits(self, instance, changes, reset=None, *, previous=None):
+        history = None
+        for _, callback, wants_history in getattr(self, '_block_commit_observers', ()):
+            try:
+                if changes is not None and wants_history:
+                    if history is None:
+                        history = tuple((x, y, z, previous[x, y, z], state) for x, y, z, state in changes)
+                    callback(instance, history, reset)
+                else:
+                    callback(instance, changes, reset)
             except Exception:
                 log.exception('Block commit observer failed')
 
@@ -116,6 +179,24 @@ class Server:
             context._rollback()
             raise
         return context
+
+    def service(self, key, default=None):
+        """Return an installed optional service or default without allocating on bare Server."""
+        return getattr(self, "_services", {}).get(key, default)
+
+    def require_service(self, key):
+        """Return an installed optional service or raise LookupError."""
+        services = getattr(self, "_services", None)
+        if services is None or key not in services:
+            raise LookupError(f"service {key!r} is not installed")
+        return services[key]
+
+    def has_service(self, key) -> bool:
+        return key in getattr(self, "_services", ())
+
+    @property
+    def services(self):
+        return MappingProxyType(getattr(self, "_services", {}))
 
     def next_entity_id(self) -> int:
         return next(self._entity_ids)

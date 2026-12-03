@@ -29,6 +29,8 @@ class ServerConfig:
     log_dir: str | None = None
     file_log_level: str = "INFO"
     data_dir: Path = Path(__file__).parent / "data"
+    proxy_mode: str = "none"
+    velocity_secret: str | None = None
 
     def __post_init__(self) -> None:
         if not 0 <= self.port <= 65535:
@@ -49,3 +51,7 @@ class ServerConfig:
         for field in ("keepalive_interval", "keepalive_timeout", "read_timeout", "write_timeout"):
             if getattr(self, field) <= 0:
                 raise ValueError(f"{field} must be positive")
+        if self.proxy_mode not in ("none", "velocity"):
+            raise ValueError("proxy_mode must be 'none' or 'velocity'")
+        if self.proxy_mode == "velocity" and (not isinstance(self.velocity_secret, str) or not self.velocity_secret):
+            raise ValueError("velocity_secret must be a non-empty string when proxy_mode='velocity'")

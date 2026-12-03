@@ -9,6 +9,7 @@ from mcserver.modules.living_physics import LivingPhysicsModule
 from mcserver.modules.vitals import VitalsModule
 from mcserver.modules.zombies import ZombieModule
 from mcserver.modules.spawning import ZombieSpawningModule
+from mcserver.modules.weather import WeatherModule
 import test_entities as fixtures
 
 
@@ -45,6 +46,24 @@ class SpawningTests(unittest.IsolatedAsyncioTestCase):
         sky,block=await self.light.levels(self.world,30,64,0)
         self.assertEqual(sky,15);self.assertGreater(block,0)
         self.assertIsNone(await self.spawn.try_spawn(player,(30,64,0)));self.assertFalse(self.module.entities)
+
+    async def test_thunder_enables_native_daytime_light_test_and_is_rechecked(self):
+        player = await self.player()
+        self.world.time_of_day = 6000
+        weather = WeatherModule(auto=False, clock=self.clock)
+        self.server.install(weather)
+        await weather.set_weather(self.world, 'rain', immediate=True)
+        self.assertIsNone(await self.spawn.try_spawn(player, (30, 64, 0)))
+        await weather.set_weather(self.world, 'thunder', immediate=True)
+
+        async def clear(_):
+            await weather.set_weather(self.world, immediate=True)
+
+        remove = self.server.events.on(NaturalSpawnEvent, clear)
+        self.assertIsNone(await self.spawn.try_spawn(player, (30, 64, 0)))
+        remove()
+        await weather.set_weather(self.world, 'thunder', immediate=True)
+        self.assertIsNotNone(await self.spawn.try_spawn(player, (30, 64, 0)))
 
     async def test_creative_peaceful_unacked_and_other_instance_reject(self):
         player=await self.player();player.game_mode=1

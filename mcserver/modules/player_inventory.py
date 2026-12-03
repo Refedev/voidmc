@@ -5,7 +5,7 @@ from ..game_data import game_data
 from ..statistics import award_drops
 from ..protocol.state import State
 from ..events import (PlayerJoinEvent,PlayerLeaveEvent,PacketReceiveEvent,PlayerWorldResetEvent,
-    InventoryPacketEvent,InventoryChangeEvent,PlayerEquipmentEvent,PlayerFlightEvent,InventoryScreenEvent)
+    InventoryPacketEvent,InventoryChangeEvent,PlayerEquipmentEvent,PlayerFlightEvent,PlayerGameModeChangedEvent,InventoryScreenEvent)
 from ..protocol.packets.play import PlayerAbilities
 from ..protocol.packets.gameplay import (ItemStack,ContainerContent,ContainerSlot,ContainerClick,CloseContainer,
     SetCreativeSlot,SelectHotbar,SetHotbar,PickBlock,PickEntity,ClientAbilities,UseItem,UseItemOn,PlayerDigging,PlayerInput,BlockAck,BlockUpdate,
@@ -46,6 +46,7 @@ class PlayerInventoryModule:
         context.add_cleanup(self._unwatch_returns)
         context.add_cleanup(self._use_owners.clear)
         context.on(PlayerJoinEvent,self.join);context.on(PlayerLeaveEvent,self._leave,priority=10)
+        context.on(PlayerGameModeChangedEvent,self._on_game_mode)
         context.on(PacketReceiveEvent,self.packet)
         context.on(PlayerWorldResetEvent,lambda e:self.refresh_inventory(e.player),priority=10)
 
@@ -60,6 +61,11 @@ class PlayerInventoryModule:
     def _leave(self,event):
         self.inventories.pop(event.player,None);self._screens.pop(event.player,None);self._returns.pop(event.player,None)
         self._watch_returns()
+
+    def _on_game_mode(self,event):
+        if event.game_mode in (1,3):return
+        inv=self.inventories.get(event.player)
+        if inv is not None:inv.flying=False
 
     def menu_token(self,player):
         screen=self._screens.get(player)
@@ -368,6 +374,7 @@ class PlayerInventoryModule:
             else:await c.send(SetHotbar(inv.selected))
         elif isinstance(p,ClientAbilities):
             inv.flying=player.game_mode==3 or (creative and bool(p.flags&2))
+            player._handler._creative_flying=creative and inv.flying
             flags=(0x0d if creative else 0x05 if player.game_mode==3 else 0)|(2 if inv.flying else 0)
             await c.send(PlayerAbilities(flags))
             if events.has(PlayerFlightEvent):await events.emit(PlayerFlightEvent(player,inv.flying))

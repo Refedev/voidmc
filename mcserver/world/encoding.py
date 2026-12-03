@@ -1,17 +1,59 @@
 """Minecraft 26.1 section encoder; empty sections and light buffers are shared."""
-from ..protocol.buffer import PacketWriter
 from array import array
+import struct
 import sys
+
+from ..protocol.buffer import PacketReader, PacketWriter, ProtocolError
+
+
+def _read_palette(reader, size, min_indirect, max_indirect, direct_bits):
+    bits = reader.read_ubyte()
+    if not bits:
+        return [reader.read_varint()], reader.pos, 0
+    if not (min_indirect <= bits <= max_indirect or bits == direct_bits):
+        raise ProtocolError("unsupported palette width")
+    palette = None
+    if bits <= max_indirect:
+        count = reader.read_varint()
+        if not 1 <= count <= (1 << bits):
+            raise ProtocolError("invalid palette length")
+        palette = [reader.read_varint() for _ in range(count)]
+    offset = reader.pos
+    per_word = 64 // bits
+    length = ((size + per_word - 1) // per_word) * 8
+    if length > reader.remaining():
+        raise ProtocolError("truncated palette indices")
+    reader.pos += length
+    return palette, offset, bits
+
+
+def _section_counts(reader):
+    nonair, fluids = reader.read_short(), reader.read_short()
+    if not 0 <= nonair <= 4096 or not 0 <= fluids <= 4096:
+        raise ProtocolError("invalid section counts")
+    return nonair, fluids
+
+
+def _section_values(data, offset, bits):
+    per_word = 64 // bits
+    mask = (1 << bits) - 1
+    for start in range(0, 4096, per_word):
+        word = struct.unpack_from('>Q', data, offset)[0]
+        offset += 8
+        for index in range(start, min(4096, start + per_word)):
+            yield index, word & mask
+            word >>= bits
 
 
 class ChunkEncoder:
-    __slots__ = ("dimension", "dimension_type_id", "biome_id", "biome_ids", "biome_bits", "world_clock_id", "min_y", "height",
+    __slots__ = ("dimension", "dimension_type_id", "coordinate_scale", "biome_id", "biome_ids", "biome_bits", "world_clock_id", "min_y", "height",
                  "section_count", "empty_section", "empty_data", "light_data", "has_skylight")
 
     def __init__(self, registries, dimension="minecraft:overworld", biome="minecraft:plains") -> None:
         dim = registries.entry("minecraft:dimension_type", dimension)["value"]
         self.dimension = dimension
         self.dimension_type_id = registries.index_of("minecraft:dimension_type", dimension)
+        self.coordinate_scale = dim["coordinate_scale"]["value"]
         self.biome_id = registries.index_of("minecraft:worldgen/biome", biome)
         self.biome_ids=registries.indices('minecraft:worldgen/biome')
         self.biome_bits=max(1,(len(self.biome_ids)-1).bit_length())
@@ -149,47 +191,21 @@ class ChunkEncoder:
         cannot identify waterlogged positions. Native ChunkBlocks avoids this.
         """
         from .blocks import BlockSection, ChunkBlocks, validate_state
-        from ..protocol.buffer import PacketReader, ProtocolError
-        import struct
         r = PacketReader(data)
         chunk = ChunkBlocks(self.min_y, self.height)
-
-        def container(size, max_indirect):
-            bits = r.read_ubyte()
-            if not bits:
-                return [r.read_varint()], None, 0
-            valid = (4 <= bits <= 8 or bits == 15) if size == 4096 else (1 <= bits <= 3 or bits == self.biome_bits)
-            if not valid:
-                raise ProtocolError("unsupported palette width")
-            palette = None
-            if bits <= max_indirect:
-                n = r.read_varint()
-                if not 1 <= n <= (1 << bits):
-                    raise ProtocolError("invalid palette length")
-                palette = [r.read_varint() for _ in range(n)]
-            per_long = 64 // bits
-            longs = r.read_bytes(((size+per_long-1)//per_long)*8)
-            return palette, longs, bits
-
         for si in range(self.section_count):
-            nonair, fluids = r.read_short(), r.read_short()
-            if not 0 <= nonair <= 4096 or not 0 <= fluids <= 4096:
-                raise ProtocolError("invalid section counts")
-            palette, longs, bits = container(4096, 8)
+            nonair, fluids = _section_counts(r)
+            palette, offset, bits = _read_palette(r, 4096, 4, 8, 15)
             if not bits:
                 section = BlockSection(palette[0])
             else:
                 section = BlockSection()
-                per_long = 64 // bits
-                for start in range(0, 4096, per_long):
-                    value = struct.unpack_from('>Q', longs, (start//per_long)*8)[0]
-                    for j in range(min(per_long, 4096-start)):
-                        index = (value >> (j*bits)) & ((1 << bits)-1)
-                        if palette is not None and index >= len(palette):
-                            raise ProtocolError("palette index out of bounds")
-                        state = palette[index] if palette is not None else index
-                        validate_state(state)
-                        section.set(start+j, state)
+                for position, index in _section_values(data, offset, bits):
+                    if palette is not None and index >= len(palette):
+                        raise ProtocolError("palette index out of bounds")
+                    state = palette[index] if palette is not None else index
+                    validate_state(state)
+                    section.set(position, state)
             if section.nonair != nonair:
                 raise ProtocolError("section nonair count does not match states")
             if section.bits or section.palette[0]:
@@ -197,7 +213,7 @@ class ChunkEncoder:
             if fluids:
                 chunk._unknown_fluids[si] = fluids
             start = r.pos
-            container(64, 3)
+            _read_palette(r, 64, 1, 3, self.biome_bits)
             biome = data[start:r.pos]
             from .biomes import BiomeSection
             BiomeSection.decode(biome,len(self.biome_ids))
@@ -208,6 +224,41 @@ class ChunkEncoder:
         if r.remaining():
             raise ProtocolError("trailing chunk section bytes")
         return chunk
+
+    def select_blocks(self, data, kinds):
+        """Yield local x/z, world y and a mapped kind for selected non-air states."""
+        if data is self.empty_data:
+            return
+        reader = PacketReader(data)
+        wanted = kinds.keys()
+        empty = self.empty_section
+        for section in range(self.section_count):
+            if data.startswith(empty, reader.pos):
+                reader.pos += len(empty)
+                continue
+            nonair, _ = _section_counts(reader)
+            palette, offset, bits = _read_palette(reader, 4096, 4, 8, 15)
+            _read_palette(reader, 64, 1, 3, self.biome_bits)
+            if not nonair:
+                continue
+            y = self.min_y + section * 16
+            if not bits:
+                kind = kinds.get(palette[0])
+                if kind is not None:
+                    for index in range(4096):
+                        yield index & 15, y + (index >> 8), index >> 4 & 15, kind
+                continue
+            selected = kinds
+            if palette is not None:
+                if wanted.isdisjoint(palette):
+                    continue
+                selected = {i: kinds[state] for i, state in enumerate(palette) if state in kinds}
+            for index, entry in _section_values(data, offset, bits):
+                kind = selected.get(entry)
+                if kind is not None:
+                    yield index & 15, y + (index >> 8), index >> 4 & 15, kind
+        if reader.remaining():
+            raise ProtocolError("trailing chunk section bytes")
 
     def _build_light(self):
         n = self.section_count + 2

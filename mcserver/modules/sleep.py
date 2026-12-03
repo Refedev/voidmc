@@ -1,17 +1,18 @@
-"""Optional bed use, sleep and in-memory same-instance respawn points."""
+"""Optional bed use, sleep and in-memory respawn points."""
 from dataclasses import dataclass
 import math
 
 from ..deadlines import DeadlineQueue
-from ..events import (BlocksChangedEvent, InstanceTimeEvent, InventoryPacketEvent, PacketReceiveEvent,
+from ..events import (BlocksChangedEvent, GameRulesChangedEvent, InstanceTimeEvent, InventoryPacketEvent, PacketReceiveEvent,
     PlayerBedUseEvent, PlayerDeathEvent, PlayerFlagsEvent, PlayerJoinEvent, PlayerLeaveEvent,
-    PlayerPositionEvent, PlayerRespawnEvent, PlayerVitalsEvent, PlayerWorldResetEvent)
+    PlayerPositionEvent, PlayerRespawnEvent, PlayerVitalsEvent, PlayerWorldChangedEvent, PlayerWorldResetEvent)
 from ..protocol.nbt import translated_component
 from ..protocol.packets.entities import EntityAnimation, EntityMetadata
 from ..protocol.packets.gameplay import BlockAck, PlayerAction, PlayerDigging, UseItem, UseItemOn
 from ..protocol.packets.play import GameEvent, SystemChat
 from ..protocol.packets.vitals import ActionBarText
 from ..protocol.state import State
+from ..gamerules import world_game_rule
 from ..statistics import note_sleep
 from ..world.sleep import above, look_at_bed, sleep_rules, sleepers_needed
 from .block_interaction import broadcast_changes
@@ -83,9 +84,11 @@ class SleepModule:
         context.on(PlayerVitalsEvent,self._on_vitals)
         context.on(PlayerJoinEvent,self._on_population,priority=50)
         context.on(PlayerLeaveEvent,self._on_leave,priority=50)
+        context.on(PlayerWorldChangedEvent,self._on_world_change,priority=50)
         context.on(PlayerWorldResetEvent,self._on_death,priority=-90)
         context.on(PlayerRespawnEvent,self._on_respawn,priority=100)
         context.on(InstanceTimeEvent,self._on_time)
+        context.on(GameRulesChangedEvent,self._on_rules)
 
     def _clear_service(self):
         if getattr(self.server,'_sleep_service',None) is self:
@@ -220,6 +223,18 @@ class SleepModule:
                 or (player.position,player.rotation,player.movement_epoch,player.game_mode)!=source
                 or self._inspect(player,position)!=planned):
                 return False
+            if bed is not None and not self._bed_allowed(world, 'can_set_spawn') and not self._bed_allowed(world, 'can_sleep'):
+                previous = {bed.head: bed.head_state, bed.foot: bed.foot_state}
+                changes = {bed.head: 0, bed.foot: 0}
+                if world.set_blocks(((*p, s, False) for p, s in changes.items()), expected=previous):
+                    await self._publish_blocks(world, changes, previous)
+                explosions = getattr(self.server, '_explosions', None)
+                if explosions is not None and explosions._active:
+                    await explosions.explode(world, (bed.head[0] + 0.5, bed.head[1] + 0.5, bed.head[2] + 0.5), radius=5.0)
+                fire_phys = self.server.service('fire_physics')
+                if fire_phys is not None:
+                    await fire_phys.ignite_radius(world, bed.head, radius=3, chance=0.33)
+                return True
             saved = self._save(player,bed) if save else False
             if error is not None or len(self._sleepers)>=self.max_sleepers:
                 if saved:
@@ -308,7 +323,7 @@ class SleepModule:
 
     def _needed(self,world):
         active = sum(p.game_mode!=3 and p.instance is world and self._live(p) for p in world.players)
-        return sleepers_needed(active,self.sleeping_percent)
+        return sleepers_needed(active,world_game_rule(world,'players_sleeping_percentage',self.sleeping_percent))
 
     def _schedule(self,world,*,dirty=False):
         records = self._records(world)
@@ -343,8 +358,10 @@ class SleepModule:
         wakes = tuple((record,self._retire(record)) for record in leaving)
         self._schedule(world)
         try:
-            if skip:
+            if skip and world_game_rule(world,'advance_time',True):
                 await world.set_time(self.rules.next_dawn(world.time_of_day))
+            if skip and (weather := getattr(world.server, '_weather', None)) is not None:
+                await weather.after_sleep(world)
         finally:
             for record,change in wakes:
                 await self._finish_wake(record,change,move=True)
@@ -417,6 +434,10 @@ class SleepModule:
     def _on_population(self,event):
         self._schedule(event.player.instance)
 
+    def _on_world_change(self,event):
+        self._schedule(event.previous_instance)
+        self._schedule(event.instance)
+
     async def _on_leave(self,event):
         await self._on_death(event)
         self._on_population(event)
@@ -424,23 +445,37 @@ class SleepModule:
     def _on_time(self,event):
         self._schedule(event.instance)
 
+    def _on_rules(self,event):
+        if 'players_sleeping_percentage' in event.names or 'advance_time' in event.names:
+            self._schedule(event.instance)
+
+    def resolve_bed_spawn(self,player,world):
+        """Read the safe arrival and facing at this player's current bed."""
+        spawn = self.spawn_point(player)
+        if not self._active or spawn is None or spawn.instance is not world:
+            return None
+        bed = self.rules.bed_at(world,spawn.position)
+        if bed is not None and bed.head==spawn.position and self._bed_allowed(world,'can_set_spawn'):
+            target = self.rules.stand_up(world,bed,spawn.yaw)
+            if target is not None:
+                return target,look_at_bed(bed.head,target)
+        return None
+
     def _on_respawn(self,event):
         player = event.player
         spawn = self.spawn_point(player)
+        destination = event.instance if event.instance is not None else player.instance
         if (not self._active or not event.uses_default_spawn or event.cancelled or event.resolve is not None
-            or spawn is None or spawn.instance is not player.instance or event.position!=player.spawn):
+            or spawn is None or spawn.instance is not destination or event.position!=player.spawn):
             return
         original = tuple(event.position),tuple(event.rotation)
 
         def resolve(point,rotation):
             if (point,rotation)!=original or not self._active or self.spawn_point(player) is not spawn:
                 return point,rotation,None
-            world = player.instance
-            bed = self.rules.bed_at(world,spawn.position)
-            if bed is not None and bed.head==spawn.position and self._bed_allowed(world,'can_set_spawn'):
-                target = self.rules.stand_up(world,bed,spawn.yaw)
-                if target is not None:
-                    return target,look_at_bed(bed.head,target),None
+            saved = self.resolve_bed_spawn(player,destination)
+            if saved is not None:
+                return (*saved,None)
             self._spawn_points.pop(player.uuid,None)
             return point,rotation,GameEvent(self.rules.data['missing_reason'],0.)
 

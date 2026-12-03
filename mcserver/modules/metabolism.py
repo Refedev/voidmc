@@ -7,7 +7,8 @@ from pathlib import Path
 from ..deadlines import DeadlineQueue
 from ..events import (PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,PlayerFlightEvent,
     PacketReceiveEvent,PlayerVitalsEvent,PlayerConsumedEvent,PlayerDeathEvent,
-    PlayerWorldResetEvent,PlayerRespawnedEvent,PlayerSprintEvent)
+    PlayerWorldResetEvent,PlayerRespawnedEvent,PlayerSprintEvent,GameRulesChangedEvent)
+from ..gamerules import world_game_rule
 from ..protocol.state import State
 from ..protocol.packets.gameplay import PlayerAction,PlayerInput
 
@@ -69,6 +70,7 @@ class MetabolismModule:
         context.on(PlayerVitalsEvent,self.on_vitals)
         context.on(PlayerConsumedEvent,self.on_vitals)
         context.on(PlayerRespawnedEvent,self.on_vitals)
+        context.on(GameRulesChangedEvent,self.on_rules)
         for kind in (PlayerDeathEvent,PlayerWorldResetEvent):
             context.on(kind,lambda event:self._drop(event.player),priority=-50)
         if self.track_movement:
@@ -121,9 +123,12 @@ class MetabolismModule:
             needed-=rate*(end-start);start=end
         return math.inf
 
+    def _regenerates(self, player):
+        return world_game_rule(player.instance, 'natural_health_regeneration', self.natural_regeneration)
+
     def _phase(self,player,health):
         if health.food==0 and self.vitals.difficulty!=0:return 'starve'
-        if self.natural_regeneration and health.health<health.max_health:
+        if self._regenerates(player) and health.health<health.max_health:
             if health.food==20 and health.saturation>0:return 'fast'
             if health.food>=18:return 'slow'
         return None
@@ -147,7 +152,7 @@ class MetabolismModule:
         if state.exhaustion>4.:
             if not math.isfinite(state.drain):state.drain=self._next_tick(state,now)
         else:state.drain=self._crossing(state,now)
-        peaceful=self.vitals.difficulty==0 and self.natural_regeneration
+        peaceful=self.vitals.difficulty==0 and self._regenerates(player)
         if peaceful and health.food<20:
             if not math.isfinite(state.peace_food):state.peace_food=now+.5
         else:state.peace_food=math.inf
@@ -197,6 +202,11 @@ class MetabolismModule:
         if state is not None:self._reconcile(player,state,self.vitals.clock())
 
     def on_vitals(self,event):self.on_vitals_player(event.player)
+
+    def on_rules(self,event):
+        if 'natural_health_regeneration' in event.names:
+            for player in event.instance.players:
+                self.on_vitals_player(player)
 
     async def on_join(self,event):
         if self._live(event.player) and self._ensure(event.player) is None:
@@ -283,14 +293,16 @@ class MetabolismModule:
             if not guard():return
         if state.peace_food<=now:
             state.peace_food=math.inf
-            if self.vitals.difficulty==0 and self.natural_regeneration:
+            if self.vitals.difficulty==0 and self._regenerates(player):
                 await self.vitals.set_food(player,min(20,health.food+1),health.saturation)
                 if not guard():return
         if state.peace_restore<=now:
             state.peace_restore=math.inf
-            if self.vitals.difficulty==0 and self.natural_regeneration:
-                await self.vitals.heal(player,1.,guard=guard)
+            if self.vitals.difficulty==0 and self._regenerates(player):
+                await self.vitals.heal(player,1.,guard=lambda:guard() and self._regenerates(player))
                 if not guard():return
+                if not self._regenerates(player):
+                    self._reconcile(player,state,self.vitals.clock());return
                 # At low food native peaceful restoration is still independent
                 # of food, so commit this value without set_food's public clamp.
                 saturation=min(20.,health.saturation+1.)

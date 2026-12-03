@@ -180,8 +180,14 @@ class ItemEntitiesModule(EntityReplication):
 
     def _index(self,item):
         key=(item.instance,math.floor(item.x)//4,math.floor(item.y)//4,math.floor(item.z)//4)
-        if key==item.key:return
-        self._unindex(item);self._cells.setdefault(key,set()).add(item.entity_id);item.key=key
+        if key!=item.key:
+            self._unindex(item);self._cells.setdefault(key,set()).add(item.entity_id);item.key=key
+        if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(item)
+        self._notify_hopper(item)
+
+    def _notify_hopper(self,item):
+        if (hoppers:=getattr(self.inventory,'_hopper_service',None)) is not None:
+            hoppers.item_changed(item)
 
     def _unindex(self,item):
         if item.key is not None:
@@ -230,6 +236,16 @@ class ItemEntitiesModule(EntityReplication):
     async def remove(self,item):
         if self._items.get(item.entity_id) is not item:return False
         self._retire(item);await self.refresh(instance=item.instance);return True
+
+    def _automation_take(self,item,remaining):
+        # The hopper commits its storage in the same event-loop turn.
+        if not self._active or item.picking or self._items.get(item.entity_id) is not item:
+            return False
+        if remaining is None:
+            self._retire(item)
+        else:
+            item._stack=remaining;self._scene_version+=1;self._mark_merge_near(item)
+        return True
 
     async def teleport(self,item,position,velocity=(0.,0.,0.)):
         if self._items.get(item.entity_id) is not item:return False
@@ -305,7 +321,9 @@ class ItemEntitiesModule(EntityReplication):
             return True
         finally:
             item.picking=False
-            if item.alive:self._mark_merge_near(item)
+            if item.alive:
+                self._mark_merge_near(item)
+                self._notify_hopper(item)
 
     async def _refresh_inventory(self,player):
         inv=self.inventory.inventories.get(player)
@@ -337,7 +355,10 @@ class ItemEntitiesModule(EntityReplication):
             self._scene_version+=1
             item.ready_at=max(item.ready_at,other.ready_at);item.expires_at=max(item.expires_at,other.expires_at)
             if n==other.stack.count:self._retire(other)
-            else:other._stack=other.stack.with_count(other.stack.count-n)
+            else:
+                other._stack=other.stack.with_count(other.stack.count-n)
+                self._notify_hopper(other)
+            self._notify_hopper(item)
             if item.stack.count==cap:break
 
     async def tick(self):

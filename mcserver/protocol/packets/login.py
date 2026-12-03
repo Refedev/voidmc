@@ -63,6 +63,19 @@ class SetCompression(Packet):
         w.write_varint(self.threshold)
 
 
+@register(State.LOGIN, Direction.CLIENTBOUND, "login_plugin_request")
+@dataclass(slots=True)
+class LoginPluginRequest(Packet):
+    message_id: int
+    channel: str
+    data: bytes = b""
+
+    def write(self, w: PacketWriter) -> None:
+        w.write_varint(self.message_id)
+        w.write_string(self.channel)
+        w.write_bytes(self.data)
+
+
 @dataclass(slots=True)
 class ProfileProperty:
     name: str

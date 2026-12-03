@@ -7,16 +7,43 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+import random
 
 from ..deadlines import DeadlineQueue
-from ..events import (EffectApplyEvent,PlayerEffectsEvent,PlayerLeaveEvent,PlayerDeathEvent,
-                      PlayerWorldResetEvent,PlayerVitalsEvent)
-from ..protocol.packets.effects import EntityEffect,RemoveEntityEffect
+from ..events import (EffectApplyEvent, PlayerEffectsEvent, PlayerLeaveEvent, PlayerDeathEvent,
+                      PlayerWorldResetEvent, PlayerVitalsEvent, PlayerFlagsEvent, BlocksChangedEvent)
+from ..gamerules import world_game_rule
+from ..interaction_data import interaction_data
+from ..protocol.packets.effects import EntityEffect, NamedSound, RemoveEntityEffect
 from ..protocol.packets.entities import EntityMetadata
+from ..protocol.packets.vitals import EntityAttributes, UpdateHealth
+from .block_interaction import broadcast_changes
 
-_SUPPORTED=frozenset(('regeneration','poison','wither','saturation','hunger','absorption','resistance',
-                     'fire_resistance','nausea','blindness','night_vision','weakness','jump_boost','strength','bad_omen',
-                     'water_breathing','conduit_power','breath_of_the_nautilus'))
+_SUPPORTED = frozenset((
+    'speed', 'slowness', 'haste', 'mining_fatigue', 'strength', 'instant_health', 'instant_damage',
+    'jump_boost', 'nausea', 'regeneration', 'resistance', 'fire_resistance', 'water_breathing',
+    'invisibility', 'blindness', 'night_vision', 'hunger', 'weakness', 'poison', 'wither',
+    'health_boost', 'absorption', 'saturation', 'glowing', 'levitation', 'luck', 'bad_luck',
+    'slow_falling', 'conduit_power', 'dolphins_grace', 'bad_omen', 'hero_of_the_village',
+    'darkness', 'trial_omen', 'raid_omen', 'wind_charged', 'weaving', 'oozing', 'infested',
+    'breath_of_the_nautilus',
+))
+
+# Verified 26.1 attribute IDs: effect_name -> (attr_id, modifier_id, step_per_level, operation)
+_ATTR_SPECS = {
+    'speed': (22, 'minecraft:effect.speed', 0.2, 2),
+    'slowness': (22, 'minecraft:effect.slowness', -0.15, 2),
+    'haste': (4, 'minecraft:effect.haste', 0.1, 2),
+    'mining_fatigue': (4, 'minecraft:effect.mining_fatigue', -0.1, 2),
+    'strength': (2, 'minecraft:effect.strength', 3.0, 0),
+    'weakness': (2, 'minecraft:effect.weakness', -4.0, 0),
+    'jump_boost': (24, 'minecraft:effect.jump_boost', 1.0, 0),
+    'health_boost': (19, 'minecraft:effect.health_boost', 4.0, 0),
+    'absorption': (18, 'minecraft:effect.absorption', 4.0, 0),
+    'luck': (17, 'minecraft:effect.luck', 1.0, 0),
+    'bad_luck': (17, 'minecraft:effect.unluck', -1.0, 0),
+}
+_ALL_ATTR_IDS = frozenset(spec[0] for spec in _ATTR_SPECS.values())
 
 
 @dataclass(slots=True)
@@ -64,6 +91,12 @@ class EffectBatch:
             elif after is not None:
                 maximum=4.*(after.amplifier+1)
                 state.absorption=min(state.absorption,maximum) if self.reason=='expire' else max(state.absorption,maximum)
+        hb_id=module.ids['health_boost']
+        hb_before,hb_after=old.get(hb_id),self.entries.get(hb_id)
+        if hb_before is not hb_after:
+            bonus=4.*(hb_after.amplifier+1) if hb_after is not None else 0.
+            state.max_health=module.vitals.default_max_health+bonus
+            if state.health>state.max_health:state.health=state.max_health
         module._used+=len(self.entries)-len(old);state.revision+=1
         if self.entries:
             module._players[self.player]=_PlayerEffects(self.entries,self.ticket)
@@ -113,6 +146,7 @@ class StatusEffectsModule:
         context.add_cleanup(self.vitals.add_absorption_limit(self.absorption_limit))
         context.add_cleanup(self.vitals.observe_damage_commits(self.on_damage))
         context.on(PlayerLeaveEvent,self.on_leave,priority=-50)
+        context.on(PlayerDeathEvent,self._on_death_triggers,priority=-90)
         context.on(PlayerDeathEvent,self.on_reset,priority=-80)
         context.on(PlayerWorldResetEvent,self.on_reset,priority=-80)
         context.on(PlayerVitalsEvent,self.on_vitals)
@@ -138,10 +172,57 @@ class StatusEffectsModule:
     def _live(self,player):return self._active and self.vitals.can_act(player)
 
     def _identity(self,effect):
-        identity=self.ids.get(effect.removeprefix('minecraft:')) if isinstance(effect,str) else effect
+        if isinstance(effect,str):
+            key=effect.removeprefix('minecraft:')
+            if key=='unluck':key='bad_luck'
+            identity=self.ids.get(key)
+        else:
+            identity=effect
         if type(identity) is not int or self.names.get(identity) not in _SUPPORTED:
             raise ValueError('server behavior for this effect is not implemented')
         return identity
+
+    def flags(self,player):
+        """Return shared entity metadata flags contributed by invisibility/glowing."""
+        if not self._active:return 0
+        return (0x20 if self.level(player,'invisibility')>0 else 0)|(0x40 if self.level(player,'glowing')>0 else 0)
+
+    def _attr_bases(self):
+        return {
+            22: 0.1,
+            4: 4.0,
+            2: 1.0,
+            24: 3.0,
+            19: self.vitals.default_max_health,
+            18: 0.0,
+            17: 0.0,
+        }
+
+    def attribute_packet(self,player,entries=None,*,only_attrs=None):
+        """Build EntityAttributes reflecting attribute-modifying status effects."""
+        if not self._active:return None
+        if entries is None:
+            st=self._players.get(player)
+            entries=st.entries if st is not None else {}
+        now=self.vitals.clock()
+        by_attr={}
+        for identity,entry in entries.items():
+            name=self.names.get(identity)
+            spec=_ATTR_SPECS.get(name)
+            if spec is None:continue
+            level=0
+            if entry.expires>now:level=entry.amplifier+1
+            else:
+                for amp,end,_ in entry.hidden:
+                    if end>now:level=amp+1;break
+            if level<=0:continue
+            attr_id,mod_id,step,op=spec
+            by_attr.setdefault(attr_id,[]).append((mod_id,step*level,op))
+        bases=self._attr_bases()
+        target_ids=sorted(only_attrs) if only_attrs is not None else sorted(by_attr)
+        if not target_ids:return None
+        rows=tuple((aid,bases[aid],tuple(by_attr.get(aid,()))) for aid in target_ids)
+        return EntityAttributes(player.entity_id,rows)
 
     def get(self,player,effect):
         identity=self._identity(effect);state=self._players.get(player)
@@ -186,6 +267,7 @@ class StatusEffectsModule:
         if name=='wither':return max(1,40>>entry.amplifier)
         if name=='saturation':return 1
         if name=='absorption':return 1
+        if name in ('instant_health','instant_damage'):return 20
         return None
 
     def _needs_pulse(self,player,entry):
@@ -196,6 +278,7 @@ class StatusEffectsModule:
         if name=='poison':return player.game_mode in (0,2) and state.health>1 and not state.invulnerable
         if name=='wither':return player.game_mode in (0,2) and not state.invulnerable
         if name=='absorption':return state.absorption<=0
+        if name in ('instant_health','instant_damage'):return not math.isinf(entry.expires) and (entry.expires-self.vitals.clock())>0.06
         return False
 
     def _next_pulse(self,entry):
@@ -301,9 +384,12 @@ class StatusEffectsModule:
         for _ in range(4):
             if not self._active or not self.vitals._live(player,self.vitals.get(player)):return False
             state=self._players.get(player)
-            active={entry.id for entry in state.entries.values() if self.level(player,entry.id)} if state is not None else set()
+            entries=state.entries if state is not None else {}
+            active={entry.id for entry in entries.values() if self.level(player,entry.id)}
             packets=tuple(RemoveEntityEffect(player.entity_id,self.ids[name]) for name in sorted(_SUPPORTED) if self.ids[name] not in active)
-            for packet in packets+self.packets(player):
+            attr_pkt=self.attribute_packet(player,entries,only_attrs=_ALL_ATTR_IDS)
+            extra=(attr_pkt,) if attr_pkt is not None else ()
+            for packet in packets+self.packets(player)+extra:
                 if not self._active or self._players.get(player) is not state:break
                 await self.vitals._entity(player,(packet,))
             else:
@@ -325,19 +411,55 @@ class StatusEffectsModule:
             return self._active and (state.entries is entries if state is not None else not entries)
         if player in self._repairs or not current():await self.sync(player);return
         old=source.entries if source is not None else {};packets=[];now=self.vitals.clock()
-        for identity in old.keys()-entries.keys():packets.append(RemoveEntityEffect(player.entity_id,identity))
+        changed_attrs=set()
+        for identity in old.keys()-entries.keys():
+            packets.append(RemoveEntityEffect(player.entity_id,identity))
+            spec=_ATTR_SPECS.get(self.names.get(identity))
+            if spec is not None:changed_attrs.add(spec[0])
+        instant_hits=[]
         for identity,entry in entries.items():
             previous=old.get(identity)
             if previous is not None and (previous.amplifier,previous.expires,previous.flags)==(entry.amplifier,entry.expires,entry.flags):continue
+            name=self.names.get(identity)
+            spec=_ATTR_SPECS.get(name)
+            if spec is not None:changed_attrs.add(spec[0])
+            if name in ('instant_health','instant_damage'):
+                instant_hits.append((name,identity,entry))
+                if not math.isinf(entry.expires) and (entry.expires-now)<=0.06:
+                    continue
             duration=-1 if math.isinf(entry.expires) else max(1,math.ceil((entry.expires-now)*20-1e-6))
             packets.append(EntityEffect(player.entity_id,identity,entry.amplifier,duration,entry.flags))
         for packet in packets:
             if not current():await self.sync(player);return
             await self.vitals._entity(player,(packet,))
+        if changed_attrs:
+            attr_pkt=self.attribute_packet(player,entries,only_attrs=changed_attrs)
+            if attr_pkt is not None:await self.vitals._send(player,attr_pkt)
         if not current():await self.sync(player);return
         if not self._active:return
         state=self.vitals.get(player)
-        if state is not None:await self.vitals._absorption(player,state)
+        if state is not None:
+            if self.ids['health_boost'] in (old.keys()^entries.keys()) or old.get(self.ids['health_boost']) is not entries.get(self.ids['health_boost']):
+                await self.vitals._send(player,UpdateHealth(state.health,state.food,state.saturation))
+            await self.vitals._absorption(player,state)
+        if (bool(old.get(self.ids['invisibility']))!=bool(entries.get(self.ids['invisibility']))
+                or bool(old.get(self.ids['glowing']))!=bool(entries.get(self.ids['glowing']))):
+            if self.server is not None and not player.connection.closing:
+                await self.server.events.emit(PlayerFlagsEvent(player))
+        for name,identity,entry in instant_hits:
+            if not self._active or not self.vitals.can_act(player):break
+            if name=='instant_health':
+                await self.vitals.heal(player,float(4<<min(entry.amplifier,10)))
+            else:
+                await self.vitals.damage(player,float(6<<min(entry.amplifier,10)),damage_type='minecraft:magic')
+            if not math.isinf(entry.expires) and (entry.expires-now)<=0.06:
+                st=self._players.get(player)
+                if st is not None and st.entries is entries and entries.get(identity) is entry:
+                    entries.pop(identity,None)
+                    self._used-=1
+                    if not entries:
+                        self._players.pop(player,None);st.lease.abort();self.queue.discard(player)
+                    self._committed(player)
         if self.server is not None and self.server.events.has(PlayerEffectsEvent):await self.server.events.emit(PlayerEffectsEvent(player))
 
     def _current(self,player,state,entry):
@@ -380,6 +502,8 @@ class StatusEffectsModule:
                 food=min(20,health.food+amount);saturation=min(float(food),health.saturation+2.*amount)
                 if guard():await self.vitals.set_food(player,food,saturation)
             elif name=='absorption':await self.remove(player,'absorption')
+            elif name=='instant_health':await self.vitals.heal(player,float(4<<min(entry.amplifier,10)),guard=guard)
+            elif name=='instant_damage':await self.vitals.damage(player,float(6<<min(entry.amplifier,10)),damage_type='minecraft:magic',guard=guard)
         if self._players.get(player) is state:self._schedule(player,state)
 
     def _schedule(self,player,state):
@@ -394,6 +518,76 @@ class StatusEffectsModule:
     def on_damage(self,player,kind,attacker,amount):
         state=self._players.get(player)
         if state is not None and self._live(player):self._schedule(player,state)
+        if self._active and self.server is not None and self.level(player,'infested')>0 and random.random()<0.1:
+            inst=player.instance
+            entities=self.server.service('entities')
+            activators=self.server.service('mob_activators')
+            if inst is not None and entities is not None and entities._active:
+                pos=player.position
+                count=random.randint(1,2)
+                spawned=False
+                for _ in range(count):
+                    try:
+                        mob=entities.create(inst,'silverfish',(pos[0]+(random.random()-.5),pos[1],pos[2]+(random.random()-.5)))
+                    except (MemoryError,ValueError):
+                        break
+                    if activators is not None:activators.activate(mob)
+                    spawned=True
+                if spawned:
+                    import asyncio
+                    try:
+                        asyncio.get_running_loop().create_task(entities.refresh(instance=inst),name='infested-spawn')
+                    except RuntimeError:
+                        pass
+
+    async def _on_death_triggers(self,event):
+        if not self._active or self.server is None:return
+        player=event.player
+        inst=player.instance
+        if inst is None:return
+        entities=self.server.service('entities')
+        activators=self.server.service('mob_activators')
+        pos=player.position
+        if self.level(player,'oozing')>0 and entities is not None and entities._active:
+            spawned=False
+            for _ in range(2):
+                try:
+                    mob=entities.create(inst,'slime',(pos[0]+(random.random()-.5),pos[1],pos[2]+(random.random()-.5)))
+                except (MemoryError,ValueError):
+                    break
+                if activators is not None:activators.activate(mob)
+                spawned=True
+            if spawned:await entities.refresh(instance=inst)
+        if self.level(player,'weaving')>0 and world_game_rule(inst,'mob_griefing',True):
+            idata=interaction_data()
+            cobweb=idata.by_name.get('cobweb')
+            if cobweb is not None:
+                bx,by,bz=math.floor(pos[0]),math.floor(pos[1]),math.floor(pos[2])
+                e=inst.encoder
+                changes,previous={},{}
+                for dx,dy,dz in ((0,0,0),(1,0,0),(-1,0,0),(0,0,1),(0,0,-1)):
+                    if len(changes)>=3:break
+                    cx,cy,cz=bx+dx,by+dy,bz+dz
+                    if abs(cx)<30_000_000 and abs(cz)<30_000_000 and e.min_y<=cy<e.min_y+e.height:
+                        if inst.get_block(cx,cy,cz)==0:
+                            changes[(cx,cy,cz)]=cobweb.default;previous[(cx,cy,cz)]=0
+                if changes and inst.set_blocks(((*p,s,False) for p,s in changes.items()),expected=previous):
+                    if self.server.events.has(BlocksChangedEvent):
+                        await self.server.events.emit(BlocksChangedEvent(inst,tuple((p,0,s) for p,s in changes.items())))
+                    await broadcast_changes(inst,changes,previous=previous)
+        if self.level(player,'wind_charged')>0:
+            pkt=NamedSound('minecraft:entity.wind_charge.wind_burst',7,pos,1.,1.,0)
+            for peer in tuple(inst.players):
+                if peer.instance is inst and peer.connection.play_joined and not peer.connection.closing:
+                    await self.vitals._send(peer,pkt)
+            motion=self.server.service('living_physics')
+            if motion is not None and entities is not None and entities._active:
+                for ent in tuple(entities.entities):
+                    if ent.instance is inst and not ent.dead and math.dist(ent.position,pos)<=4.0:
+                        if motion.tracked(ent):
+                            dx,dz=ent.position[0]-pos[0],ent.position[2]-pos[2]
+                            if dx==0 and dz==0:dx=0.1
+                            motion.knockback(ent,(dx,dz),strength=0.8)
 
     def _drop(self,player):
         self._repairs.discard(player)
@@ -401,14 +595,28 @@ class StatusEffectsModule:
         if state is not None:self._used-=len(state.entries);state.lease.abort()
         self.queue.discard(player)
         health=self.vitals.get(player)
-        if health is not None and state is not None and self.ids['absorption'] in state.entries:
-            health.absorption=0.;health.revision+=1
+        if health is not None and state is not None:
+            changed=False
+            if self.ids['absorption'] in state.entries:
+                health.absorption=0.;changed=True
+            if self.ids['health_boost'] in state.entries:
+                health.max_health=self.vitals.default_max_health
+                if health.health>health.max_health:health.health=health.max_health
+                changed=True
+            if changed:health.revision+=1
         if state is not None:self._committed(player)
         return state
 
     def on_leave(self,event):self._drop(event.player)
 
     async def on_reset(self,event):
+        if isinstance(event,PlayerWorldResetEvent) and event.preserve_data:
+            for packet in self.packets(event.player):
+                await self.vitals._send(event.player,packet)
+            attr_pkt=self.attribute_packet(event.player)
+            if attr_pkt is not None:
+                await self.vitals._send(event.player,attr_pkt)
+            return
         state=self._drop(event.player)
         if state is None:return
         await self._publish(event.player,state,{})
@@ -420,6 +628,16 @@ class StatusEffectsModule:
             if player.connection.closing:continue
             packets=tuple(RemoveEntityEffect(player.entity_id,identity) for identity in state.entries)
             if packets:await self.vitals._entity(player,packets)
+            reset_attrs=tuple(sorted({
+                _ATTR_SPECS[self.names[eid]][0]
+                for eid in state.entries if self.names.get(eid) in _ATTR_SPECS
+            }))
+            if reset_attrs:
+                bases=self._attr_bases()
+                await self.vitals._send(player,EntityAttributes(player.entity_id,tuple((aid,bases[aid],()) for aid in reset_attrs)))
+            if self.ids['invisibility'] in state.entries or self.ids['glowing'] in state.entries:
+                if self.server is not None:
+                    await self.server.events.emit(PlayerFlagsEvent(player))
             health=self.vitals.get(player)
             if health is not None:await self.vitals._absorption(player,health)
         self._players.clear();self._used=self._reserved=self._prepared=0;self._observers.clear();self._repairs.clear()

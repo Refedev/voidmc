@@ -12,7 +12,7 @@ from ..protocol.packets.gameplay import (UseItem,UseItemOn,PlayerDigging,SelectH
 from ..protocol.packets.vitals import Attack,EntityStatus
 from ..protocol.packets.entities import EntityMetadata
 from ..protocol.packets.effects import SetCooldown,NamedSound
-from ..potions import POTION_CONTENTS, plain_potion_id
+from ..potions import POTION_CONTENTS, potion_effects
 from ..world.food import food_data
 from .inventory import copy_inventory,snapshot,prepare_drops
 
@@ -115,10 +115,7 @@ class FoodModule:
         if item.item_id == self._potion_item and self.effects is not None:
             payload = item._component(POTION_CONTENTS)
             if payload is not None:
-                from ..world.breathing import breathing_data
-                effect = breathing_data()['potions'].get(plain_potion_id(payload))
-                if effect is not None:
-                    additions.append(effect)
+                additions.extend(potion_effects(payload))
         if food.flags&8:
             native=self.data.metadata['native_specials']['ominous_bottle']
             additions.append((native['effect_id'],item.ominous_amplifier,native['duration'],native['flags']))

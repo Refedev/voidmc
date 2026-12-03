@@ -137,7 +137,7 @@ class ZombieTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(worker)
         player.connection.closing=True;await self.server.events.emit(PlayerLeaveEvent(player))
         await asyncio.wait_for(worker,1.);self.assertIsNone(self.zombies._worker)
-        await self.motion_handle.aclose();self.assertFalse(self.zombies._active);self.assertIsNone(self.motion._driver)
+        await self.motion_handle.aclose();self.assertFalse(self.zombies._active);self.assertFalse(self.motion._drivers)
 
     async def test_duplicate_driver_and_brain_budget_are_rejected(self):
         with self.assertRaises(ValueError):self.server.install(ZombieModule(self.motion,self.vitals))
@@ -161,7 +161,7 @@ class ZombieTests(unittest.IsolatedAsyncioTestCase):
         entity=self.zombie();player=await self.player()
         self.server.events.on(PlayerDamageEvent,lambda event:self.vitals_handle.aclose())
         self.assertFalse(await asyncio.wait_for(self.zombies.attack(entity,player),1.))
-        self.assertFalse(self.zombies._active);self.assertIsNone(self.motion._driver)
+        self.assertFalse(self.zombies._active);self.assertFalse(self.motion._drivers)
 
     async def test_physics_pursuit_routes_around_wall(self):
         entity=self.zombie((6.5,64.,.5));player=await self.player();await self.zombies.tick()

@@ -4,8 +4,11 @@ import asyncio
 from random import getrandbits
 from ..world.blocks import validate_state
 from ..world.crops import CropItemPlan
+from ..world.chests import is_chest
+from ..world.sign_placement import is_hanging_sign, is_sign
 from ..events import PlayerJoinEvent, PlayerLeaveEvent, PacketReceiveEvent, BlockBreakEvent, BlockPlaceEvent, PlayerEquipmentEvent, PlayerFlightEvent, BlockInteractEvent, InventoryPacketEvent, InventoryChangeEvent, BlocksChangedEvent
 from ..game_data import game_data
+from ..gamerules import world_game_rule
 from ..statistics import award_stat
 from ..protocol.state import State
 from ..protocol.block_updates import section_packet
@@ -22,6 +25,17 @@ FACES=((0,-1,0),(0,1,0),(0,0,-1),(0,0,1),(-1,0,0),(1,0,0))
 
 async def broadcast_changes(instance,changes,*,previous=None,breaker=None,broken_pos=None):
     """Bounded block replication shared by world policies and containers."""
+    redstone = getattr(instance.server, '_redstone', None)
+    current = redstone is not None and any(
+        redstone._is_device(state) or (previous is not None and redstone._is_device(previous.get(pos)))
+        for pos, state in changes.items()
+    )
+    signs = getattr(instance.server, '_signs', None)
+    sign_changes = () if signs is None else tuple(
+        pos for pos, state in changes.items()
+        if signs.is_sign_state(state) or (previous is not None and signs.is_sign_state(previous.get(pos)))
+    )
+    current = current or bool(sign_changes)
     if instance.lighting is not None:
         relevant = changes if previous is None else (position for position, state in changes.items()
             if position not in previous or instance.lighting.data.different(previous[position], state))
@@ -51,9 +65,71 @@ async def broadcast_changes(instance,changes,*,previous=None,breaker=None,broken
                     if (px-x)**2 + (py-y)**2 + (pz-z)**2 < 64**2:
                         await asyncio.wait_for(player.connection.send(effect),.25)
                         if player.instance is not instance or player.connection.closing or not player.has_chunk(cx,cz):return
-                await asyncio.wait_for(player.connection.send(packet),.25)
+                if current:
+                    def latest():
+                        if player.instance is not instance or not player.has_chunk(cx,cz):
+                            return None
+                        states = [
+                            (x,y,z,instance.get_block(cx*16+x,sy*16+y,cz*16+z)) for x,y,z,_ in records
+                        ]
+                        return packet if states == records else section_packet(cx,sy,cz,states)
+                    async with asyncio.timeout(.25):
+                        await player.connection._send_current(latest)
+                else:
+                    await asyncio.wait_for(player.connection.send(packet),.25)
             except (ConnectionError,OSError,asyncio.TimeoutError):await player.connection.close()
         for start in range(0,len(peers),16):await asyncio.gather(*(send(p) for p in peers[start:start+16]))
+    for position in sign_changes:
+        if signs.needs_block_entity_refresh(instance, position, previous):
+            await instance.publish_block_entity(position)
+
+
+async def broadcast_block_sound(instance,location,profile,*,exclude=None):
+    from ..protocol.packets.effects import NamedSound
+
+    name,category,volume,pitch,distance=profile
+    position=tuple(coordinate+.5 for coordinate in location)
+    packet=NamedSound(name,category,position,volume,pitch,getrandbits(64)-(1<<63))
+    for observer in tuple(instance.players):
+        if observer is exclude:continue
+        connection=observer.connection
+        def current():
+            if (observer.instance is instance and connection.play_joined and not connection.closing
+                    and sum((a-b)**2 for a,b in zip(observer.position,position))<distance**2):
+                return packet
+            return None
+        if current() is None:continue
+        try:
+            async with asyncio.timeout(.25):
+                await connection._send_current(current)
+        except (ConnectionError,OSError,asyncio.TimeoutError):
+            await connection.close()
+
+
+async def broadcast_block_event(world, position, effect, data=0):
+    await broadcast_block_packet(world, position, LevelEvent(effect, position, data))
+
+
+async def broadcast_block_packet(world, position, packet, *, valid=None):
+    cx, cz = position[0] // 16, position[2] // 16
+    for observer in tuple(world.players):
+        connection = observer.connection
+
+        def current():
+            if (observer.instance is world and not connection.closing and connection.play_joined
+                    and observer.has_chunk(cx, cz)
+                    and sum((a - b) ** 2 for a, b in zip(observer.position, position)) < 64 ** 2
+                    and (valid is None or valid())):
+                return packet
+            return None
+
+        if current() is None:
+            continue
+        try:
+            async with asyncio.timeout(.25):
+                await connection._send_current(current)
+        except (ConnectionError, OSError, asyncio.TimeoutError):
+            await connection.close()
 
 
 class BlockInteractionEngine:
@@ -155,9 +231,11 @@ class BlockInteractionEngine:
                 player.can_interact)
 
 
-    def _prepare_plant_drops(self,player,plan):
+    def _prepare_plant_drops(self,player,plan,*,whole_block_loot=False):
         items=getattr(self.inventory,'_item_service',None)
         if items is None or self.rules is None or not plan.changes or (plan.cause=='break' and player.game_mode==0):
+            return None
+        if whole_block_loot and not world_game_rule(plan.context.instance,'block_drops',True):
             return None
         drops=[]
         crops=getattr(self.rules,'crops',None)
@@ -179,8 +257,16 @@ class BlockInteractionEngine:
             old=self.rules.data.block(old_state)
             new=self.rules.data.block(state)
             if new is old or (crops is not None and crops.same_stem(old.name,new.name)):continue
-            if old.name in ('lily_pad','firefly_bush'):
+            if whole_block_loot:
+                from ..world.loot import block_loot, UnsupportedLoot
+                try:
+                    stacks = block_loot().roll(old_state,None,pos,plan.context.original,self.rules.crop_rng)
+                except UnsupportedLoot:
+                    continue
+            elif old.name in ('lily_pad','firefly_bush'):
                 stacks=(ItemStack(self.data.item_id(old.name)),)
+            elif old.name in ('redstone_wire','repeater','comparator','redstone_torch','redstone_wall_torch') or is_sign(old):
+                stacks=(ItemStack(self.data.item_for_state(old_state)),)
             elif crops is not None and old.name in crops.washable:
                 from ..world.loot import block_loot
                 stacks=block_loot().roll(old_state,None,pos,plan.context.original,self.rules.crop_rng)
@@ -217,7 +303,7 @@ class BlockInteractionEngine:
         return True
 
     async def _commit_plan(self,player,plan,*,guard=None,on_commit=None,resources=None,allow_unchanged=False,
-                           used_item=None):
+                           used_item=None,block_budget=None,whole_block_loot=False):
         effects=();cane_checks=None
         try:
             from .block_rules import PlanRejected
@@ -272,11 +358,16 @@ class BlockInteractionEngine:
             if guard is not None and not guard():
                 await self._correct_positions(player,(*plan.intent,*plan.changes));return False
             try:
-                plant_drops=self._prepare_plant_drops(player,plan)
+                plant_drops=(self._prepare_plant_drops(player,plan,whole_block_loot=True) if whole_block_loot
+                             else self._prepare_plant_drops(player,plan))
                 if plant_drops is not None:effects+=(plant_drops,)
                 cane_checks=prepare_cane_checks(instance,plan.changes)
                 if plan.changes:
-                    valid=instance.set_blocks(((x,y,z,state,self.data.fluid(state)) for (x,y,z),state in plan.changes.items()),expected=plan.expected)
+                    updates=((x,y,z,state,self.data.fluid(state)) for (x,y,z),state in plan.changes.items())
+                    if block_budget is None:
+                        valid=instance.set_blocks(updates,expected=plan.expected)
+                    else:
+                        valid=instance._set_blocks(updates,plan.expected,*block_budget)
                 else:
                     valid=all(instance.get_block(*pos)==state for pos,state in plan.expected.items())
             except (MemoryError,ValueError):
@@ -338,11 +429,24 @@ class BlockInteractionEngine:
                 else:await self._correct_positions(player,(pos,adjacent))
                 return
             from .block_rules import BlockInteractionRules,CauldronPlan,INTERACTION_CONSUMED,relative,horizontal,DOUBLE_PLANTS
+            signs = getattr(player.instance.server, '_signs', None)
+            if signs is not None and signs.inventory is self.inventory:
+                if await signs.use(player, inv, p, item, slot, state):
+                    return
+            end_portals = getattr(player.instance.server,'_end_portals',None)
+            if end_portals is not None and await end_portals.use(self,player,inv,item,slot,pos):
+                return
+            portals = getattr(player.instance.server,'_nether_portals',None)
+            if portals is not None and await portals.use(self,player,inv,item,slot,pos,adjacent,p.hand):
+                return
             if not inv.sneaking:
+                tnt = getattr(player.instance.server,'_tnt',None)
+                if tnt is not None and await tnt.use(self,player,inv,item,slot,pos,p.hand):
+                    return
                 interact=self.rules.interact
                 args=(player.instance,pos,player.rotation[0])
                 if getattr(interact,'__func__',None) is BlockInteractionRules.interact:
-                    interaction=interact(*args,item=item)
+                    interaction=interact(*args,item=item,may_build=player.game_mode in (0,1))
                 else:interaction=interact(*args)
                 if interaction is INTERACTION_CONSUMED:return
                 if isinstance(interaction,CauldronPlan):
@@ -351,6 +455,10 @@ class BlockInteractionEngine:
                     return
                 if interaction is not None:
                     await self._commit_plan(player,interaction);return
+            frames = getattr(player.instance.server, '_item_frames', None)
+            if frames is not None and frames.inventory is self.inventory:
+                if await frames.use(player, inv, p, item, slot):
+                    return
             if item and (self.rules.is_bucket(item.item_id) or item.item_id==getattr(self.rules,'lily_item',None)):
                 return  # These items use the look ray from UseItem.
             crops=getattr(self.rules,'crops',None)
@@ -358,9 +466,18 @@ class BlockInteractionEngine:
                 if player.game_mode in (0,1):
                     await self._use_crop_item(player,inv,item,slot,pos,p.face,crops)
                 return
+            tools = getattr(player.instance.server, '_tool_actions', None)
+            if tools is not None and await tools.use(self, player, inv, item, slot, pos, adjacent, p.face, p.hand):
+                return
             if state is not None:
                 try:
-                    plan=self.rules.place(player.instance,pos,p.face,p.cursor,*player.rotation,state)
+                    place = self.rules.place
+                    args = (player.instance, pos, p.face, p.cursor, *player.rotation, state)
+                    block = self.rules.data.block(state) if getattr(place, '__func__', None) is BlockInteractionRules.place else None
+                    if block is not None and (is_hanging_sign(block) or is_chest(block.name)):
+                        plan = place(*args, sneaking=inv.sneaking)
+                    else:
+                        plan = place(*args)
                     await self._place_plan(player,inv,plan,p.hand)
                 except PlanRejected:
                     positions=[pos,adjacent]
@@ -520,44 +637,11 @@ class BlockInteractionEngine:
             await self._publish_block_sound(world,position,plan.sound,exclude=player)
         if plan.particles is None:return
         effect,data=plan.particles
-        packet=LevelEvent(effect,position,data)
-        cx,cz=position[0]//16,position[2]//16
-        for observer in tuple(world.players):
-            connection=observer.connection
-            def current():
-                if (observer.instance is world and not connection.closing and connection.play_joined
-                    and observer.has_chunk(cx,cz)
-                    and sum((a-b)**2 for a,b in zip(observer.position,position))<64**2):
-                    return packet
-                return None
-            if current() is None:continue
-            try:
-                async with asyncio.timeout(.25):
-                    await connection._send_current(current)
-            except (ConnectionError,OSError,asyncio.TimeoutError):
-                await connection.close()
+        await broadcast_block_event(world, position, effect, data)
 
 
     async def _publish_block_sound(self,instance,location,profile,*,exclude=None):
-        from ..protocol.packets.effects import NamedSound
-
-        name,category,volume,pitch,distance=profile
-        position=tuple(coordinate+.5 for coordinate in location)
-        packet=NamedSound(name,category,position,volume,pitch,getrandbits(64)-(1<<63))
-        for observer in tuple(instance.players):
-            if observer is exclude:continue
-            connection=observer.connection
-            def current():
-                if (observer.instance is instance and connection.play_joined and not connection.closing
-                        and sum((a-b)**2 for a,b in zip(observer.position,position))<distance**2):
-                    return packet
-                return None
-            if current() is None:continue
-            try:
-                async with asyncio.timeout(.25):
-                    await connection._send_current(current)
-            except (ConnectionError,OSError,asyncio.TimeoutError):
-                await connection.close()
+        await broadcast_block_sound(instance,location,profile,exclude=exclude)
 
 
     async def _publish_bucket_sounds(self,player,plan):

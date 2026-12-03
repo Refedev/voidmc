@@ -1,7 +1,7 @@
 {
   "play/clientbound/world_event": {
     "status": "partial",
-    "behavior": "Local block destruction and sheep grazing use event 2001 with the original state ID. Optional lava reactions use the native fizz event 1501 for nearby players with the chunk acknowledged",
+    "behavior": "Block destruction and sheep grazing use event 2001. Portal travel uses 1032. End eyes and activation use 1503 and 1038. Lava fizz uses 1501, torch burnout 1502, lightning rod and copper 3002, and sign waxing 3003",
     "limits": "Application code can send other event types. General world event simulation remains open"
   },
   "handshake/serverbound/set_protocol": {
@@ -186,8 +186,8 @@
   },
   "play/serverbound/block_place": {
     "status": "partial",
-    "behavior": "Common placement and toggles, shared containers, beds, cauldron exchanges and optional main/offhand spawn eggs. Finite survival consumption, creative preservation and sequence ACK",
-    "limits": "No complete specialized placement/outline/support/redstone; adventure block edits denied by default"
+    "behavior": "Common placement and toggles, double chests, beds, cauldrons, spawn eggs, redstone dust, diode settings, signs, Nether ignition and End eyes. Survival consumes placed items. Creative preserves them. Isolated wire supports dot/cross toggling",
+    "limits": "Specialized placement rules are partial. Adventure block edits require application support."
   },
   "play/serverbound/set_creative_slot": {
     "status": "partial",
@@ -216,7 +216,7 @@
   },
   "play/serverbound/window_click": {
     "status": "partial",
-    "behavior": "Canonical player/container/crafting and optional furnace slot transactions; shared source/window guards and state resync",
+    "behavior": "Canonical player, shared chest, hopper, crafting and optional furnace transactions. Double chest actions validate both physical slot sources. Hopper clicks validate the inventory revision against automatic transfers",
     "limits": "Full components, special crafting and trade screens absent; throws require item service"
   },
   "play/serverbound/close_window": {
@@ -251,7 +251,7 @@
   },
   "play/clientbound/login": {
     "status": "transport",
-    "behavior": "Play session, chunk and message transport",
+    "behavior": "Play session, registered instance keys, chunk and message transport",
     "limits": "No automatic vanilla simulation or physical light calculation"
   },
   "play/clientbound/abilities": {
@@ -271,7 +271,7 @@
   },
   "play/clientbound/game_state_change": {
     "status": "partial",
-    "behavior": "Play and chunk bootstrap plus the optional missing respawn bed notification",
+    "behavior": "Play and chunk bootstrap, first End exit credits, missing respawn bed notification, and optional per-instance rain toggles and rain/thunder levels",
     "limits": "Other game event policies remain open"
   },
   "play/clientbound/update_view_position": {
@@ -296,8 +296,8 @@
   },
   "play/clientbound/map_chunk": {
     "status": "transport",
-    "behavior": "Paletted blocks/quart biomes, bounded ACK transport and deferred block repair; optional physical light and native heightmaps",
-    "limits": "LightingModule is opt-in; no implicit vanilla simulation or native ticketed chunk scheduling; new GUI validation pending"
+    "behavior": "Paletted blocks and quart biomes, bounded batch acknowledgements, deferred state repair, optional physical lighting and native heightmaps. Optional block entity rows include sign faces and empty records for chests, hoppers, comparators and End portals",
+    "limits": "Lighting and block entity providers are opt-in. Native ticket scheduling and GUI validation remain open"
   },
   "play/clientbound/update_light": {
     "status": "partial",
@@ -326,8 +326,8 @@
   },
   "play/clientbound/block_change": {
     "status": "partial",
-    "behavior": "Authoritative live block update for player interactions and optional bounded water simulation",
-    "limits": "Only ACK-visible chunks; synchronous Instance edits require explicit publication; no complete fluid/lava behavior"
+    "behavior": "Authoritative state for player interactions, fluid changes, redstone updates and optional precipitation. In-flight viewers receive the current state after the chunk batch acknowledgement",
+    "limits": "Raw synchronous Instance edits require explicit publication to viewers."
   },
   "play/clientbound/acknowledge_player_digging": {
     "status": "partial",
@@ -341,7 +341,7 @@
   },
   "play/clientbound/window_items": {
     "status": "partial",
-    "behavior": "Canonical inventory/container contents with validated damage, enchantments, block state, food and potion contents component subset",
+    "behavior": "Canonical inventory and shared container contents. Double chests serialize 54 storage slots in native right-to-left order. Hopper screens serialize five storage slots and reflect automatic transfers. Damage, enchantment, block state, food and potion components are supported",
     "limits": "Not all components, enchantment effects or specialized screens"
   },
   "play/clientbound/set_slot": {
@@ -361,12 +361,12 @@
   },
   "play/clientbound/spawn_entity": {
     "status": "partial",
-    "behavior": "Optional players, living entities, items, XP, arrows and fishing bobbers. Arrow and bobber spawns carry velocity and owner ID",
+    "behavior": "Optional players, living entities, items, XP, TNT, arrows, fishing bobbers and lightning bolts. Projectile and primed TNT spawns carry velocity",
     "limits": "Natural spawning and AI are limited to supported policies such as zombies"
   },
   "play/clientbound/entity_destroy": {
     "status": "partial",
-    "behavior": "Optional ACK-view/instance player, item and application living-entity cleanup",
+    "behavior": "Optional ACK-view player, item, living-entity, primed TNT and lightning cleanup with instance isolation",
     "limits": "No generic mob behavior, online skins or every metadata type; item physics is bounded and approximate"
   },
   "play/clientbound/sync_entity_position": {
@@ -390,14 +390,14 @@
     "limits": "Player entity subset; no generic mob simulation, online skins or every metadata type"
   },
   "play/clientbound/entity_head_rotation": {
-    "status": "partial",
-    "behavior": "PlayerVisibilityModule replication, Tab, pose/equipment/animation",
-    "limits": "Player entity subset; no generic mob simulation, online skins or every metadata type"
+    "status": "implemented",
+    "behavior": "Synchronizes player and all living entity yaw changes via EntityHeadLook in acknowledged views",
+    "limits": ""
   },
   "play/clientbound/entity_equipment": {
     "status": "partial",
-    "behavior": "PlayerVisibilityModule replication, Tab, pose/equipment/animation",
-    "limits": "Player entity subset; no generic mob simulation, online skins or every metadata type"
+    "behavior": "Player equipment and the optional skeleton bow, removed with its provider",
+    "limits": "Other mob loadouts and random gear remain open"
   },
   "play/clientbound/animation": {
     "status": "partial",
@@ -406,18 +406,23 @@
   },
   "play/clientbound/entity_metadata": {
     "status": "partial",
-    "behavior": "Selected player, living, item, XP and effect states. Player air, sleeping pose and optional bed coordinate. Arrow flags, bobber state, sheep wool and farm variants",
+    "behavior": "Selected actor states including air, sleep, skeleton bow use, creeper fuse direction and charge, primed TNT fuse and block state, projectiles and farm variants",
     "limits": "Other animal variants and farm sound variants remain open"
   },
   "play/clientbound/multi_block_change": {
     "status": "partial",
-    "behavior": "Section-grouped player interaction and optional water changes after atomic block commit",
-    "limits": "Only ACK-visible chunks; bounded water subset, not all vanilla fluid/block behavior"
+    "behavior": "Section-grouped changes after atomic player, fluid, redstone, precipitation or explosion edits. In-flight updates to one position coalesce before acknowledgement",
+    "limits": "The block simulation depends on installed policies."
+  },
+  "play/clientbound/explosion": {
+    "status": "partial",
+    "behavior": "Java 26.1 center, radius, affected-position count, optional player push, particle, sound holder and weighted debris",
+    "limits": "Standard creeper, TNT and application explosions. Special block reactions and component-bearing block loot remain open."
   },
   "play/clientbound/open_window": {
-    "status": "partial",
-    "behavior": "Shared screen IDs for containers, workbench, furnace, blast furnace and smoker",
-    "limits": "No trade/stonecutter/smithing screens"
+    "status": "implemented",
+    "behavior": "OpenScreen menus for chest/double chest/barrel/ender chest, workbench, furnace family, hopper, anvil, stonecutter, grindstone, smithing table and villager merchant",
+    "limits": "Enchanting, loom, brewing, beacon and lectern menus remain open"
   },
   "play/clientbound/close_window": {
     "status": "partial",
@@ -440,9 +445,9 @@
     "limits": "Full mob equipment, species-specific defenses, smash/special weapons and general native living simulation remain open"
   },
   "play/serverbound/client_command": {
-    "status": "partial",
-    "behavior": "Optional VitalsModule perform_respawn request; bounded one-operation task drains old chunk ACK and rebuilds the same-instance view",
-    "limits": "Only action 0; request_stats and request_gamerule_values are decoded but unhandled; no cross-instance/dimension respawn"
+    "status": "implemented",
+    "behavior": "Optional EndPortalModule handles returning from credits, VitalsModule handles death and home respawn, StatisticsModule handles request_stats, and GameRulesModule authorizes request_gamerule_values",
+    "limits": "World view is replaced after the pending chunk batch acknowledgement."
   },
   "play/clientbound/update_health": {
     "status": "partial",
@@ -461,8 +466,8 @@
   },
   "play/clientbound/respawn": {
     "status": "partial",
-    "behavior": "Same-instance respawn, optional bed selection, post-ACK safe fallback and resynchronization of player and world state",
-    "limits": "Cross-world transfer and respawn anchors remain open"
+    "behavior": "Live cross-instance transfer with preserved state, death and optional bed selection, post-ACK resynchronization, and Nether and End portals",
+    "limits": "End gateways and respawn anchors remain open"
   },
   "play/clientbound/death_combat_event": {
     "status": "partial",
@@ -481,13 +486,13 @@
   },
   "play/clientbound/damage_event": {
     "status": "partial",
-    "behavior": "Optional player/application living-entity damage source routed to spawned same-instance viewers",
+    "behavior": "Optional player and living-entity damage sent to same-instance viewers. Lightning uses its registry type and zero source entity IDs",
     "limits": "Source IDs come from the sent damage registry; not all entity statuses/damage tags/armor/effects"
   },
   "play/clientbound/hurt_animation": {
-    "status": "partial",
-    "behavior": "Optional player/application living-entity hurt animation to spawned same-instance viewers",
-    "limits": "Player hit direction; living-entity direction is currently zero; no complete damage/effect behavior"
+    "status": "implemented",
+    "behavior": "Directional HurtAnimation yaw toward damage source for both players and living entities",
+    "limits": ""
   },
   "play/clientbound/entity_status": {
     "status": "partial",
@@ -525,9 +530,9 @@
     "limits": "No special recipe display behavior"
   },
   "play/clientbound/declare_recipes": {
-    "status": "partial",
-    "behavior": "Selected processing provider sends native furnace/blast/smoker input sets; shared crafting initialization",
-    "limits": "Stonecutter display list empty; no full processing family"
+    "status": "implemented",
+    "behavior": "Sends furnace/blast/smoker input sets plus Stonecutter SingleInputSet recipe displays from WorkstationsModule",
+    "limits": ""
   },
   "play/serverbound/displayed_recipe": {
     "status": "ignored",
@@ -560,18 +565,538 @@
     "limits": "Particles with type-specific payloads are open"
   },
   "play/clientbound/action_bar": {
-    "status": "partial",
-    "behavior": "Localized optional bed availability, safety and obstruction notices",
-    "limits": "Only policies that explicitly send action-bar components"
+    "status": "implemented",
+    "behavior": "Localized optional bed availability notices and custom action-bar text via HudModule",
+    "limits": ""
   },
   "play/clientbound/sound_effect": {
     "status": "partial",
-    "behavior": "Inline named sound holder for optional consumables, projectiles, fishing, farm feeding, animal products, cauldrons and buckets",
+    "behavior": "Inline named sound holder for optional consumables, projectiles, TNT priming, fishing, animals, cauldrons, buckets, signs, chest lids and comparator mode changes",
     "limits": "Optional player/spawned-viewer relay; not full sound registry/audibility/ambient simulation"
   },
   "play/clientbound/craft_progress_bar": {
     "status": "partial",
     "behavior": "Optional furnace property 0..3: remaining/total fuel and current/total cooking ticks",
     "limits": "Selected furnace policies only; viewer progress sampled at configured interval"
+  },
+  "play/serverbound/advancement_tab": {
+    "status": "implemented",
+    "behavior": "Native opened-tab and closed-screen actions. Optional module selects known displayed roots.",
+    "limits": ""
+  },
+  "play/serverbound/set_game_rule": {
+    "status": "implemented",
+    "behavior": "Bounded native identifier and string rows, permission-checked and atomically validated for the current instance.",
+    "limits": ""
+  },
+  "play/clientbound/statistics": {
+    "status": "implemented",
+    "behavior": "Optional request-driven absolute totals for dirty counters and empty replies. All nine Java 26.1 category and value ID spaces.",
+    "limits": ""
+  },
+  "play/clientbound/game_rule_values": {
+    "status": "implemented",
+    "behavior": "Native editor values for exposed per-instance rules.",
+    "limits": ""
+  },
+  "play/clientbound/select_advancement_tab": {
+    "status": "implemented",
+    "behavior": "Nullable root identifier, sent when the selection changes.",
+    "limits": ""
+  },
+  "play/serverbound/update_sign": {
+    "status": "implemented",
+    "behavior": "Four bounded UTF-8 lines with native UTF-16 length validation. The current editor may submit either face",
+    "limits": "Plain text is retained in memory. External moderation and rich components remain open"
+  },
+  "play/clientbound/open_sign_entity": {
+    "status": "implemented",
+    "behavior": "Opens the chosen front or back editor after placement or interaction on a visible sign",
+    "limits": "Requires the optional signs module and player inventory"
+  },
+  "play/clientbound/tile_entity_data": {
+    "status": "partial",
+    "behavior": "Version-native block entity registry ID and unnamed NBT. Signs publish text and style. End portal rendering uses the native empty tag and block entity type",
+    "limits": "Additional block entities can be supplied through the block entity provider API"
+  },
+  "play/clientbound/initialize_world_border": {
+    "status": "implemented",
+    "behavior": "Initialize the configured instance border on join, respawn and reset. Moving borders send the sampled size and remaining ticks",
+    "limits": "Requires WorldBorderModule to configure the instance"
+  },
+  "play/clientbound/world_border_center": {
+    "status": "implemented",
+    "behavior": "Publish live changes to the configured instance center",
+    "limits": ""
+  },
+  "play/clientbound/world_border_lerp_size": {
+    "status": "implemented",
+    "behavior": "Interpolate from the current diameter to a target using 26.1 VarLong ticks",
+    "limits": ""
+  },
+  "play/clientbound/world_border_size": {
+    "status": "implemented",
+    "behavior": "Set the current diameter immediately",
+    "limits": ""
+  },
+  "play/clientbound/world_border_warning_delay": {
+    "status": "implemented",
+    "behavior": "Update the shrinking border warning time in ticks",
+    "limits": ""
+  },
+  "play/clientbound/world_border_warning_reach": {
+    "status": "implemented",
+    "behavior": "Update the border proximity warning distance in blocks",
+    "limits": ""
+  },
+  "play/clientbound/block_action": {
+    "status": "partial",
+    "behavior": "Native block registry ID and physical opener count for normal, trapped, copper and Ender chests. ACKed viewers receive the current lid state for both halves of a pair",
+    "limits": "The container policy covers ordinary, trapped and copper chests"
+  },
+  "play/clientbound/advancements": {
+    "status": "implemented",
+    "behavior": "Native reset, additions, removal IDs, display data, criteria timestamps and toast flag. Optional developer-defined tree and bounded in-memory progress.",
+    "limits": ""
+  },
+  "login/clientbound/login_plugin_request": {
+    "status": "partial",
+    "behavior": "Velocity modern forwarding query sent during login when proxy_mode='velocity'",
+    "limits": "Only velocity:player_info channel is built-in"
+  },
+  "login/serverbound/login_plugin_response": {
+    "status": "partial",
+    "behavior": "Velocity modern forwarding HMAC-SHA256 verification and profile forwarding during login",
+    "limits": "Only velocity:player_info channel is built-in"
+  },
+  "play/serverbound/change_gamemode": {
+    "status": "partial",
+    "behavior": "Decoded serverbound game mode switch request",
+    "limits": "Authorization and mode changes are handled by optional command/permission modules"
+  },
+  "play/clientbound/declare_commands": {
+    "status": "implemented",
+    "behavior": "Brigadier command tree built from CommandModule registrations and filtered by player permissions",
+    "limits": ""
+  },
+  "play/serverbound/tab_complete": {
+    "status": "implemented",
+    "behavior": "Serverbound command suggestion requests dispatched to CommandModule",
+    "limits": ""
+  },
+  "play/clientbound/tab_complete": {
+    "status": "implemented",
+    "behavior": "Dynamic command, player, item, entity, gamerule, weather, world and gamemode completions",
+    "limits": ""
+  },
+  "play/clientbound/boss_bar": {
+    "status": "implemented",
+    "behavior": "Managed server boss bars (add, remove, health, title, style, flags) via HudModule and /bossbar",
+    "limits": ""
+  },
+  "play/clientbound/clear_titles": {
+    "status": "implemented",
+    "behavior": "Title and subtitle clear/reset via HudModule and /title",
+    "limits": ""
+  },
+  "play/clientbound/set_title_subtitle": {
+    "status": "implemented",
+    "behavior": "Subtitle text component display via HudModule and /title",
+    "limits": ""
+  },
+  "play/clientbound/set_title_text": {
+    "status": "implemented",
+    "behavior": "Title text component display via HudModule and /title",
+    "limits": ""
+  },
+  "play/clientbound/set_title_time": {
+    "status": "implemented",
+    "behavior": "Title fade-in, stay and fade-out timing via HudModule",
+    "limits": ""
+  },
+  "play/clientbound/playerlist_header": {
+    "status": "implemented",
+    "behavior": "Tab list header and footer synchronization via HudModule",
+    "limits": ""
+  },
+  "play/clientbound/scoreboard_display_objective": {
+    "status": "implemented",
+    "behavior": "List, sidebar and below-name objective display slot selection via HudModule",
+    "limits": ""
+  },
+  "play/clientbound/scoreboard_objective": {
+    "status": "implemented",
+    "behavior": "Create, update and remove scoreboard objectives via HudModule",
+    "limits": ""
+  },
+  "play/clientbound/scoreboard_score": {
+    "status": "implemented",
+    "behavior": "Per-entry scoreboard score updates via HudModule",
+    "limits": ""
+  },
+  "play/clientbound/reset_score": {
+    "status": "implemented",
+    "behavior": "Per-entry scoreboard score removal via HudModule",
+    "limits": ""
+  },
+  "play/serverbound/name_item": {
+    "status": "implemented",
+    "behavior": "Anvil item renaming processed by WorkstationsModule",
+    "limits": ""
+  },
+  "play/serverbound/enchant_item": {
+    "status": "partial",
+    "behavior": "Container button selection decoded for WorkstationsModule Stonecutter",
+    "limits": "Enchanting table, loom and lectern button handlers remain open"
+  },
+  "play/serverbound/chat_command_signed": {
+    "status": "implemented",
+    "behavior": "Signed chat commands dispatched to CommandEvent alongside unsigned chat_command",
+    "limits": "Signature bytes are skipped in offline mode"
+  },
+  "login/serverbound/cookie_response": {
+    "status": "codec_only",
+    "behavior": "Login cookie response decoded per 26.1 schema",
+    "limits": "Application cookie handler optional"
+  },
+  "login/clientbound/cookie_request": {
+    "status": "codec_only",
+    "behavior": "Login cookie request codec per 26.1 schema",
+    "limits": "Not sent automatically without application policy"
+  },
+  "configuration/serverbound/cookie_response": {
+    "status": "implemented",
+    "behavior": "Decoded and dispatched via CookieResponseEvent",
+    "limits": ""
+  },
+  "configuration/serverbound/resource_pack_receive": {
+    "status": "implemented",
+    "behavior": "Decoded and dispatched via ResourcePackStatusEvent",
+    "limits": ""
+  },
+  "configuration/serverbound/select_known_packs": {
+    "status": "implemented",
+    "behavior": "Client known-pack response decoded and acknowledged in ConfigurationHandler",
+    "limits": ""
+  },
+  "configuration/serverbound/accept_code_of_conduct": {
+    "status": "ignored",
+    "behavior": "Decoded cleanly during configuration",
+    "limits": ""
+  },
+  "configuration/clientbound/cookie_request": {
+    "status": "codec_only",
+    "behavior": "Configuration cookie request codec",
+    "limits": ""
+  },
+  "configuration/clientbound/keep_alive": {
+    "status": "codec_only",
+    "behavior": "Configuration keep-alive codec",
+    "limits": ""
+  },
+  "configuration/clientbound/ping": {
+    "status": "codec_only",
+    "behavior": "Configuration ping codec",
+    "limits": ""
+  },
+  "configuration/clientbound/reset_chat": {
+    "status": "codec_only",
+    "behavior": "Reset chat state codec",
+    "limits": ""
+  },
+  "configuration/clientbound/remove_resource_pack": {
+    "status": "codec_only",
+    "behavior": "Configuration resource pack removal codec",
+    "limits": ""
+  },
+  "configuration/clientbound/add_resource_pack": {
+    "status": "codec_only",
+    "behavior": "Configuration resource pack prompt codec",
+    "limits": ""
+  },
+  "configuration/clientbound/store_cookie": {
+    "status": "codec_only",
+    "behavior": "Configuration store cookie codec",
+    "limits": ""
+  },
+  "configuration/clientbound/transfer": {
+    "status": "codec_only",
+    "behavior": "Configuration server transfer codec",
+    "limits": ""
+  },
+  "configuration/clientbound/select_known_packs": {
+    "status": "codec_only",
+    "behavior": "Configuration server known packs codec",
+    "limits": ""
+  },
+  "configuration/clientbound/custom_report_details": {
+    "status": "codec_only",
+    "behavior": "Configuration custom crash report details codec",
+    "limits": ""
+  },
+  "configuration/clientbound/server_links": {
+    "status": "codec_only",
+    "behavior": "Configuration pause menu server links codec",
+    "limits": ""
+  },
+  "play/serverbound/query_block_nbt": {
+    "status": "implemented",
+    "behavior": "OP-gated block NBT query answered by PlayHandler with NbtQueryResponse",
+    "limits": "Returns block ID and integer coordinates; full container/custom NBT tags open"
+  },
+  "play/serverbound/select_bundle_item": {
+    "status": "codec_only",
+    "behavior": "Decoded in PlayHandler and forwarded to PacketReceiveEvent",
+    "limits": "Bundle inventory item selection policy open"
+  },
+  "play/serverbound/set_difficulty": {
+    "status": "implemented",
+    "behavior": "OP-gated difficulty switch updating VitalsModule and broadcasting ServerDifficulty",
+    "limits": ""
+  },
+  "play/serverbound/message_acknowledgement": {
+    "status": "ignored",
+    "behavior": "Signed chat offset acknowledgement decoded cleanly without warnings",
+    "limits": ""
+  },
+  "play/serverbound/chat_session_update": {
+    "status": "ignored",
+    "behavior": "Chat public key session packet decoded cleanly in offline mode",
+    "limits": ""
+  },
+  "play/serverbound/set_slot_state": {
+    "status": "codec_only",
+    "behavior": "Crafter slot toggle decoded and dispatched to PacketReceiveEvent",
+    "limits": "Crafter block automation open"
+  },
+  "play/serverbound/cookie_response": {
+    "status": "implemented",
+    "behavior": "Play cookie response decoded and dispatched via CookieResponseEvent",
+    "limits": ""
+  },
+  "play/serverbound/edit_book": {
+    "status": "codec_only",
+    "behavior": "Book page/title edit decoded with length validation and forwarded to PacketReceiveEvent",
+    "limits": "Book persistence policy open"
+  },
+  "play/serverbound/query_entity_nbt": {
+    "status": "implemented",
+    "behavior": "OP-gated entity/player NBT query answered by PlayHandler with NbtQueryResponse",
+    "limits": ""
+  },
+  "play/serverbound/lock_difficulty": {
+    "status": "implemented",
+    "behavior": "OP-gated difficulty lock toggle broadcasting ServerDifficulty",
+    "limits": ""
+  },
+  "play/serverbound/ping_request": {
+    "status": "implemented",
+    "behavior": "Immediate PingResponse echo for F3+3 latency graph",
+    "limits": ""
+  },
+  "play/serverbound/pong": {
+    "status": "ignored",
+    "behavior": "Client pong response decoded cleanly",
+    "limits": ""
+  },
+  "play/serverbound/resource_pack_receive": {
+    "status": "implemented",
+    "behavior": "Decoded and dispatched via ResourcePackStatusEvent",
+    "limits": ""
+  },
+  "play/serverbound/select_trade": {
+    "status": "implemented",
+    "behavior": "Villager trade selection handled by TradingModule to populate merchant slots",
+    "limits": ""
+  },
+  "play/serverbound/set_beacon_effect": {
+    "status": "codec_only",
+    "behavior": "Beacon primary/secondary effect packet decoded and dispatched to PacketReceiveEvent",
+    "limits": "Beacon block pyramid/effect policy open"
+  },
+  "play/serverbound/spectate_entity": {
+    "status": "implemented",
+    "behavior": "Spectator camera attach/detach handled by PlayHandler via SetCamera",
+    "limits": ""
+  },
+  "play/serverbound/spectate": {
+    "status": "implemented",
+    "behavior": "Spectator player teleportation handled by PlayHandler across same or other instances",
+    "limits": ""
+  },
+  "play/clientbound/bundle_delimiter": {
+    "status": "implemented",
+    "behavior": "Atomic Play packet bundling via Connection.send_bundle",
+    "limits": ""
+  },
+  "play/clientbound/cookie_request": {
+    "status": "codec_only",
+    "behavior": "Play cookie request codec",
+    "limits": ""
+  },
+  "play/clientbound/chat_suggestions": {
+    "status": "codec_only",
+    "behavior": "Custom chat tab-suggestion list codec",
+    "limits": ""
+  },
+  "play/clientbound/custom_payload": {
+    "status": "codec_only",
+    "behavior": "Play clientbound plugin channel payload codec",
+    "limits": ""
+  },
+  "play/clientbound/trade_list": {
+    "status": "implemented",
+    "behavior": "Villager/Wandering Trader trade offer sync via TradingModule",
+    "limits": ""
+  },
+  "play/clientbound/open_book": {
+    "status": "codec_only",
+    "behavior": "Written book screen trigger codec",
+    "limits": ""
+  },
+  "play/clientbound/ping": {
+    "status": "codec_only",
+    "behavior": "Play client ping codec",
+    "limits": ""
+  },
+  "play/clientbound/ping_response": {
+    "status": "implemented",
+    "behavior": "Echoed immediately upon serverbound PingRequest",
+    "limits": ""
+  },
+  "play/clientbound/end_combat_event": {
+    "status": "codec_only",
+    "behavior": "Combat tracker exit notification codec",
+    "limits": ""
+  },
+  "play/clientbound/enter_combat_event": {
+    "status": "codec_only",
+    "behavior": "Combat tracker entry notification codec",
+    "limits": ""
+  },
+  "play/clientbound/face_player": {
+    "status": "implemented",
+    "behavior": "Player look target helper via Player.face()",
+    "limits": ""
+  },
+  "play/clientbound/player_rotation": {
+    "status": "implemented",
+    "behavior": "Player yaw/pitch update helper via Player.set_rotation()",
+    "limits": ""
+  },
+  "play/clientbound/recipe_book_remove": {
+    "status": "codec_only",
+    "behavior": "Dynamic recipe removal codec",
+    "limits": ""
+  },
+  "play/clientbound/remove_resource_pack": {
+    "status": "codec_only",
+    "behavior": "Play resource pack removal codec",
+    "limits": ""
+  },
+  "play/clientbound/add_resource_pack": {
+    "status": "implemented",
+    "behavior": "Send resource pack prompt via Player.send_resource_pack()",
+    "limits": ""
+  },
+  "play/clientbound/server_data": {
+    "status": "implemented",
+    "behavior": "Broadcast MOTD ServerData automatically on Play join",
+    "limits": ""
+  },
+  "play/clientbound/camera": {
+    "status": "implemented",
+    "behavior": "Spectator camera entity switch on SpectateEntity",
+    "limits": ""
+  },
+  "play/clientbound/update_view_distance": {
+    "status": "codec_only",
+    "behavior": "Runtime view distance update codec",
+    "limits": ""
+  },
+  "play/clientbound/set_cursor_item": {
+    "status": "codec_only",
+    "behavior": "Authoritative cursor item update codec",
+    "limits": ""
+  },
+  "play/clientbound/attach_entity": {
+    "status": "codec_only",
+    "behavior": "Entity leash attach codec",
+    "limits": ""
+  },
+  "play/clientbound/set_passengers": {
+    "status": "codec_only",
+    "behavior": "Entity passenger list codec",
+    "limits": ""
+  },
+  "play/clientbound/teams": {
+    "status": "implemented",
+    "behavior": "Scoreboard Teams sync (add/remove/change/join/leave), late-join sync and /team command in HudModule",
+    "limits": ""
+  },
+  "play/clientbound/simulation_distance": {
+    "status": "codec_only",
+    "behavior": "Runtime simulation distance update codec",
+    "limits": ""
+  },
+  "play/clientbound/entity_sound_effect": {
+    "status": "codec_only",
+    "behavior": "Entity-tracking inline sound effect codec",
+    "limits": ""
+  },
+  "play/clientbound/start_configuration": {
+    "status": "codec_only",
+    "behavior": "Re-enter configuration state packet codec",
+    "limits": ""
+  },
+  "play/clientbound/stop_sound": {
+    "status": "implemented",
+    "behavior": "StopSound broadcast via /stopsound command",
+    "limits": ""
+  },
+  "play/clientbound/store_cookie": {
+    "status": "codec_only",
+    "behavior": "Play store cookie codec",
+    "limits": ""
+  },
+  "play/clientbound/nbt_query_response": {
+    "status": "implemented",
+    "behavior": "Reply to OP block/entity NBT queries",
+    "limits": ""
+  },
+  "play/clientbound/entity_teleport": {
+    "status": "codec_only",
+    "behavior": "26.1 EntityTeleport packet codec with relative flags",
+    "limits": ""
+  },
+  "play/clientbound/set_ticking_state": {
+    "status": "implemented",
+    "behavior": "Client tick rate / freeze control via /tick command",
+    "limits": ""
+  },
+  "play/clientbound/step_tick": {
+    "status": "implemented",
+    "behavior": "Client tick step execution via /tick step command",
+    "limits": ""
+  },
+  "play/clientbound/transfer": {
+    "status": "implemented",
+    "behavior": "Server transfer packet via Player.transfer_server() and /transfer command",
+    "limits": ""
+  },
+  "play/clientbound/tags": {
+    "status": "codec_only",
+    "behavior": "Play-phase tag update codec",
+    "limits": ""
+  },
+  "play/clientbound/custom_report_details": {
+    "status": "codec_only",
+    "behavior": "Play custom report details codec",
+    "limits": ""
+  },
+  "play/clientbound/server_links": {
+    "status": "codec_only",
+    "behavior": "Play pause menu server links codec",
+    "limits": ""
   }
 }

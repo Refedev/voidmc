@@ -28,6 +28,9 @@ class PlayerCollision(ItemPhysics):
         bounds=[(math.floor(min(body[i],end[i]))-1,math.floor(max(body[i+3],end[i+3]))+1) for i in range(3)]
         if math.prod(hi-lo+1 for lo,hi in bounds)>self.max_cells:return False,False,'cells'
         boxes=[]
+        for box in self.moving_boxes(instance, bounds):
+            if len(boxes)>=self.max_boxes:return False,False,'boxes'
+            boxes.append(box)
         for y in range(bounds[1][0],bounds[1][1]+1):
             for z in range(bounds[2][0],bounds[2][1]+1):
                 for x in range(bounds[0][0],bounds[0][1]+1):

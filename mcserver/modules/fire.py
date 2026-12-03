@@ -124,7 +124,9 @@ class FireModule:
         changed=self._drop(actor)
         if changed:await self._publish(actor)
         return changed
-    async def on_reset(self,event):await self.extinguish(event.player)
+    async def on_reset(self,event):
+        if not isinstance(event,PlayerWorldResetEvent) or not event.preserve_data:
+            await self.extinguish(event.player)
     async def on_entity_death(self,event):await self.extinguish(event.entity)
     def _environment(self,actor):
         if isinstance(actor,LivingEntity):width,height=f32(actor.width),f32(actor.height)

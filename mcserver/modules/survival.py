@@ -10,7 +10,7 @@ import math
 import random
 import time
 from ..events import (InventoryPacketEvent,InventoryChangeEvent,PlayerPositionEvent,
-    PlayerLeaveEvent,PlayerWorldResetEvent,PlayerDeathEvent,BlocksChangedEvent,BlockLootEvent)
+    PlayerLeaveEvent,PlayerWorldResetEvent,PlayerDeathEvent,BlocksChangedEvent,BlockLootEvent,PlayerEffectsEvent)
 from ..protocol.packets.gameplay import PlayerDigging,UseItemOn,UseItem,BlockAck,BlockBreakAnimation
 from ..world.mining import mining_data
 from ..world.loot import block_loot,UnsupportedLoot
@@ -124,6 +124,7 @@ class SurvivalModule(BlockInteractionEngine):
         context.on(InventoryPacketEvent,self.on_packet)
         context.on(InventoryChangeEvent,self.on_change)
         context.on(PlayerPositionEvent,self.on_change)
+        context.on(PlayerEffectsEvent,self.on_change)
         context.on(BlocksChangedEvent,self.on_blocks)
         for kind in (PlayerLeaveEvent,PlayerWorldResetEvent,PlayerDeathEvent):context.on(kind,self.on_reset,priority=-100)
 
@@ -255,6 +256,14 @@ class SurvivalModule(BlockInteractionEngine):
         seconds=self.mining.seconds(state,inv.held,on_ground=player.on_ground,submerged=wet)
         if not math.isfinite(seconds) or len(self.miners)>=self.max_miners:
             await self.correct(player,pos);return
+        effects=player.connection.server.service('effects')
+        if effects is not None and effects._active:
+            conduit=effects.level(player,'conduit_power') if wet else 0
+            if conduit>0:seconds/=5.0
+            haste=max(effects.level(player,'haste'),conduit)
+            if haste>0:seconds/=1.0+0.2*haste
+            fatigue=effects.level(player,'mining_fatigue')
+            if fatigue>0:seconds/=0.3**min(fatigue,4)
         node=_Mining(player,player.instance,inv,pos,state,36+inv.selected,inv.held,player.on_ground,wet,self.clock(),seconds)
         self.miners[player]=node
         if seconds==0:await self._finish(node)

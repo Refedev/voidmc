@@ -8,6 +8,9 @@ from dataclasses import dataclass
 import math
 import random
 from ..world.block_ray import BlockRay
+from ..world.chests import is_chest, layout as chest_layout, placement as chest_placement
+from ..world.precipitation import SUPPORT, precipitation_data
+from ..world.sign_placement import is_sign, plan_sign, supported as sign_supported
 from ..protocol.packets.gameplay import ItemStack
 
 FACES=((0,-1,0),(0,1,0),(0,0,-1),(0,0,1),(-1,0,0),(1,0,0))
@@ -20,6 +23,10 @@ SOIL=frozenset(('grass_block','dirt','coarse_dirt','rooted_dirt','podzol','mycel
 CANE_SOIL=SOIL-{'farmland'}|{'sand','red_sand','suspicious_sand'}
 LILY_ICE=frozenset(('ice','frosted_ice'))
 SMALL_PLANTS=frozenset(('short_grass','fern','poppy','dandelion','blue_orchid','allium','azure_bluet','red_tulip','orange_tulip','white_tulip','pink_tulip','oxeye_daisy','cornflower','lily_of_the_valley','wither_rose','dead_bush','firefly_bush'))
+_NON_CONNECTING=frozenset(('barrier','carved_pumpkin','jack_o_lantern','melon','pumpkin'))
+_RAILS=frozenset(('rail','powered_rail','detector_rail','activator_rail'))
+_BAMBOO_SOIL=SOIL|frozenset(('bamboo','bamboo_sapling','sand','red_sand','gravel'))
+_CACTUS_BASES=frozenset(('cactus','sand','red_sand','suspicious_sand'))
 
 
 def offset(pos,delta):return tuple(a+b for a,b in zip(pos,delta))
@@ -101,6 +108,98 @@ class BlockInteractionRules(BlockRay):
     def stairs(block):return block.name.endswith('_stairs') and block.has('shape')
     @staticmethod
     def slab(block):return block.name.endswith('_slab') and block.has('type')
+    @staticmethod
+    def _is_fence(block):return block.name.endswith('_fence') and not block.name.endswith('_fence_gate')
+    @staticmethod
+    def _is_pane(block):return block.name=='iron_bars' or block.name.endswith('glass_pane')
+    @staticmethod
+    def _is_wall(block):return block.name.endswith('_wall')
+    @staticmethod
+    def _is_rail(block):return block.name in _RAILS
+
+    def _rail_state(self,ctx,pos,block,state):
+        def has_rail(p):
+            return ctx.inside(p) and self.data.block(ctx.read(p)).name in _RAILS
+        conn={}
+        up_conn={}
+        for d in ('north','south','east','west'):
+            side=relative(pos,d)
+            up=relative(side,'up')
+            down=relative(side,'down')
+            u=has_rail(up)
+            up_conn[d]=u
+            conn[d]=u or has_rail(side) or has_rail(down)
+        if up_conn['east']:shape='ascending_east'
+        elif up_conn['west']:shape='ascending_west'
+        elif up_conn['north']:shape='ascending_north'
+        elif up_conn['south']:shape='ascending_south'
+        else:
+            n,s,e,w=conn['north'],conn['south'],conn['east'],conn['west']
+            curvable=block.name=='rail'
+            if curvable and s and e and not n and not w:shape='south_east'
+            elif curvable and s and w and not n and not e:shape='south_west'
+            elif curvable and n and w and not s and not e:shape='north_west'
+            elif curvable and n and e and not s and not w:shape='north_east'
+            elif (e or w) and not (n or s):shape='east_west'
+            elif (n or s) and not (e or w):shape='north_south'
+            else:
+                cur=block.properties(state)['shape']
+                shape=cur if cur in ('north_south','east_west') else 'north_south'
+        return block.state(state,shape=shape)
+
+    def _connectable_cube(self,state):
+        if not state or not self.data.full_cube(state):return False
+        name=self.data.block(state).name
+        return name not in _NON_CONNECTING and not name.endswith('_leaves') and not name.endswith('shulker_box')
+
+    def _gate_connects(self,neighbor_state,direction):
+        nb=self.data.block(neighbor_state)
+        if not nb.name.endswith('_fence_gate'):return False
+        return (nb.properties(neighbor_state)['facing'] in ('north','south'))==(direction in ('east','west'))
+
+    def _fence_state(self,ctx,pos,block,state):
+        updates={}
+        is_nether=block.name=='nether_brick_fence'
+        for d in ('north','south','east','west'):
+            nstate=ctx.read(relative(pos,d))
+            nb=self.data.block(nstate)
+            conn=(self._connectable_cube(nstate)
+                  or (self._is_fence(nb) and (nb.name=='nether_brick_fence')==is_nether)
+                  or self._gate_connects(nstate,d))
+            updates[d]=conn
+        return block.state(state,**updates)
+
+    def _pane_state(self,ctx,pos,block,state):
+        updates={}
+        for d in ('north','south','east','west'):
+            nstate=ctx.read(relative(pos,d))
+            nb=self.data.block(nstate)
+            updates[d]=self._connectable_cube(nstate) or self._is_pane(nb) or self._is_wall(nb)
+        return block.state(state,**updates)
+
+    def _wall_state(self,ctx,pos,block,state):
+        up_state=ctx.read(relative(pos,'up'))
+        up_block=self.data.block(up_state)
+        up_wall=self._is_wall(up_block)
+        up_props=up_block.properties(up_state) if up_wall else None
+        up_cube=self.data.full_cube(up_state)
+        updates={}
+        for d in ('north','south','east','west'):
+            nstate=ctx.read(relative(pos,d))
+            nb=self.data.block(nstate)
+            conn=(self._connectable_cube(nstate) or self._is_wall(nb)
+                  or self._is_pane(nb) or self._gate_connects(nstate,d))
+            if not conn:
+                updates[d]='none'
+            elif up_cube or (up_wall and up_props.get(d,'none')!='none'):
+                updates[d]='tall'
+            else:
+                updates[d]='low'
+        n,s,e,w=updates['north'],updates['south'],updates['east'],updates['west']
+        straight=((n!='none' and s!='none' and e=='none' and w=='none' and n==s)
+                  or (e!='none' and w!='none' and n=='none' and s=='none' and e==w))
+        updates['up']=not (straight and up_state==0)
+        return block.state(state,**updates)
 
     def source_water(self,state):
         block=self.data.block(state)
@@ -149,6 +248,13 @@ class BlockInteractionRules(BlockRay):
         state=ctx.read(pos);block=self.data.block(state);props=block.properties(state)
         partner=self._partner(pos,state)
         ctx.put(pos,self.water if props.get('waterlogged',False) else 0)
+        if block.name in ('piston', 'sticky_piston', 'piston_head'):
+            redstone = getattr(getattr(ctx.instance, 'server', None), '_redstone', None)
+            if redstone is not None:
+                partner = redstone.pistons.connected_part(ctx, pos, state)
+                if partner is not None:
+                    ctx.put(partner, 0)
+                    return partner
         if partner is not None:
             other=ctx.read(partner)
             if self.data.block(other) is block:
@@ -160,9 +266,14 @@ class BlockInteractionRules(BlockRay):
 
     def _supported(self,ctx,pos,state):
         b=self.data.block(state);p=b.properties(state);name=b.name
+        if name=='snow':
+            below=ctx.read(relative(pos,'down'))
+            return bool(precipitation_data().state_flags(below)&SUPPORT)
         if name=='lily_pad':
             below=ctx.read(relative(pos,'down'))
             return (self.still_water(below) or self.data.block(below).name in LILY_ICE) and not self.basic.fluid(ctx.read(pos))
+        if is_sign(b):
+            return sign_supported(ctx.read, pos, self.data, state)
         if name=='sugar_cane':
             return self.cane_supported(ctx.read,pos)
         if name in self.crops.soil:
@@ -174,17 +285,55 @@ class BlockInteractionRules(BlockRay):
         if name in SMALL_PLANTS or name.endswith('_sapling'):
             soil=self.data.block(ctx.read(relative(pos,'down'))).name
             return soil in SOIL or (name=='dead_bush' and soil in ('sand','red_sand','terracotta'))
+        if name in ('redstone_torch', 'redstone_wall_torch'):
+            from ..world.redstone_torches import torch_data
+            return torch_data().supported(ctx.read, pos, state)
         if name=='ladder' or 'wall_torch' in name:
             face=DIRECTION[p['facing']]
             return self.data.supports(ctx.read(offset(pos,FACES[face^1])),face)
-        if name in ('torch','soul_torch','redstone_torch'):
+        if name in ('torch','soul_torch'):
             return self.data.supports(ctx.read(relative(pos,'down')),1)
+        if name in ('repeater','comparator'):
+            from ..world.redstone_diodes import supports_diode
+            return supports_diode(ctx.read(relative(pos,'down')))
         if name in ('lantern','soul_lantern'):
             direction='up' if p.get('hanging') else 'down'
             return self.data.supports(ctx.read(relative(pos,direction)),0 if direction=='up' else 1)
         if name=='lever' or name.endswith('_button'):
             direction='down' if p['face']=='floor' else ('up' if p['face']=='ceiling' else OPPOSITE[p['facing']])
             return self.data.supports(ctx.read(relative(pos,direction)),DIRECTION[OPPOSITE[direction]])
+        if name.endswith('_pressure_plate'):
+            redstone = getattr(getattr(ctx.instance, 'server', None), '_redstone', None)
+            if redstone is not None:
+                return redstone.data.supports_plate(ctx.read(relative(pos, 'down')))
+        if name=='redstone_wire':
+            redstone = getattr(getattr(ctx.instance, 'server', None), '_redstone', None)
+            if redstone is not None:
+                return bool(redstone.data.dust.traits(ctx.read(relative(pos, 'down'))) & 1)
+        if name=='cactus':
+            below=self.data.block(ctx.read(relative(pos,'down'))).name
+            if below not in _CACTUS_BASES:return False
+            for d in FACES[2:]:
+                nb=ctx.read(offset(pos,d))
+                if any(self.data.boxes(nb)) or self.data.block(nb).name=='lava':return False
+            return True
+        if name.endswith('_carpet'):
+            return ctx.read(relative(pos,'down'))!=0
+        if name in _RAILS:
+            return self.data.supports(ctx.read(relative(pos,'down')),1)
+        if name in ('bamboo','bamboo_sapling'):
+            return self.data.block(ctx.read(relative(pos,'down'))).name in _BAMBOO_SOIL
+        if name=='soul_fire':
+            return self.data.block(ctx.read(relative(pos,'down'))).name in ('soul_sand','soul_soil')
+        if name=='fire':
+            if self.data.supports(ctx.read(relative(pos,'down')),1):
+                return True
+            fire_phys=getattr(getattr(ctx.instance,'server',None),'_fire_physics',None)
+            for d in (FACES[1],*FACES[2:]):
+                nb=ctx.read(offset(pos,d))
+                if nb!=0 and (fire_phys.is_flammable_state(nb) if fire_phys is not None and fire_phys._active else any(self.data.boxes(nb))):
+                    return True
+            return False
         return True
 
     def _stairs_shape(self,ctx,pos,state):
@@ -225,6 +374,10 @@ class BlockInteractionRules(BlockRay):
                 if plan.cause=='place' and pos in plan.intent and not self.cane_supported(ctx.read,pos):
                     raise PlanRejected('sugar cane has no valid support')
                 continue  # Block updates schedule a separate one-tick support check.
+            if block.name=='cactus':
+                if plan.cause=='place' and pos in plan.intent and not self._supported(ctx,pos,state):
+                    raise PlanRejected('cactus has no valid support')
+                continue
             if not self._supported(ctx,pos,state):
                 before=dict(ctx.changes);self._remove(ctx,pos)
                 for changed,value in ctx.changes.items():
@@ -232,6 +385,13 @@ class BlockInteractionRules(BlockRay):
             elif block.name in self.crops.attached:
                 changed=self.crops.detached_state(ctx.read,pos,block.name,state)
                 if changed!=state:ctx.put(pos,changed);schedule(pos)
+            elif block.name in ('grass_block','podzol','mycelium'):
+                changed=precipitation_data().snow_cover(state,ctx.read(relative(pos,'up')))
+                if changed!=state:ctx.put(pos,changed);schedule(pos)
+            elif is_chest(block.name):
+                if chest_layout(ctx.read, pos, self.data, state) is None:
+                    ctx.put(pos, block.state(state, type='single'))
+                    schedule(pos)
             elif block.name.endswith('_fence_gate'):
                 facing=block.properties(state)['facing']
                 wall=any(self.data.block(ctx.read(relative(pos,d))).name.endswith('_wall') for d in (LEFT[facing],OPPOSITE[LEFT[facing]]))
@@ -240,6 +400,18 @@ class BlockInteractionRules(BlockRay):
             elif self.stairs(block):
                 shape=self._stairs_shape(ctx,pos,state)
                 changed=block.state(state,shape=shape)
+                if changed!=state:ctx.put(pos,changed);schedule(pos)
+            elif self._is_fence(block):
+                changed=self._fence_state(ctx,pos,block,state)
+                if changed!=state:ctx.put(pos,changed);schedule(pos)
+            elif self._is_pane(block):
+                changed=self._pane_state(ctx,pos,block,state)
+                if changed!=state:ctx.put(pos,changed);schedule(pos)
+            elif self._is_wall(block):
+                changed=self._wall_state(ctx,pos,block,state)
+                if changed!=state:ctx.put(pos,changed);schedule(pos)
+            elif self._is_rail(block):
+                changed=self._rail_state(ctx,pos,block,state)
                 if changed!=state:ctx.put(pos,changed);schedule(pos)
         if not self.validate(plan):raise PlanRejected('inconsistent multi-block structure')
         return plan
@@ -255,7 +427,7 @@ class BlockInteractionRules(BlockRay):
         dx,_,dz=FACES[DIRECTION[OPPOSITE[LEFT[facing]]]]
         return 'right' if (cursor[0]-.5)*dx+(cursor[2]-.5)*dz>0 else 'left'
 
-    def place(self,instance,clicked,face,cursor,yaw,pitch,state):
+    def place(self,instance,clicked,face,cursor,yaw,pitch,state,*,sneaking=False):
         if not 0<=face<6:raise PlanRejected('invalid face')
         ctx=_Context(instance);block=self.data.block(state);old=ctx.read(clicked)
         if block.name=='lily_pad':raise PlanRejected('lily pads require a ray action')
@@ -284,6 +456,21 @@ class BlockInteractionRules(BlockRay):
                 ctx.put(target,block.state(current,layers=layers+1))
                 return self.finish(BlockPlan(ctx,'place',(target,)))
         if not self.replaceable(current):raise PlanRejected('target is not replaceable')
+        if is_chest(block.name):
+            placed, partner = chest_placement(ctx.read, target, self.data, state, OPPOSITE[forward], face,
+                                              wet=self.source_water(current), sneaking=sneaking)
+            ctx.put(target, placed)
+            if partner is not None:
+                partner_pos, partner_state = partner
+                ctx.put(partner_pos, partner_state)
+            return self.finish(BlockPlan(ctx, 'place', (target,)))
+        if is_sign(block):
+            result = plan_sign(ctx.read, target, block, state, self.data, face, yaw, pitch,
+                               replace_clicked=target == clicked, wet=self.source_water(current), sneaking=sneaking)
+            if result is None:
+                raise PlanRejected('sign has no valid support')
+            ctx.put(target, result)
+            return self.finish(BlockPlan(ctx, 'place', (target,)))
         changes={}
         if 'axis' in props:
             axis=('y','y','z','z','x','x')[face]
@@ -298,7 +485,7 @@ class BlockInteractionRules(BlockRay):
                 axis=max(range(3),key=lambda i:abs(look[i]));towards=(('east' if look[0]>0 else 'west'),('up' if look[1]>0 else 'down'),('south' if look[2]>0 else 'north'))[axis]
                 facing=OPPOSITE[towards]
             if block.name=='hopper':facing='down' if face in (0,1) else NAMES[face^1]
-            if block.name=='end_rod':facing=NAMES[face]
+            if block.name=='end_rod' or block.name.endswith('lightning_rod'):facing=NAMES[face]
             if block.name=='ladder' or 'wall_torch' in block.name:
                 if face<2:raise PlanRejected('wall attachment requires a horizontal face')
                 facing=NAMES[face]
@@ -325,6 +512,11 @@ class BlockInteractionRules(BlockRay):
         elif block.name in DOUBLE_PLANTS:changes['half']='lower'
         if self.bed(block):changes.update(part='foot',facing=forward,occupied=False)
         state=block.state(state,**changes)
+        if block.name == 'redstone_wire':
+            redstone = getattr(getattr(instance, 'server', None), '_redstone', None)
+            if redstone is not None:
+                dust = redstone.data.dust
+                state = dust.shape(ctx.read, target, dust.with_power(dust.cross, dust.power(state)))
         ctx.put(target,state)
         intent=(target,)
         partner=self._partner(target,state)
@@ -342,7 +534,7 @@ class BlockInteractionRules(BlockRay):
         partner=self._remove(ctx,pos)
         return self.finish(BlockPlan(ctx,'break',(pos,) if partner is None else (pos,partner)))
 
-    def interact(self,instance,pos,yaw,*,item=None):
+    def interact(self,instance,pos,yaw,*,item=None,may_build=True):
         ctx=_Context(instance);state=ctx.read(pos);block=self.data.block(state)
         if item is not None and block.name.endswith('cauldron'):
             from ..world.cauldron import cauldron_plan
@@ -358,6 +550,20 @@ class BlockInteractionRules(BlockRay):
             if not props['open'] and props['facing']==OPPOSITE[horizontal(yaw)]:updates['facing']=horizontal(yaw)
             ctx.put(pos,block.state(state,**updates))
         elif block.name=='lever':ctx.put(pos,block.state(state,powered=not props['powered']))
+        elif block.name=='repeater' and may_build:
+            ctx.put(pos,block.state(state,delay=props['delay']%4+1))
+        elif block.name=='comparator' and may_build:
+            ctx.put(pos,block.state(state,mode='compare' if props['mode']=='subtract' else 'subtract'))
+        elif block.name=='redstone_wire' and may_build:
+            redstone = getattr(getattr(instance, 'server', None), '_redstone', None)
+            if redstone is None:return None
+            toggled = redstone.data.dust.toggle(ctx.read, pos, state)
+            if toggled == state:return None
+            ctx.put(pos, toggled)
+        elif block.name.endswith('_button'):
+            redstone=getattr(getattr(instance,'server',None),'_redstone',None)
+            if redstone is None or not redstone.press_button(ctx,pos,state):return None
+            if not ctx.changes:return INTERACTION_CONSUMED
         else:return None
         return self.finish(BlockPlan(ctx,'interact',(pos,)))
 

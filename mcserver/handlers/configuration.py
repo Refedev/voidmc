@@ -1,6 +1,7 @@
 """CONFIGURATION durumu işleyicisi: registry'leri ve etiketleri gönderir, sonra PLAY'e geçer."""
 from __future__ import annotations
 
+from ..events import CookieResponseEvent, ResourcePackStatusEvent
 from ..protocol.buffer import PacketReader, PacketWriter
 from ..protocol.packets.configuration import (
     ConfigClientInformation,
@@ -11,6 +12,12 @@ from ..protocol.packets.configuration import (
     ConfigPong,
     ConfigSendPluginMessage,
     FeatureFlags,
+)
+from ..protocol.packets.protocol_extra import (
+    AcceptCodeOfConduct,
+    ClientKnownPacks,
+    ConfigCookieResponse,
+    ConfigResourcePackStatus,
 )
 from ..protocol.state import State
 from .base import Handler
@@ -24,6 +31,10 @@ class ConfigurationHandler(Handler):
             ConfigFinishAck: self.on_finish_ack,
             ConfigKeepAliveResponse: self.on_ignored,
             ConfigPong: self.on_ignored,
+            ClientKnownPacks: self.on_known_packs,
+            ConfigCookieResponse: self.on_cookie_response,
+            ConfigResourcePackStatus: self.on_resource_pack_status,
+            AcceptCodeOfConduct: self.on_ignored,
         }
 
     async def begin(self) -> None:
@@ -63,3 +74,16 @@ class ConfigurationHandler(Handler):
 
     async def on_ignored(self, p) -> None:
         pass
+
+    async def on_known_packs(self, p: ClientKnownPacks) -> None:
+        self.conn.log.debug("Client known packs: %d", len(p.packs))
+
+    async def on_cookie_response(self, p: ConfigCookieResponse) -> None:
+        events = self.conn.server.events
+        if events.has(CookieResponseEvent):
+            await events.emit(CookieResponseEvent(self.conn, p.key, p.value))
+
+    async def on_resource_pack_status(self, p: ConfigResourcePackStatus) -> None:
+        events = self.conn.server.events
+        if events.has(ResourcePackStatusEvent):
+            await events.emit(ResourcePackStatusEvent(self.conn, p.uuid, p.result))

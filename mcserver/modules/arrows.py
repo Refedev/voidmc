@@ -21,6 +21,8 @@ from ..game_data import game_data
 from .inventory import snapshot,copy_inventory
 from .entity_replication import EntityReplication,_WRITER
 from .entities import LivingEntity,living_entity_types
+from ..gamerules import world_game_rule
+from .damage_sources import scaled_mob_damage
 
 ZERO=(0.,0.,0.)
 # None keeps ordinary arrows' original wire layout. A previously lit arrow
@@ -168,6 +170,7 @@ class ArrowsModule(EntityReplication):
         key=(arrow.instance,math.floor(arrow.x)//4,math.floor(arrow.y)//4,math.floor(arrow.z)//4)
         if key!=arrow.key:
             self._unindex(arrow);self._cells.setdefault(key,set()).add(arrow.entity_id);arrow.key=key
+        if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(arrow)
     def _unindex(self,arrow):
         if arrow.key is not None:
             cell=self._cells.get(arrow.key)
@@ -270,6 +273,7 @@ class ArrowsModule(EntityReplication):
         living=isinstance(target,LivingEntity);provider=self.entities if living else self.vitals
         motion=target._owner._motion if living else None
         source=self.owner(arrow) or arrow;committed=False;successful=False;fresh=False
+        scaling=self.vitals.difficulty if not living and isinstance(source,LivingEntity) else None
         fire=self.fire_service() if burning else None
         plan=None
         if fire is not None and (not living or target.kind.name!='enderman'):
@@ -280,6 +284,7 @@ class ArrowsModule(EntityReplication):
             valid=(self.contains(arrow) and target.instance is arrow.instance and target.position==target_position
                    and self._box(target)==box and ctx.valid() and arrow.position==point and arrow.velocity==velocity
                    and (self.owner(arrow) or arrow) is source and (not burning or fire is self.fire_service())
+                   and (scaling is None or self.vitals.difficulty==scaling)
                    and (plan is None or plan.valid()))
             if living:
                 valid=valid and self.entities.contains(target) and not target.dead and target._owner._motion is motion
@@ -297,6 +302,8 @@ class ArrowsModule(EntityReplication):
         try:
             arrow.x,arrow.y,arrow.z=point;arrow.vx,arrow.vy,arrow.vz=velocity;arrow.busy=True
             damage=arrow_damage(velocity,arrow.base_damage,arrow.critical,self.rng)
+            if scaling is not None:
+                damage=scaled_mob_damage(damage,scaling)
             options={'before_health_change':plan.commit} if living and plan is not None else {}
             result=await provider.damage(target,damage,damage_type='minecraft:arrow',attacker=source,direct=arrow,guard=guard,on_commit=commit,**options)
             if result:return True
@@ -402,6 +409,10 @@ class ArrowsModule(EntityReplication):
             point=arrow.position;velocity=arrow.velocity
         elif block is not None:
             pos=block[1];old=ctx.read(pos);lit=None
+            tnt=getattr(self.server,'_tnt',None)
+            ignite_tnt=(fire and tnt is not None and old in tnt.states
+                        and (self.can_light is None or self.can_light(arrow,pos))
+                        and (not isinstance(owner,LivingEntity) or world_game_rule(arrow.instance,'mob_griefing',True)))
             if fire and self.fire_service() is not None:
                 try:lit=self._light_block(arrow,pos,old)
                 except MemoryError:
@@ -412,6 +423,11 @@ class ArrowsModule(EntityReplication):
             self._position(arrow,point,ZERO)
             try:
                 if lit is not None:await self._publish_light(arrow.instance,pos,old,lit)
+                if ignite_tnt and self.contains(arrow) and arrow.instance.get_block(*pos)==old:
+                    try:
+                        await tnt.prime(arrow.instance,pos,source=owner)
+                    except MemoryError:
+                        tnt.capacity_hits += 1
             finally:await self._sound(arrow.instance,point,self._hit_pitch())
             return True
         else:point=end

@@ -96,3 +96,69 @@ def canonical_potion_payload(payload):
     if reader.remaining():
         raise ProtocolError('potion contents trailing bytes')
     return writer.getvalue()
+
+
+_BASE_POTION_EFFECTS: dict[str, tuple[tuple[int, int, int, int], ...]] = {
+    'minecraft:night_vision': ((15, 0, 3600, 6),),
+    'minecraft:long_night_vision': ((15, 0, 9600, 6),),
+    'minecraft:invisibility': ((13, 0, 3600, 6),),
+    'minecraft:long_invisibility': ((13, 0, 9600, 6),),
+    'minecraft:leaping': ((7, 0, 3600, 6),),
+    'minecraft:long_leaping': ((7, 0, 9600, 6),),
+    'minecraft:strong_leaping': ((7, 1, 1800, 6),),
+    'minecraft:fire_resistance': ((11, 0, 3600, 6),),
+    'minecraft:long_fire_resistance': ((11, 0, 9600, 6),),
+    'minecraft:swiftness': ((0, 0, 3600, 6),),
+    'minecraft:long_swiftness': ((0, 0, 9600, 6),),
+    'minecraft:strong_swiftness': ((0, 1, 1800, 6),),
+    'minecraft:slowness': ((1, 0, 1800, 6),),
+    'minecraft:long_slowness': ((1, 0, 4800, 6),),
+    'minecraft:strong_slowness': ((1, 3, 400, 6),),
+    'minecraft:turtle_master': ((1, 3, 400, 6), (10, 2, 400, 6)),
+    'minecraft:long_turtle_master': ((1, 3, 800, 6), (10, 2, 800, 6)),
+    'minecraft:strong_turtle_master': ((1, 5, 400, 6), (10, 3, 400, 6)),
+    'minecraft:water_breathing': ((12, 0, 3600, 6),),
+    'minecraft:long_water_breathing': ((12, 0, 9600, 6),),
+    'minecraft:healing': ((5, 0, 1, 6),),
+    'minecraft:strong_healing': ((5, 1, 1, 6),),
+    'minecraft:harming': ((6, 0, 1, 6),),
+    'minecraft:strong_harming': ((6, 1, 1, 6),),
+    'minecraft:poison': ((18, 0, 900, 6),),
+    'minecraft:long_poison': ((18, 0, 1800, 6),),
+    'minecraft:strong_poison': ((18, 1, 432, 6),),
+    'minecraft:regeneration': ((9, 0, 900, 6),),
+    'minecraft:long_regeneration': ((9, 0, 1800, 6),),
+    'minecraft:strong_regeneration': ((9, 1, 450, 6),),
+    'minecraft:strength': ((4, 0, 3600, 6),),
+    'minecraft:long_strength': ((4, 0, 9600, 6),),
+    'minecraft:strong_strength': ((4, 1, 1800, 6),),
+    'minecraft:weakness': ((17, 0, 1800, 6),),
+    'minecraft:long_weakness': ((17, 0, 4800, 6),),
+    'minecraft:luck': ((25, 0, 6000, 6),),
+    'minecraft:slow_falling': ((27, 0, 1800, 6),),
+    'minecraft:long_slow_falling': ((27, 0, 4800, 6),),
+    'minecraft:wind_charged': ((35, 0, 3600, 6),),
+    'minecraft:weaving': ((36, 0, 3600, 6),),
+    'minecraft:oozing': ((37, 0, 3600, 6),),
+    'minecraft:infested': ((38, 0, 3600, 6),),
+}
+
+
+def potion_effects(payload: bytes) -> tuple[tuple[int, int, int, int], ...]:
+    """Decode (effect_id, amplifier, duration_ticks, flags) tuples from POTION_CONTENTS bytes."""
+    names, effect_count = potion_registry()
+    reader = PacketReader(payload)
+    base, _, count = _header(reader)
+    out: list[tuple[int, int, int, int]] = []
+    if base is not None:
+        out.extend(_BASE_POTION_EFFECTS.get(names[base], ()))
+    for _ in range(count):
+        effect = reader.read_varint()
+        if not 0 <= effect < effect_count:
+            raise ProtocolError('invalid potion effect ID')
+        amplifier, duration, ambient, particles, icon, hidden = _details(reader)
+        flags = int(ambient) | (int(particles) << 1) | (int(icon) << 2)
+        out.append((effect, amplifier, duration, flags))
+        while hidden:
+            hidden = _details(reader)[-1]
+    return tuple(out)

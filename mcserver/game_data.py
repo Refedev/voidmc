@@ -53,18 +53,21 @@ class GameData:
         from .protocol.packets.gameplay import ItemStack
         from .protocol.buffer import PacketReader,ProtocolError
         if (not isinstance(item,ItemStack) or type(item.item_id) is not int or not 0<item.item_id<len(self.item_stacks) or
-            type(item.count) is not int or not 0<item.count<=self.item_stacks[item.item_id] or type(item.components) is not tuple or len(item.components)>7):return False
+            type(item.count) is not int or not 0<item.count<=self.item_stacks[item.item_id] or type(item.components) is not tuple or len(item.components)>8):return False
         if not item.components:return True
         seen=set();size=0
         try:
             for kind,payload in item.components:
-                if type(kind) is not int or kind not in (3,13,42,51,53,63,76) or kind in seen or not isinstance(payload,bytes):return False
+                if type(kind) is not int or kind not in (3,6,13,42,51,53,63,76) or kind in seen or not isinstance(payload,bytes):return False
                 seen.add(kind);size+=len(payload)
                 if size>16384:return False
                 r=PacketReader(payload)
                 if kind==3:
                     damage=r.read_varint();maximum=self.item_info(item.item_id)[0]
                     if damage<0 or damage>=maximum:return False
+                elif kind==6:
+                    if not payload or len(payload)>1024 or payload[0] not in (8,10):return False
+                    r.read_rest()
                 elif kind in (13,42):
                     from .enchantments import read_enchantments,enchantments_payload
                     values=read_enchantments(payload)

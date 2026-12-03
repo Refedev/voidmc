@@ -72,6 +72,9 @@ class EntityInteractionModule:
             if events.has(PlayerEntityInteractEvent):await events.emit(request)
             if request.cancelled or request.handled:return
             if (request.player,request.entity,request.hand,request.location,request.sneaking,request.item)!=values or not valid():return
+            if entity.kind.name=='creeper':
+                creepers=getattr(self.entities,'_creepers',None)
+                if creepers is not None and await creepers.use_igniter(self.inventory,player,inv,entity,item,packet.hand):return
             eggs=getattr(self.inventory,'_spawn_eggs',None)
             if eggs is not None and eggs._active and item is not None and item.item_id in eggs.data:
                 await eggs.use(player,inv,packet,item,target=entity)

@@ -233,6 +233,8 @@ class WaterFlowModule:
 
     async def _apply(self,instance,position,lava=False):
         if not self._active or self.server.instances.get(instance.name) is not instance:return False
+        rules = self.lava_rules if lava else self.rules
+        conversion = rules.can_convert(instance)
         if lava:
             plan,steam=self.lava_rules.plan(instance,position)
         else:
@@ -249,6 +251,10 @@ class WaterFlowModule:
             if (event.cancelled or event.instance is not instance or event.position!=position
                     or event.changes!=event_changes):return False
         if not self._active or self.server.instances.get(instance.name) is not instance:return False
+        if rules.can_convert(instance) != conversion:
+            key = (instance,*position,'lava') if lava else (instance,*position)
+            self._reserve((key,)).commit()
+            return False
         if not plan.changes:
             # A non-liquid water-bearing block can make the native fizz alone.
             if any(instance.get_block(*pos)!=old for pos,old in plan.expected.items()):return False

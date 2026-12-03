@@ -1,5 +1,5 @@
 """Small, standard-library-only Minecraft Java framework (26.1)."""
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .events import AnimalProductEvent
 
@@ -8,12 +8,12 @@ from .events import PlayerSpawnEntityEvent
 from .config import ServerConfig
 from .server import Server
 from .player import Player
-from .world import BiomeSection, LandscapeGenerator, ChunkBlocks, Instance, ChunkGenerator, ChunkEncoder, EmptyGenerator, PlatformGenerator
+from .world import BiomeSection, LandscapeGenerator, NetherGenerator, EndGenerator, ChunkBlocks, Instance, ChunkGenerator, ChunkEncoder, EmptyGenerator, PlatformGenerator
 from .events import (ChatEvent, CommandEvent, PlayerLoginEvent, PlayerJoinEvent,
                      BlockBreakEvent, BlockPlaceEvent, BlockInteractEvent, PlayerPositionEvent, PlayerViewEvent,
                      PlayerSettingsEvent, PlayerEquipmentEvent, PlayerFlightEvent, PlayerLeaveEvent, PlayerMoveEvent, PacketReceiveEvent, RawPacketEvent)
 
-__all__ = ["BlockInteractEvent", "PlayerPositionEvent", "PlayerViewEvent", "PlayerSettingsEvent", "PlayerEquipmentEvent", "PlayerFlightEvent", "LandscapeGenerator", "BlockBreakEvent", "BlockPlaceEvent", "ChunkBlocks", "Server", "ServerConfig", "Player", "Instance", "ChunkGenerator", "ChunkEncoder",
+__all__ = ["BlockInteractEvent", "PlayerPositionEvent", "PlayerViewEvent", "PlayerSettingsEvent", "PlayerEquipmentEvent", "PlayerFlightEvent", "LandscapeGenerator", "NetherGenerator", "EndGenerator", "BlockBreakEvent", "BlockPlaceEvent", "ChunkBlocks", "Server", "ServerConfig", "Player", "Instance", "ChunkGenerator", "ChunkEncoder",
            "EmptyGenerator", "PlatformGenerator", "ChatEvent", "CommandEvent", "PlayerLoginEvent",
            "PlayerJoinEvent", "PlayerLeaveEvent", "PlayerMoveEvent", "PacketReceiveEvent", "RawPacketEvent"]
 
@@ -26,21 +26,21 @@ __all__ += ["InventoryPacketEvent", "InventoryChangeEvent", "BlocksChangedEvent"
 from .events import ItemDropEvent,ItemPickupEvent
 __all__ += ["ItemDropEvent","ItemPickupEvent"]
 
-from .events import (PlayerWorldResetEvent,PlayerEntityEvent,PlayerVitalsEvent,PlayerDamageEvent,
+from .events import (PlayerWorldResetEvent,PlayerWorldChangedEvent,PlayerEntityEvent,PlayerVitalsEvent,PlayerDamageEvent,
                      PlayerHealEvent,PlayerDeathEvent,PlayerRespawnEvent,PlayerRespawnedEvent,PlayerAttackEvent)
-__all__ += ["PlayerWorldResetEvent","PlayerEntityEvent","PlayerVitalsEvent","PlayerDamageEvent",
+__all__ += ["PlayerWorldResetEvent","PlayerWorldChangedEvent","PlayerEntityEvent","PlayerVitalsEvent","PlayerDamageEvent",
             "PlayerHealEvent","PlayerDeathEvent","PlayerRespawnEvent","PlayerRespawnedEvent","PlayerAttackEvent"]
 
 from .events import BlockLootEvent
 __all__ += ["BlockLootEvent"]
 from .events import InventoryScreenEvent
 __all__ += ["InventoryScreenEvent"]
-from .events import AdvancementCompletedEvent, CraftEvent
-__all__ += ["AdvancementCompletedEvent", "CraftEvent"]
+from .events import AdvancementCompletedEvent, CraftEvent, GameRulesChangedEvent, WeatherChangedEvent
+__all__ += ["AdvancementCompletedEvent", "CraftEvent", "GameRulesChangedEvent", "WeatherChangedEvent"]
 from .events import EntityDamageEvent,EntityDeathEvent
 __all__ += ["EntityDamageEvent","EntityDeathEvent"]
-from .events import NaturalSpawnEvent
-__all__ += ["NaturalSpawnEvent"]
+from .events import NaturalSpawnEvent, ExplosionEvent
+__all__ += ["NaturalSpawnEvent", "ExplosionEvent"]
 from .events import FluidFlowEvent
 __all__ += ["FluidFlowEvent"]
 from .events import PlayerMotionEvent
@@ -76,3 +76,61 @@ from .events import FishingCastEvent,FishingReelEvent
 __all__ += ["FishingCastEvent","FishingReelEvent"]
 from .events import PlayerBedUseEvent,InstanceTimeEvent
 __all__ += ["PlayerBedUseEvent","InstanceTimeEvent"]
+from .events import PlayerGameModeEvent, PlayerGameModeChangedEvent
+__all__ += ["PlayerGameModeEvent", "PlayerGameModeChangedEvent"]
+from .toml_config import AppConfig, WorldOptions, GameplayOptions, PermissionOptions, load_config, write_default_config
+__all__ += ["AppConfig", "WorldOptions", "GameplayOptions", "PermissionOptions", "load_config", "write_default_config"]
+from .presets import MobActivatorRegistry, PresetRuntime, VanillaPreset, install_vanilla_preset
+__all__ += ["MobActivatorRegistry", "PresetRuntime", "VanillaPreset", "install_vanilla_preset"]
+from .persistence import (
+    DirectoryStorage,
+    decode_chunk_blocks,
+    decode_item_stack,
+    encode_chunk_blocks,
+    encode_item_stack,
+)
+from .modules.persistence import PersistenceModule
+__all__ += [
+    "DirectoryStorage",
+    "PersistenceModule",
+    "decode_chunk_blocks",
+    "decode_item_stack",
+    "encode_chunk_blocks",
+    "encode_item_stack",
+]
+from .modules.permissions import PermissionsModule
+from .modules.commands import CommandArg, CommandContext, CommandModule, CommandSpec
+from .modules.hud import BossBarHandle, HudModule, ScoreboardObjectiveHandle
+from .modules.mob_registry import MobDefinition, MobRegistryModule
+from .modules.workstations import WorkstationsModule
+from .modules.workstations_extra import AdvancedWorkstationsModule
+from .modules.mechanisms import MechanismsModule
+from .modules.cactus import CactusModule
+from .modules.falling_blocks import FallingBlocksModule
+from .modules.fire_physics import FirePhysicsModule
+from .modules.hazards import HazardsModule
+from .modules.throwables import ThrowablesModule
+from .modules.tool_actions import ToolActionsModule
+from .modules.trading import TradingModule
+__all__ += [
+    "BossBarHandle",
+    "CactusModule",
+    "CommandArg",
+    "CommandContext",
+    "CommandModule",
+    "CommandSpec",
+    "FallingBlocksModule",
+    "FirePhysicsModule",
+    "HazardsModule",
+    "ThrowablesModule",
+    "ToolActionsModule",
+    "TradingModule",
+    "HudModule",
+    "MobDefinition",
+    "MobRegistryModule",
+    "MechanismsModule",
+    "PermissionsModule",
+    "ScoreboardObjectiveHandle",
+    "WorkstationsModule",
+    "AdvancedWorkstationsModule",
+]

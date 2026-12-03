@@ -22,7 +22,17 @@ class ItemPhysics:
     def overlaps(a,b):
         return all(a[i+3]>b[i]+1e-9 and a[i]<b[i+3]-1e-9 for i in range(3))
 
+    @staticmethod
+    def moving_boxes(instance, bounds, piston_direction=None):
+        redstone = getattr(getattr(instance, 'server', None), '_redstone', None)
+        if redstone is not None and redstone.pistons.chunks:
+            return redstone.pistons.collision_boxes(instance, bounds, piston_direction)
+        return ()
+
     def clear(self,instance,body,cache):
+        bounds = [(math.floor(body[i]) - 1, math.floor(body[i + 3]) + 1) for i in range(3)]
+        if any(self.overlaps(body, box) for box in self.moving_boxes(instance, bounds)):
+            return False
         for y in range(math.floor(body[1])-1,math.floor(body[4])+2):
             for z in range(math.floor(body[2])-1,math.floor(body[5])+2):
                 for x in range(math.floor(body[0])-1,math.floor(body[3])+2):
@@ -48,13 +58,16 @@ class ItemPhysics:
         if resting:vx=vy=vz=0.
         return point,(vx,vy,vz),grounded,resting
 
-    def clip(self,instance,position,delta,cache,*,axis_order=(1,0,2)):
+    def clip(self,instance,position,delta,cache,*,axis_order=(1,0,2),piston_direction=None):
         """Shared bounded collision only; callers supply forces and response."""
         x,y,z=position;vx,vy,vz=delta;r=self.width/2
         body=[x-r,y,z-r,x+r,y+self.height,z+r]
         bounds=[(math.floor(min(body[i],body[i]+delta[i]))-1,
                  math.floor(max(body[i+3],body[i+3]+delta[i]))+1) for i in range(3)]
         obstacles=[]
+        for box in self.moving_boxes(instance, bounds, piston_direction):
+            obstacles.append(box)
+            if len(obstacles)>512:return position,(0.,0.,0.),False,True
         for by in range(bounds[1][0],bounds[1][1]+1):
             for bz in range(bounds[2][0],bounds[2][1]+1):
                 for bx in range(bounds[0][0],bounds[0][1]+1):
@@ -64,7 +77,9 @@ class ItemPhysics:
                         obstacles.append((bx+a,by+b,bz+c,bx+d,by+e,bz+f))
                         if len(obstacles)>512:return position,(0.,0.,0.),False,True
         inside=[box for box in obstacles if self.overlaps(body,box)]
-        if inside:
+        if inside and piston_direction is not None:
+            obstacles = [box for box in obstacles if box not in inside]
+        elif inside:
             # Six exits from the union of overlapping boxes, tested against the
             # surrounding real shapes. If enclosed, hold the item until space
             # changes instead of letting it tunnel down through a solid block.

@@ -13,6 +13,7 @@ from ..events import (PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,Playe
 from ..world.navigation import GroundSearch
 from .block_rules import BlockInteractionRules,_Context,PlanRejected
 from .combat import PlayerCombatModule,equipment_armor
+from .damage_sources import scaled_mob_damage
 
 _ACTION=ContextVar('zombie_action',default=None)
 
@@ -35,8 +36,8 @@ class ZombieModule:
     One brain worker and the existing physics worker run only with nearby eligible
     survival/adventure players. Source/health callbacks may veto an attack.
     """
-    def __init__(self,motion,vitals,*,equipment=None,max_entities=32,max_nodes=128,
-                 max_brains=4,work_ms=3.,auto_tick=True,interval=.1):
+    def __init__(self,motion,vitals,*,equipment=None,max_entities=64,max_nodes=128,
+                 max_brains=16,work_ms=5.,auto_tick=True,interval=.05):
         for name,value,lo,hi in (('max_entities',max_entities,1,256),('max_nodes',max_nodes,8,512),('max_brains',max_brains,1,64)):
             if type(value) is not int or not lo<=value<=hi:raise ValueError(name+' outside limits')
         if not math.isfinite(work_ms) or not .1<=work_ms<=50:raise ValueError('invalid work_ms')
@@ -50,10 +51,11 @@ class ZombieModule:
     def setup(self,context):
         if self._active or not self.motion._active or self.motion._context.server is not context.server or not self.vitals._active or self.vitals.server is not context.server:
             raise ValueError('install matching physics and vitals providers first')
-        if self.motion._driver is not None:raise ValueError('physics already has a driver')
+        if 'zombie' in self.motion._drivers:raise ValueError('physics already has a zombie driver')
         self.data=json.loads((Path(__file__).parents[1]/'data/zombie.json').read_text(encoding='utf-8'))
         if self.data['protocol']!=775 or self.data['minecraft']!='26.1':raise ValueError('wrong zombie metadata version')
-        self._rules=BlockInteractionRules();self._active=True;self._context=context;self.motion._driver=self
+        self._rules=BlockInteractionRules();self._active=True;self._context=context
+        self._remove_driver=self.motion.provide_driver('zombie',self)
         self.entities._zombies=self
         context.add_cleanup(self._clear);context.add_async_cleanup(self.close)
         for parent in (self.motion._context,self.vitals._context):context.add_cleanup(parent.add_async_cleanup(context.aclose))
@@ -64,7 +66,7 @@ class ZombieModule:
 
     def _clear(self):
         self._active=False
-        if self.motion._driver is self:self.motion._driver=None
+        self._remove_driver()
         if getattr(self.entities,'_zombies',None) is self:self.entities._zombies=None
 
     def track(self,entity):
@@ -132,7 +134,7 @@ class ZombieModule:
         equipment=tuple(self.equipment(player)) if self.equipment is not None else (None,)*6
         if len(equipment)!=6:raise ValueError('equipment must contain six slots')
         base=self.data['attack_damage'];difficulty=self.vitals.difficulty
-        amount=min(base/2+1,base) if difficulty==1 else base*1.5 if difficulty==3 else base
+        amount=scaled_mob_damage(base,difficulty)
         raw_amount=amount
         armor_owner=getattr(self.vitals,'_armor_service',None)
         if armor_owner is None:amount=PlayerCombatModule.reduce_armor(amount,*equipment_armor(equipment))
@@ -150,15 +152,41 @@ class ZombieModule:
                 on_block=lambda:setattr(brain,'attack_at',now+1.))
         finally:_ACTION.reset(token)
 
+    def _obstacle_ahead(self,entity,dx,dz,distance):
+        if self._rules is None or distance<1e-6:return False
+        inst=entity.instance;e=inst.encoder;step_d=entity.width*.5+.45
+        nx=math.floor(entity.position[0]+dx/distance*step_d)
+        ny=math.floor(entity.position[1])
+        nz=math.floor(entity.position[2]+dz/distance*step_d)
+        if not (abs(nx)<30_000_000 and abs(nz)<30_000_000 and e.min_y<=ny<e.min_y+e.height-1):return False
+        front=inst.get_block(nx,ny,nz)
+        if not any(self._rules.data.boxes(front)):return False
+        above=inst.get_block(nx,ny+1,nz)
+        return not any(self._rules.data.boxes(above))
+
     def drive(self,entity):
         brain=self._brains.get(entity)
         if brain is None or brain.target is None or not self._eligible(entity,brain.target):return
-        if self._near(entity,brain.target) and self._sight(entity,brain.target):return
+        if self._near(entity,brain.target) and self._sight(entity,brain.target):
+            dx=brain.target.position[0]-entity.position[0]
+            dz=brain.target.position[2]-entity.position[2]
+            if math.hypot(dx,dz)>=1e-8:
+                yaw=math.degrees(math.atan2(-dx,dz));old=entity.rotation[0]
+                yaw=old+max(-90.,min(90.,(yaw-old+180)%360-180))
+                if entity.rotation!=(yaw,0.):entity._rotation=(yaw,0.);entity._revision+=1
+            return
         while brain.index<len(brain.path):
             target=brain.path[brain.index];dx,dy,dz=(a-b for a,b in zip(target,entity.position))
             if math.hypot(dx,dz)>.25 or abs(dy)>.55:break
             brain.index+=1
-        if brain.index>=len(brain.path):return
+        los=False
+        if brain.index<len(brain.path):
+            target=brain.path[brain.index];dx,dy,dz=(a-b for a,b in zip(target,entity.position))
+        elif self._sight(entity,brain.target):
+            dx,dy,dz=(a-b for a,b in zip(brain.target.position,entity.position))
+            los=True
+        else:
+            return
         distance=math.hypot(dx,dz)
         if distance<1e-8:return
         yaw=math.degrees(math.atan2(-dx,dz));old=entity.rotation[0]
@@ -169,7 +197,8 @@ class ZombieModule:
         speed=self.data['movement_speed']*(1.5 if entity.baby else 1.);solver=self.motion._bodies[entity].solver
         force=speed*.98*(speed*.21600002/max(.001,solver.friction**3) if entity.on_ground else .02)
         vx,vy,vz=entity.velocity
-        if entity.on_ground and dy>self.data['step_height'] and distance<1.1:vy=self.data['jump_strength']
+        if entity.on_ground and ((dy>self.data['step_height'] and distance<1.5) or (los and self._obstacle_ahead(entity,dx,dz,distance))):
+            vy=self.data['jump_strength']
         entity._velocity=(max(-4.,min(4.,vx+dx/distance*force)),vy,max(-4.,min(4.,vz+dz/distance*force)))
 
     async def tick(self):
@@ -185,16 +214,16 @@ class ZombieModule:
                 if self._near(entity,player) and self._sight(entity,player):
                     await self.attack(entity,player);continue
                 now=self.vitals.clock();destination=tuple(math.floor(v) for v in player.position)
-                if brain.search is None and (now>=brain.replan_at or destination!=brain.destination):
+                if now>=brain.replan_at or destination!=brain.destination:
                     brain.search=GroundSearch(entity.instance,entity.position,player.position,entity.width,entity.height,limit=self.max_nodes)
-                    brain.destination=destination;brain.replan_at=now+1.
+                    brain.destination=destination;brain.replan_at=now+.35
                 search=brain.search
                 if search is not None:
-                    for _ in range(8):
+                    for _ in range(64):
                         search.advance()
                         if search.done or (time.perf_counter()-start)*1000>=self.work_ms:break
                     if search.done:brain.path=search.path;brain.index=0;brain.search=None
-                if brain.index<len(brain.path):self.motion.wake(entity)
+                self.motion.wake(entity)
             return processed
         finally:self._ticking=False
 

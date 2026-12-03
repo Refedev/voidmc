@@ -4,7 +4,8 @@ from contextvars import ContextVar
 import math
 import random
 
-from ..events import EntityDeathEvent, NaturalSpawnEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldResetEvent
+from ..events import EntityDeathEvent, GameRulesChangedEvent, NaturalSpawnEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldResetEvent
+from ..gamerules import world_game_rule
 from ..log import get_logger
 from ..world.item_physics import ItemPhysics
 from ..world.lighting import CooperativeWork
@@ -96,6 +97,7 @@ class PassiveSpawningModule:
         context.add_cleanup(context.server.observe_instance_removals(self._on_instance_removed))
         context.on(EntityDeathEvent, lambda event: self._forget(event.entity))
         context.on(PlayerViewEvent, self._on_view)
+        context.on(GameRulesChangedEvent, self._on_rules)
         for event in _COOLDOWN_EVENTS:
             context.on(event, self._on_departure)
         self._ensure_worker()
@@ -115,7 +117,8 @@ class PassiveSpawningModule:
 
     def _world(self, world):
         return (self._active and self.entities._active and self.lighting._active
-                and self._supported_world(world, self.entities.server) and world.name in self._selected)
+                and self._supported_world(world, self.entities.server) and world.name in self._selected
+                and world_game_rule(world, 'spawn_mobs', True))
 
     def _player(self, player):
         return (player.game_mode in (0, 1, 2) and player.can_interact and self._world(player.instance)
@@ -367,6 +370,11 @@ class PassiveSpawningModule:
 
     def _on_departure(self, event):
         self._wake.set()
+
+    def _on_rules(self, event):
+        if event.instance.name in self._selected and 'spawn_mobs' in event.names:
+            self._wake.set()
+            self._ensure_worker()
 
     def _on_instance_removed(self, world):
         self._selected.discard(world.name)

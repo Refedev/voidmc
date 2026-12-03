@@ -7,7 +7,8 @@ from types import MappingProxyType
 from ..cache import ByteCache
 from .blocks import ChunkBlocks
 from .biomes import BiomeSection
-from . import caves as cave_shapes, geology, surface_details
+from .noise import lattice_chunk, lattice_sample
+from . import caves as cave_shapes, geology, structures, surface_details
 
 _BIOMES=('plains','forest','desert','taiga','snowy_plains','beach','ocean','river','stony_peaks','birch_forest','savanna','swamp')
 PLAIN,FOREST,DESERT,TAIGA,SNOW,BEACH,OCEAN,RIVER,ROCK,BIRCH,SAVANNA,SWAMP=range(12)
@@ -46,9 +47,6 @@ def _tree_layout(tree, height, direction):
         crown = tuple((y, 0, 0, radius) for y, radius in enumerate((2, 2, 1, 1), height-2))
     return trunk, crown
 
-@lru_cache(maxsize=8)
-def _curve(scale):return tuple(t*t*(3*scale-2*t) for t in range(scale))
-
 @lru_cache(maxsize=1)
 def _terrain_tables():
     raw=json.loads((Path(__file__).parents[1]/'data/worldgen.json').read_text(encoding='utf-8'))
@@ -64,12 +62,13 @@ def _terrain_tables():
 
 class LandscapeGenerator:
     is_flat=False
-    __slots__=('_seed','_sea_level','materials','geology','rock_boundary','_palette','_codes','_runs','_plant_codes','_plant_states','_samples','sample_cache_bytes','sample_cache_entries','caves','_cave_key','_passages','_deposits','surface_details','_detail_cell','_detail')
-    def __init__(self,seed=42,sea_level=62,*,caves=True,surface_details=True,sample_cache_bytes=16*1024,sample_cache_entries=128):
+    __slots__=('_seed','_sea_level','materials','geology','rock_boundary','_palette','_codes','_runs','_plant_codes','_plant_states','_samples','sample_cache_bytes','sample_cache_entries','caves','_cave_key','_passages','_deposits','surface_details','_detail_cell','_detail','structures')
+    def __init__(self,seed=42,sea_level=62,*,caves=True,surface_details=True,structures=True,sample_cache_bytes=16*1024,sample_cache_entries=128):
         if type(seed) is not int or type(sea_level) is not int:raise ValueError('integer seed and sea level required')
         if any(type(v) is not int or v<0 for v in (sample_cache_bytes,sample_cache_entries)):raise ValueError('nonnegative sample cache bounds required')
         self.caves = caves
         self.surface_details = surface_details
+        self.structures = structures
         self._samples=None;self.seed=seed;self.sea_level=sea_level
         (self.materials,self.geology,self._palette,self._codes,self._runs,self._plant_codes,self._plant_states)=_terrain_tables()
         self.sample_cache_bytes,self.sample_cache_entries=sample_cache_bytes,sample_cache_entries
@@ -106,24 +105,10 @@ class LandscapeGenerator:
         n=((n^(n>>13))*1274126177)&0xffffffff;return n^(n>>16)
 
     def _noise(self,x,z,scale,salt):
-        gx,tx=divmod(x,scale);gz,tz=divmod(z,scale);curve=_curve(scale);tx,tz=curve[tx],curve[tz];u=scale**3
-        a=self._hash(gx,gz,salt)&1023;b=self._hash(gx+1,gz,salt)&1023
-        c=self._hash(gx,gz+1,salt)&1023;d=self._hash(gx+1,gz+1,salt)&1023
-        return ((a*(u-tx)+b*tx)*(u-tz)+(c*(u-tx)+d*tx)*tz)//(u*u)
+        return lattice_sample(self._hash,x,z,scale,salt)
 
     def _grid(self,cx,cz,scale,salt):
-        # Chunk boundaries align to every selected lattice scale. Only four
-        # hashes per layer are needed for all256 columns in this chunk.
-        gx,ox=divmod(cx*16,scale);gz,oz=divmod(cz*16,scale);curve=_curve(scale);u=scale**3
-        a=self._hash(gx,gz,salt)&1023;b=self._hash(gx+1,gz,salt)&1023
-        c=self._hash(gx,gz+1,salt)&1023;d=self._hash(gx+1,gz+1,salt)&1023
-        values=[];denom=u*u
-        weights = curve[ox:ox + 16]
-        for z in range(16):
-            tz=curve[oz+z];left=a*(u-tz)+c*tz;right=b*(u-tz)+d*tz
-            base, delta = left * u, right - left
-            values.extend((base + delta * weight) // denom for weight in weights)
-        return values
+        return lattice_chunk(self._hash,cx,cz,scale,salt)
 
     def _height(self,continental,coarse,detail,river):
         h=self.sea_level-10+continental*12//1024+coarse*25//1024+detail*4//1024;distance=abs(river-512)
@@ -326,6 +311,9 @@ class LandscapeGenerator:
     def get_block(self,x,y,z,encoder):
         self._validate(encoder);m=self.materials
         if y==encoder.min_y:return m['bedrock']
+        if self.structures and y>encoder.min_y:
+            st=structures.block_at(self,x,y,z)
+            if st is not None:return st
         if y<self.sea_level-14:
             if self._carved(x,y,z):return 0
             state = geology.state_at(self,x,y,z)
@@ -385,7 +373,7 @@ class LandscapeGenerator:
                     _, plant_height = self._decor(cx*16+x,cz*16+z,h,kinds[i])
                     end += plant_height
                 if end >= bottom:
-                    column(x,z,max(bottom,start),end,self._codes['air'])
+                    column(i,max(bottom,start),end,self._codes['air'])
                 while start < bottom and start <= end:
                     si,ly = divmod(start-low,16)
                     count = min(16-ly,end-start+1)
@@ -408,7 +396,11 @@ class LandscapeGenerator:
         rivers=self._grid(cx,cz,128,104);heat=self._grid(cx,cz,256,105);moisture=self._grid(cx,cz,256,106)
         heights=[self._height(continental[i],coarse[i],detail[i],rivers[i]) for i in range(256)]
         kinds=[self._kind(heights[i],heat[i],moisture[i],rivers[i],continental[i]) for i in range(256)]
-        chunk=ChunkBlocks(low,encoder.height);floor=max(0,(min(heights)-4-low)//16);bottom=low+floor*16;raw={}
+        chunk=ChunkBlocks(low,encoder.height)
+        floor=max(0,(min(heights)-4-low)//16)
+        bottom=low+floor*16
+        raw=[None]*(encoder.height//16)
+        runs, plant_codes = self._runs, self._plant_codes
         for si in range(floor):
             rock = self.geology['deepslate'] if low + 16*si < self.rock_boundary else m['stone']
             chunk.fill_section(si,rock)
@@ -416,37 +408,48 @@ class LandscapeGenerator:
             base=bytearray(4096);base[:256]=b'\1'*256
             rock = self.geology['deepslate'] if low < self.rock_boundary else m['stone']
             chunk.set_section(0,(rock,m['bedrock']),base)
-        def data(si):
-            result=raw.get(si)
-            if result is None:result=raw[si]=bytearray(4096)
-            return result
-        def column(x,z,start,end,code):
+        def column(index,start,end,code):
             start=max(start,bottom);end=min(end,high)
+            run=runs[code]
             while start<=end:
-                si,ly=divmod(start-low,16);count=min(16-ly,end-start+1);at=(ly*16+z)*16+x
-                data(si)[at:at+count*256:256]=self._runs[code][:count];start+=count
-        def put(x,y,z,code,air=False):
-            if not(0<=x<16 and 0<=z<16 and bottom<=y<=high):return
-            si,ly=divmod(y-low,16);section=data(si);at=(ly*16+z)*16+x
-            if not air or section[at] in self._plant_codes:section[at]=code
+                si,ly=divmod(start-low,16)
+                count=min(16-ly,end-start+1)
+                section=raw[si]
+                if section is None:
+                    section=raw[si]=bytearray(4096)
+                at=(ly<<8)+index
+                section[at:at+(count<<8):256]=run[:count]
+                start+=count
+        def put(index,y,code,air=False):
+            if not bottom<=y<=high:return
+            si,ly=divmod(y-low,16)
+            section=raw[si]
+            if section is None:
+                section=raw[si]=bytearray(4096)
+            at=(ly<<8)+index
+            if not air or section[at] in plant_codes:section[at]=code
         def nearby_height(wx,wz):
             lx,lz=wx-x0,wz-z0
             return heights[lz*16+lx] if 0<=lx<16 and 0<=lz<16 else self.height_at(wx,wz)
-        for z in range(16):
-            for x in range(16):
-                i=z*16+x;wx,wz=x0+x,z0+z;h,kind=heights[i],kinds[i];surface=self._surface(wx,wz,h,kind)
-                soil=self._soil(h,kind)
-                column(x,z,bottom,h-4,codes['stone']);column(x,z,h-3,h,codes[soil]);put(x,h,z,codes[surface])
-                if kind==DESERT:put(x,h-4,z,codes['sandstone'])
-                column(x,z,h+1,self.sea_level,codes['water'])
-                if h==self.sea_level or kind==SWAMP:
-                    plant=self._shore_plant(wx,wz,h,kind,surface,nearby_height)
-                    if plant is not None:
-                        name,start,count=plant
-                        column(x,z,start,start+count-1,codes[name])
-                else:
-                    decor,height=self._decor(wx,wz,h,kind)
-                    if decor:column(x,z,h+1,h+height,codes[decor])
+        sea = self.sea_level
+        stone, water = codes['stone'], codes['water']
+        for i,(h,kind) in enumerate(zip(heights,kinds)):
+            wx,wz=x0+(i&15),z0+(i>>4)
+            surface=self._surface(wx,wz,h,kind)
+            soil=self._soil(h,kind)
+            column(i,bottom,h-4,stone)
+            column(i,h-3,h-1,codes[soil])
+            put(i,h,codes[surface])
+            if kind==DESERT:put(i,h-4,codes['sandstone'])
+            if h<sea:column(i,h+1,sea,water)
+            if h==sea or kind==SWAMP:
+                plant=self._shore_plant(wx,wz,h,kind,surface,nearby_height)
+                if plant is not None:
+                    name,start,count=plant
+                    column(i,start,start+count-1,codes[name])
+            else:
+                decor,height=self._decor(wx,wz,h,kind)
+                if decor:column(i,h+1,h+height,codes[decor])
         if self.caves:
             self._carve(chunk,cx,cz,bottom,heights,kinds,column)
         if self.surface_details:
@@ -460,7 +463,7 @@ class LandscapeGenerator:
                         stack = detail.stack(self, wx, wz, ground)
                         if stack is not None:
                             for y, code in enumerate(stack, ground + 1):
-                                put(x, y, z, code)
+                                put(z*16+x, y, code)
         for tx,tz,base,tree,(trunk,crown) in self._trees(x0,x0+15,z0,z0+15):
             x,z=tx-x0,tz-z0
             leaves,log=codes[tree+'_leaves'],codes[tree+'_log']
@@ -469,13 +472,17 @@ class LandscapeGenerator:
                 for dx,dz in _crown_offsets(radius):
                     lx,lz=x+ox+dx,z+oz+dz
                     if 0<=lx<16 and 0<=lz<16 and y>heights[lz*16+lx]:
-                        put(lx,y,lz,leaves,True)
+                        put(lz*16+lx,y,leaves,True)
             for dy,(dx,dz) in enumerate(trunk,1):
                 lx,lz,y=x+dx,z+dz,base+dy
                 if 0<=lx<16 and 0<=lz<16 and y>heights[lz*16+lx]:
-                    put(lx,y,lz,log)
-        if not floor:data(0)[:256]=self._runs[codes['bedrock']][:1]*256
-        for si,section in raw.items():chunk.set_section(si,self._palette,section,fluid_states=(m['water'],))
+                    put(lz*16+lx,y,log)
+        if not floor:
+            if raw[0] is None:raw[0]=bytearray(4096)
+            raw[0][:256]=runs[codes['bedrock']][:1]*256
+        fluid_states=(m['water'],)
+        for si,section in enumerate(raw):
+            if section is not None:chunk.set_section(si,self._palette,section,fluid_states=fluid_states)
         geology.decorate(self,chunk,cx,cz)
         if self.caves:
             self._region(x0,z0)
@@ -487,6 +494,8 @@ class LandscapeGenerator:
                         half = cave_shapes.seam_half_height(x-lx,z-lz)
                         for y in range(max(low+1,py-half),min(high,py+half)+1):
                             if chunk.get_block(x,y,z) in hosts:chunk.set_block(x,y,z,rock)
+        if self.structures:
+            structures.decorate_chunk(self,chunk,cx,cz)
         biome_cells=[]
         for z in (2,6,10,14):
             for x in (2,6,10,14):biome_cells.append(encoder.biome_ids['minecraft:'+_BIOMES[kinds[z*16+x]]])
