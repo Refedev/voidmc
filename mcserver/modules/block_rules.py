@@ -484,13 +484,26 @@ class BlockInteractionRules(BlockRay):
                 look=(-math.sin(yawr)*math.cos(pitchr),-math.sin(pitchr),math.cos(yawr)*math.cos(pitchr))
                 axis=max(range(3),key=lambda i:abs(look[i]));towards=(('east' if look[0]>0 else 'west'),('up' if look[1]>0 else 'down'),('south' if look[2]>0 else 'north'))[axis]
                 facing=OPPOSITE[towards]
+            if block.name=='observer':facing=towards
             if block.name=='hopper':facing='down' if face in (0,1) else NAMES[face^1]
             if block.name=='end_rod' or block.name.endswith('lightning_rod'):facing=NAMES[face]
-            if block.name=='ladder' or 'wall_torch' in block.name:
+            if block.name in ('ladder','tripwire_hook') or 'wall_torch' in block.name:
                 if face<2:raise PlanRejected('wall attachment requires a horizontal face')
                 facing=NAMES[face]
             if block.name.endswith('_trapdoor'):facing=NAMES[face] if face>=2 else OPPOSITE[forward]
             if facing in values:changes['facing']=facing
+        if block.name=='crafter' and 'orientation' in props:
+            yawr,pitchr=math.radians(yaw),math.radians(pitch)
+            look=(-math.sin(yawr)*math.cos(pitchr),-math.sin(pitchr),math.cos(yawr)*math.cos(pitchr))
+            axis=max(range(3),key=lambda i:abs(look[i]));towards=(('east' if look[0]>0 else 'west'),('up' if look[1]>0 else 'down'),('south' if look[2]>0 else 'north'))[axis]
+            if towards=='up':orient=f"down_{forward}"
+            elif towards=='down':orient=f"up_{OPPOSITE[forward]}"
+            else:orient=f"{OPPOSITE[towards]}_up"
+            changes['orientation']=orient
+        if block.name=='bell' and 'attachment' in props:
+            if face==1:changes['attachment']='floor';changes['facing']=forward
+            elif face==0:changes['attachment']='ceiling';changes['facing']=forward
+            else:changes['attachment']='single_wall';changes['facing']=NAMES[face]
         if 'half' in props and props['half'] in ('top','bottom'):
             changes['half']='top' if face==0 or (face>=2 and cursor[1]>.5) else 'bottom'
         if self.slab(block):changes['type']='top' if face==0 or (face>=2 and cursor[1]>.5) else 'bottom'

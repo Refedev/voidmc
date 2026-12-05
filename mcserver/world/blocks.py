@@ -216,10 +216,12 @@ class ChunkBlocks:
         self._biomes[si]=changed;return True
 
     def _position(self, x, y, z):
-        if any(type(v) is not int for v in (x, y, z)) or not (0 <= x < 16 and 0 <= z < 16 and self.min_y <= y < self.min_y+self.height):
+        if type(x) is not int or type(y) is not int or type(z) is not int or not (
+            0 <= x < 16 and 0 <= z < 16 and self.min_y <= y < self.min_y + self.height
+        ):
             raise ValueError("block is outside chunk/dimension bounds")
-        si, ly = divmod(y-self.min_y, 16)
-        return si, (ly*16+z)*16+x
+        si, ly = divmod(y - self.min_y, 16)
+        return si, (ly << 8) + (z << 4) + x
 
     def get_block(self, x, y, z):
         si, index = self._position(x, y, z)

@@ -873,3 +873,52 @@ class PlayServerLinks(Packet):
                 w.write_bool(True).write_varint(label).write_string(url)
             else:
                 w.write_bool(False).write_bytes(encode_network_nbt(coerce_text_node(label))).write_string(url)
+
+
+# ===================================================================== VEHICLES
+@register(State.PLAY, Direction.SERVERBOUND, "vehicle_move")
+@dataclass(frozen=True, slots=True)
+class ServerboundVehicleMove(Packet):
+    LOG_LEVEL = TRACE
+    x: float
+    y: float
+    z: float
+    yaw: float
+    pitch: float
+    on_ground: bool = False
+
+    @classmethod
+    def read(cls, r: PacketReader) -> "ServerboundVehicleMove":
+        x = r.read_double()
+        y = r.read_double()
+        z = r.read_double()
+        yaw = r.read_float()
+        pitch = r.read_float()
+        on_ground = r.read_bool() if r.remaining() else False
+        return cls(x, y, z, yaw, pitch, on_ground)
+
+
+@register(State.PLAY, Direction.CLIENTBOUND, "vehicle_move")
+@dataclass(frozen=True, slots=True)
+class ClientboundVehicleMove(Packet):
+    LOG_LEVEL = TRACE
+    x: float
+    y: float
+    z: float
+    yaw: float
+    pitch: float
+
+    def write(self, w: PacketWriter) -> None:
+        w.write_double(self.x).write_double(self.y).write_double(self.z).write_float(self.yaw).write_float(self.pitch)
+
+
+@register(State.PLAY, Direction.SERVERBOUND, "steer_boat")
+@dataclass(frozen=True, slots=True)
+class SteerBoat(Packet):
+    LOG_LEVEL = TRACE
+    left_paddle: bool
+    right_paddle: bool
+
+    @classmethod
+    def read(cls, r: PacketReader) -> "SteerBoat":
+        return cls(r.read_bool(), r.read_bool())

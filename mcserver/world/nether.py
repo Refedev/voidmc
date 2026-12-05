@@ -9,6 +9,7 @@ from ..interaction_data import interaction_data
 from .biomes import BiomeSection
 from .blocks import ChunkBlocks
 from .noise import lattice_chunk, lattice_sample
+from . import nether_fortress
 from .nether_features import CRIMSON, WARPED, WASTES, VALLEY, DELTAS, Decoration
 
 
@@ -68,14 +69,15 @@ class NetherGenerator:
     """Generate a seeded, horizontally sampled Nether with bounded immutable column metadata."""
     is_flat = False
     sea_level = 32
-    __slots__ = ('_seed', 'materials', '_states', '_fluid_states', '_samples')
+    __slots__ = ('_seed', 'structures', 'materials', '_states', '_fluid_states', '_samples')
 
-    def __init__(self, seed=42, *, sample_cache_bytes=16*1024, sample_cache_entries=8):
+    def __init__(self, seed=42, *, sample_cache_bytes=16*1024, sample_cache_entries=8, structures=True):
         if type(seed) is not int:
             raise ValueError('seed must be an integer')
         if any(type(value) is not int or value < 0 for value in (sample_cache_bytes, sample_cache_entries)):
             raise ValueError('nonnegative column cache bounds required')
         self._seed = seed & 0xffffffff
+        self.structures = bool(structures)
         self.materials, self._states = _palette()
         self._fluid_states = (self.materials['lava'], self.materials['falling_lava'])
         self._samples = ByteCache(sample_cache_bytes,sample_cache_entries) if sample_cache_bytes and sample_cache_entries else None
@@ -247,6 +249,8 @@ class NetherGenerator:
         states = self._states
         if not 0 <= y <= _BEDROCK_ROOF:
             return 0
+        if self.structures and (fort_state := nether_fortress.block_at(self, x, y, z)) is not None:
+            return fort_state
         if y in (0,_BEDROCK_ROOF):
             return states[_BEDROCK]
         roll = self._hash(x,z,317)
@@ -353,6 +357,8 @@ class NetherGenerator:
             section = raw[si*4096:(si+1)*4096]
             if section.count(0) != 4096:
                 chunk.set_section(si,self._states,section,fluid_states=self._fluid_states)
+        if self.structures:
+            nether_fortress.decorate_chunk(self, chunk, cx, cz)
         biome_ids = [encoder.biome_ids['minecraft:'+BIOMES[kind]] for kind in columns.biomes]
         chunk.set_biomes(BiomeSection(biome_ids*4))
         return chunk

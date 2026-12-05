@@ -1,10 +1,11 @@
-"""Opt-in 26.1 Villager & Wandering Trader trading UI (`merchant`, menu ID 19)."""
+"""Opt-in 26.1 Villager & Wandering Trader trading UI (`merchant`, menu ID 19) with all 13 professions."""
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
 import math
 import random
+import time
 
 from ..events import (
     EntityDeathEvent,
@@ -33,23 +34,130 @@ from .inventory import InventoryClicks, prepare_drops, snapshot
 
 MERCHANT_MENU_ID = 19
 
-_DEFAULT_VILLAGER_OFFERS: tuple[tuple[str, int, str | None, int, str, int, int, int], ...] = (
-    ("wheat", 20, None, 0, "emerald", 1, 16, 2),
-    ("coal", 15, None, 0, "emerald", 1, 16, 2),
-    ("iron_ingot", 4, None, 0, "emerald", 1, 12, 5),
-    ("emerald", 1, None, 0, "bread", 6, 16, 1),
-    ("emerald", 1, None, 0, "arrow", 16, 12, 2),
-    ("emerald", 3, None, 0, "golden_carrot", 3, 12, 5),
-    ("emerald", 5, None, 0, "ender_pearl", 1, 8, 10),
-    ("emerald", 18, None, 0, "diamond_pickaxe", 1, 3, 15),
-)
+_LEVEL_THRESHOLDS = (0, 10, 70, 150, 250)
+_RANK_TITLES = ("Novice", "Apprentice", "Journeyman", "Expert", "Master")
 
-_DEFAULT_WANDERING_OFFERS: tuple[tuple[str, int, str | None, int, str, int, int, int], ...] = (
+WORKSTATION_PROFESSIONS: dict[str, str] = {
+    "composter": "farmer",
+    "lectern": "librarian",
+    "blast_furnace": "armorer",
+    "grindstone": "weaponsmith",
+    "smithing_table": "toolsmith",
+    "fletching_table": "fletcher",
+    "smoker": "butcher",
+    "brewing_stand": "cleric",
+    "loom": "shepherd",
+    "stonecutter": "mason",
+    "cartography_table": "cartographer",
+    "barrel": "fisherman",
+    "cauldron": "leatherworker",
+}
+
+# Tuple per offer: (in1, c1, in2, c2, out, oc, max_uses, xp[, ench_spec])
+# ench_spec when out == "enchanted_book": (ench_name, level)
+_PROFESSION_TIERS: dict[str, tuple[tuple[tuple, ...], ...]] = {
+    "farmer": (
+        (("wheat", 20, None, 0, "emerald", 1, 16, 2), ("potato", 26, None, 0, "emerald", 1, 16, 2), ("emerald", 1, None, 0, "bread", 6, 16, 1)),
+        (("pumpkin", 6, None, 0, "emerald", 1, 12, 10), ("emerald", 1, None, 0, "pumpkin_pie", 4, 12, 5), ("emerald", 1, None, 0, "apple", 4, 16, 5)),
+        (("melon", 4, None, 0, "emerald", 1, 12, 20), ("emerald", 3, None, 0, "cookie", 18, 12, 10)),
+        (("emerald", 1, None, 0, "cake", 1, 12, 15), ("emerald", 1, None, 0, "suspicious_stew", 1, 12, 15)),
+        (("emerald", 3, None, 0, "golden_carrot", 3, 12, 30), ("emerald", 4, None, 0, "melon_slice", 8, 12, 30)),
+    ),
+    "librarian": (
+        (("paper", 24, None, 0, "emerald", 1, 16, 2), ("emerald", 9, None, 0, "bookshelf", 1, 12, 1), ("emerald", 14, "book", 1, "enchanted_book", 1, 12, 2, ("minecraft:unbreaking", 2))),
+        (("book", 4, None, 0, "emerald", 1, 12, 10), ("emerald", 1, None, 0, "lantern", 1, 12, 5), ("emerald", 18, "book", 1, "enchanted_book", 1, 12, 10, ("minecraft:efficiency", 3))),
+        (("emerald", 4, None, 0, "glass", 4, 12, 10), ("emerald", 1, None, 0, "compass", 1, 12, 10), ("emerald", 22, "book", 1, "enchanted_book", 1, 12, 20, ("minecraft:protection", 3))),
+        (("emerald", 5, None, 0, "clock", 1, 12, 15), ("emerald", 24, "book", 1, "enchanted_book", 1, 12, 25, ("minecraft:fortune", 2))),
+        (("emerald", 20, None, 0, "name_tag", 1, 12, 30), ("emerald", 26, "book", 1, "enchanted_book", 1, 12, 30, ("minecraft:mending", 1))),
+    ),
+    "armorer": (
+        (("coal", 15, None, 0, "emerald", 1, 16, 2), ("emerald", 5, None, 0, "iron_helmet", 1, 12, 1), ("emerald", 9, None, 0, "iron_chestplate", 1, 12, 1)),
+        (("iron_ingot", 4, None, 0, "emerald", 1, 12, 10), ("emerald", 36, None, 0, "bell", 1, 12, 5), ("emerald", 4, None, 0, "iron_boots", 1, 12, 5)),
+        (("lava_bucket", 1, None, 0, "emerald", 1, 12, 20), ("diamond", 1, None, 0, "emerald", 1, 12, 20), ("emerald", 5, None, 0, "shield", 1, 12, 10)),
+        (("emerald", 14, None, 0, "iron_leggings", 1, 12, 15), ("emerald", 12, None, 0, "chainmail_chestplate", 1, 12, 15)),
+        (("emerald", 22, None, 0, "diamond_helmet", 1, 3, 30), ("emerald", 32, None, 0, "diamond_chestplate", 1, 3, 30)),
+    ),
+    "weaponsmith": (
+        (("coal", 15, None, 0, "emerald", 1, 16, 2), ("emerald", 7, None, 0, "iron_sword", 1, 12, 1), ("emerald", 3, None, 0, "iron_axe", 1, 12, 1)),
+        (("iron_ingot", 4, None, 0, "emerald", 1, 12, 10), ("emerald", 36, None, 0, "bell", 1, 12, 5)),
+        (("flint", 24, None, 0, "emerald", 1, 12, 20), ("emerald", 8, None, 0, "iron_sword", 1, 12, 15)),
+        (("diamond", 1, None, 0, "emerald", 1, 12, 30), ("emerald", 15, None, 0, "diamond_axe", 1, 3, 15)),
+        (("emerald", 16, None, 0, "diamond_sword", 1, 3, 30),),
+    ),
+    "toolsmith": (
+        (("coal", 15, None, 0, "emerald", 1, 16, 2), ("emerald", 1, None, 0, "iron_shovel", 1, 12, 1)),
+        (("iron_ingot", 4, None, 0, "emerald", 1, 12, 10), ("emerald", 36, None, 0, "bell", 1, 12, 5)),
+        (("flint", 30, None, 0, "emerald", 1, 12, 20), ("emerald", 4, None, 0, "iron_pickaxe", 1, 12, 10)),
+        (("diamond", 1, None, 0, "emerald", 1, 12, 30), ("emerald", 10, None, 0, "diamond_shovel", 1, 3, 15)),
+        (("emerald", 18, None, 0, "diamond_pickaxe", 1, 3, 30), ("emerald", 14, None, 0, "diamond_axe", 1, 3, 30)),
+    ),
+    "fletcher": (
+        (("stick", 32, None, 0, "emerald", 1, 16, 2), ("emerald", 1, None, 0, "arrow", 16, 12, 1)),
+        (("flint", 26, None, 0, "emerald", 1, 12, 10), ("emerald", 2, None, 0, "bow", 1, 12, 5)),
+        (("string", 14, None, 0, "emerald", 1, 16, 20), ("emerald", 3, None, 0, "crossbow", 1, 12, 10)),
+        (("feather", 24, None, 0, "emerald", 1, 16, 30), ("emerald", 1, "gravel", 10, "flint", 10, 12, 15)),
+        (("emerald", 2, "arrow", 5, "spectral_arrow", 5, 12, 30),),
+    ),
+    "butcher": (
+        (("porkchop", 7, None, 0, "emerald", 1, 16, 2), ("chicken", 14, None, 0, "emerald", 1, 16, 2)),
+        (("coal", 15, None, 0, "emerald", 1, 16, 2), ("emerald", 1, None, 0, "cooked_porkchop", 5, 16, 5), ("emerald", 1, None, 0, "cooked_chicken", 8, 16, 5)),
+        (("beef", 10, None, 0, "emerald", 1, 12, 20), ("emerald", 1, None, 0, "cooked_beef", 5, 16, 10)),
+        (("dried_kelp_block", 10, None, 0, "emerald", 1, 12, 30),),
+        (("sweet_berries", 10, None, 0, "emerald", 1, 12, 30),),
+    ),
+    "cleric": (
+        (("rotten_flesh", 32, None, 0, "emerald", 1, 16, 2), ("emerald", 1, None, 0, "redstone", 2, 12, 1)),
+        (("gold_ingot", 3, None, 0, "emerald", 1, 12, 10), ("emerald", 1, None, 0, "lapis_lazuli", 1, 12, 5)),
+        (("emerald", 4, None, 0, "glowstone", 1, 12, 10),),
+        (("emerald", 5, None, 0, "ender_pearl", 1, 12, 15),),
+        (("emerald", 3, None, 0, "experience_bottle", 1, 12, 30),),
+    ),
+    "shepherd": (
+        (("white_wool", 18, None, 0, "emerald", 1, 16, 2), ("emerald", 2, None, 0, "shears", 1, 12, 1)),
+        (("emerald", 1, None, 0, "white_wool", 1, 16, 5), ("emerald", 1, None, 0, "white_bed", 1, 12, 5)),
+        (("emerald", 2, None, 0, "painting", 3, 12, 15),),
+        (("emerald", 3, None, 0, "white_bed", 2, 12, 15),),
+        (("emerald", 4, None, 0, "painting", 4, 12, 30),),
+    ),
+    "mason": (
+        (("clay_ball", 10, None, 0, "emerald", 1, 16, 2), ("emerald", 1, None, 0, "brick", 10, 16, 1)),
+        (("stone", 20, None, 0, "emerald", 1, 16, 10), ("emerald", 1, None, 0, "stone_bricks", 4, 16, 5)),
+        (("granite", 16, None, 0, "emerald", 1, 16, 20), ("diorite", 16, None, 0, "emerald", 1, 16, 20), ("andesite", 16, None, 0, "emerald", 1, 16, 20)),
+        (("quartz", 12, None, 0, "emerald", 1, 12, 30),),
+        (("emerald", 1, None, 0, "quartz_pillar", 1, 12, 30),),
+    ),
+    "cartographer": (
+        (("paper", 24, None, 0, "emerald", 1, 16, 2), ("emerald", 7, None, 0, "map", 1, 12, 1)),
+        (("glass_pane", 11, None, 0, "emerald", 1, 16, 10), ("emerald", 13, "compass", 1, "map", 1, 12, 5)),
+        (("compass", 1, None, 0, "emerald", 1, 12, 20),),
+        (("emerald", 7, None, 0, "item_frame", 1, 12, 15),),
+        (("emerald", 12, None, 0, "map", 1, 12, 30),),
+    ),
+    "fisherman": (
+        (("string", 20, None, 0, "emerald", 1, 16, 2), ("emerald", 2, None, 0, "campfire", 1, 12, 1), ("emerald", 1, "cod", 6, "cod", 6, 16, 1)),
+        (("coal", 10, None, 0, "emerald", 1, 16, 10), ("cod", 15, None, 0, "emerald", 1, 16, 10)),
+        (("salmon", 13, None, 0, "emerald", 1, 16, 20), ("emerald", 6, None, 0, "fishing_rod", 1, 12, 10)),
+        (("tropical_fish", 6, None, 0, "emerald", 1, 12, 30),),
+        (("pufferfish", 4, None, 0, "emerald", 1, 12, 30),),
+    ),
+    "leatherworker": (
+        (("leather", 6, None, 0, "emerald", 1, 16, 2), ("emerald", 3, None, 0, "leather_chestplate", 1, 12, 1)),
+        (("flint", 26, None, 0, "emerald", 1, 12, 10), ("emerald", 4, None, 0, "leather_boots", 1, 12, 5)),
+        (("emerald", 5, None, 0, "leather_helmet", 1, 12, 10),),
+        (("emerald", 6, None, 0, "leather_horse_armor", 1, 12, 15),),
+        (("emerald", 6, None, 0, "saddle", 1, 12, 30),),
+    ),
+}
+
+_PROFESSION_NAMES = tuple(_PROFESSION_TIERS)
+
+_DEFAULT_WANDERING_OFFERS: tuple[tuple, ...] = (
     ("emerald", 5, None, 0, "oak_sapling", 1, 8, 1),
     ("emerald", 4, None, 0, "slime_ball", 1, 5, 1),
     ("emerald", 6, None, 0, "blue_ice", 1, 6, 1),
     ("emerald", 5, None, 0, "ender_pearl", 1, 5, 1),
     ("emerald", 2, None, 0, "glowstone", 1, 5, 1),
+    ("emerald", 1, None, 0, "moss_block", 2, 5, 1),
 )
 
 
@@ -81,6 +189,10 @@ class _MerchantData:
     level: int = 1
     xp: int = 0
     is_regular: bool = True
+    profession: str | None = None
+    last_restock_time: float = 0.0
+    last_restock_day: int = -1
+    custom_offers: bool = False
 
 
 @dataclass(slots=True, eq=False)
@@ -132,7 +244,7 @@ class _MerchantPlan(InventoryClicks):
 
 
 class TradingModule:
-    """Villager and Wandering Trader menu, offer selection, and atomic trades."""
+    """Villager and Wandering Trader menu, 13 professions, level-ups, restock & atomic trades."""
 
     def __init__(
         self,
@@ -152,7 +264,9 @@ class TradingModule:
         self.write_timeout = float(write_timeout)
         self._context = None
         self._active = False
+        self._interactions = None
         self._merchants: dict[object, _MerchantData] = {}
+        self._professions: dict[object, str] = {}
         self._sessions: dict[object, _MerchantSession] = {}
         self._watchers: list = []
 
@@ -162,6 +276,9 @@ class TradingModule:
             raise ValueError("install matching PlayerInventoryModule first")
         if not self.entities._active or self.entities.server is not context.server:
             raise ValueError("install matching LivingEntitiesModule first")
+        from ..interaction_data import interaction_data
+
+        self._interactions = interaction_data()
         self._context = context
         self._active = True
         context.provide("trading", self)
@@ -185,6 +302,7 @@ class TradingModule:
         self._active = False
         self._unwatch()
         self._merchants.clear()
+        self._professions.clear()
         self._sessions.clear()
         self._context = None
 
@@ -201,6 +319,7 @@ class TradingModule:
 
     def _on_entity_removed(self, entity) -> None:
         self._merchants.pop(entity, None)
+        self._professions.pop(entity, None)
 
     def _live(self, player) -> bool:
         return (
@@ -239,37 +358,133 @@ class TradingModule:
             await player.connection.close()
             return False
 
+    def _build_offer(self, row: tuple) -> _MutableOffer | None:
+        in1, c1, in2, c2, out_n, oc, max_u, xp, *extra = row
+        data = self.inventory.data
+        try:
+            in1_id = data.item_id(in1)
+            out_id = data.item_id(out_n)
+            in2_id = data.item_id(in2) if in2 is not None else None
+        except ValueError:
+            return None
+        output = ItemStack(out_id, oc)
+        if extra and self._context is not None:
+            ench_name, ench_lvl = extra[0]
+            eid = self._context.server.registries.index_of("minecraft:enchantment", ench_name)
+            if eid >= 0:
+                output = output.with_stored_enchantments(((eid, ench_lvl),))
+        return _MutableOffer(
+            TradeOffer(
+                input1_id=in1_id,
+                input1_count=c1,
+                output=output,
+                input2_id=in2_id,
+                input2_count=c2,
+                max_uses=max_u,
+                xp=xp,
+            )
+        )
+
+    def _detect_workstation_profession(self, entity) -> str | None:
+        if self._interactions is None or entity.instance is None:
+            return None
+        world = entity.instance
+        enc = world.encoder
+        ex, ey, ez = (math.floor(v) for v in entity.position)
+        best_prof = None
+        best_d2 = 100
+        for dy in range(-1, 3):
+            wy = ey + dy
+            if not enc.min_y <= wy < enc.min_y + enc.height:
+                continue
+            for dz in range(-4, 5):
+                for dx in range(-4, 5):
+                    wx, wz = ex + dx, ez + dz
+                    if abs(wx) >= 30_000_000 or abs(wz) >= 30_000_000:
+                        continue
+                    bname = self._interactions.block(world.get_block(wx, wy, wz)).name
+                    prof = WORKSTATION_PROFESSIONS.get(bname)
+                    if prof is not None:
+                        d2 = dx * dx + dy * dy + dz * dz
+                        if d2 < best_d2:
+                            best_d2 = d2
+                            best_prof = prof
+        return best_prof
+
+    def set_profession(self, entity, profession: str) -> None:
+        """Assign a villager profession (`farmer`, `librarian`, `armorer`, etc.)."""
+        prof = profession.removeprefix("minecraft:").lower()
+        if prof not in _PROFESSION_TIERS:
+            raise ValueError(f"unknown villager profession: {profession!r}")
+        self._professions[entity] = prof
+        merchant = self._merchants.get(entity)
+        if merchant is not None and not merchant.custom_offers and merchant.profession != prof:
+            merchant.profession = prof
+            tiers = _PROFESSION_TIERS[prof]
+            merchant.offers = []
+            for lvl in range(merchant.level):
+                for row in tiers[lvl]:
+                    built = self._build_offer(row)
+                    if built is not None:
+                        merchant.offers.append(built)
+
+    def profession_of(self, entity) -> str | None:
+        """Return a villager's assigned or detected profession, or None for wandering traders."""
+        if entity.kind.name != "villager":
+            return None
+        prof = self._professions.get(entity)
+        if prof is not None:
+            return prof
+        merchant = self._merchants.get(entity)
+        if merchant is not None and merchant.profession is not None:
+            return merchant.profession
+        return self._detect_workstation_profession(entity) or _PROFESSION_NAMES[entity.uuid.int % len(_PROFESSION_NAMES)]
+
+    def restock(self, entity) -> bool:
+        """Refill all trade uses for a merchant entity."""
+        merchant = self._merchants.get(entity)
+        if merchant is None:
+            return False
+        for m_offer in merchant.offers:
+            m_offer.uses = 0
+        return True
+
+    def _maybe_auto_restock(self, entity, merchant: _MerchantData) -> None:
+        if not merchant.is_regular:
+            return
+        now = time.monotonic()
+        day_half = -1
+        if entity.instance is not None:
+            day_half = int(entity.instance.time_of_day) // 12000
+        if (day_half >= 0 and day_half != merchant.last_restock_day) or (now - merchant.last_restock_time >= 300.0):
+            for m_offer in merchant.offers:
+                m_offer.uses = 0
+            merchant.last_restock_time = now
+            merchant.last_restock_day = day_half
+
     def _merchant_for(self, entity) -> _MerchantData:
         merchant = self._merchants.get(entity)
         if merchant is not None:
+            self._maybe_auto_restock(entity, merchant)
             return merchant
-        data = self.inventory.data
         is_regular = entity.kind.name == "villager"
-        pool = _DEFAULT_VILLAGER_OFFERS if is_regular else _DEFAULT_WANDERING_OFFERS
-        rng = random.Random(entity.uuid.int)
-        chosen = list(pool) if not is_regular else rng.sample(pool, k=min(6, len(pool)))
-        offers = []
-        for in1, c1, in2, c2, out_n, oc, max_u, xp in chosen:
-            try:
-                in1_id = data.item_id(in1)
-                out_id = data.item_id(out_n)
-                in2_id = data.item_id(in2) if in2 is not None else None
-            except ValueError:
-                continue
-            offers.append(
-                _MutableOffer(
-                    TradeOffer(
-                        input1_id=in1_id,
-                        input1_count=c1,
-                        output=ItemStack(out_id, oc),
-                        input2_id=in2_id,
-                        input2_count=c2,
-                        max_uses=max_u,
-                        xp=xp,
-                    )
-                )
-            )
-        merchant = _MerchantData(offers=offers, is_regular=is_regular)
+        if is_regular:
+            prof = self.profession_of(entity) or "farmer"
+            self._professions[entity] = prof
+            rows = _PROFESSION_TIERS[prof][0]
+        else:
+            prof = None
+            rng = random.Random(entity.uuid.int)
+            rows = rng.sample(_DEFAULT_WANDERING_OFFERS, k=min(5, len(_DEFAULT_WANDERING_OFFERS)))
+        offers = [o for r in rows if (o := self._build_offer(r)) is not None]
+        day_half = int(entity.instance.time_of_day) // 12000 if entity.instance is not None else -1
+        merchant = _MerchantData(
+            offers=offers,
+            is_regular=is_regular,
+            profession=prof,
+            last_restock_time=time.monotonic(),
+            last_restock_day=day_half,
+        )
         self._merchants[entity] = merchant
         return merchant
 
@@ -278,6 +493,8 @@ class TradingModule:
         merchant = _MerchantData(
             offers=[_MutableOffer(o) for o in offers],
             is_regular=entity.kind.name == "villager",
+            profession=self._professions.get(entity),
+            custom_offers=True,
         )
         self._merchants[entity] = merchant
 
@@ -347,7 +564,11 @@ class TradingModule:
         if window is None:
             return False
         merchant = self._merchant_for(entity)
-        title = "Villager" if merchant.is_regular else "Wandering Trader"
+        if merchant.is_regular and merchant.profession:
+            rank = _RANK_TITLES[min(4, max(0, merchant.level - 1))]
+            title = f"{merchant.profession.capitalize()} ({rank})"
+        else:
+            title = "Villager" if merchant.is_regular else "Wandering Trader"
         session = _MerchantSession(
             player=player,
             inventory=self.inventory.inventories[player],
@@ -482,9 +703,20 @@ class TradingModule:
             return False
 
         merchant = session.merchant
+        old_level = merchant.level
         gained_xp = offer.xp * trades_done
         merchant.xp += gained_xp
-        merchant.level = min(5, 1 + merchant.xp // 10)
+        if merchant.is_regular and not merchant.custom_offers and merchant.profession in _PROFESSION_TIERS:
+            while merchant.level < 5 and merchant.xp >= _LEVEL_THRESHOLDS[merchant.level]:
+                tier_rows = _PROFESSION_TIERS[merchant.profession][merchant.level]
+                merchant.level += 1
+                for row in tier_rows:
+                    built = self._build_offer(row)
+                    if built is not None:
+                        merchant.offers.append(built)
+        else:
+            merchant.level = min(5, 1 + merchant.xp // 10)
+        leveled_up = merchant.level > old_level
 
         session.slots[:] = plan.slots[:3]
         inv.slots[9:45] = plan.slots[3:39]
@@ -492,10 +724,8 @@ class TradingModule:
         inv.cursor = plan.cursor
         inv.bump()
 
-        await self._send(
-            player,
-            NamedSound("minecraft:entity.villager.yes", 6, session.entity.position, 1.0, 1.0, 0),
-        )
+        snd = "minecraft:entity.villager.celebrate" if leveled_up else "minecraft:entity.villager.yes"
+        await self._send(player, NamedSound(snd, 6, session.entity.position, 1.0, 1.0, 0))
         await self._send_offers(session)
         await self._sync_session(session)
         await self.inventory._notify_changes(player)
@@ -613,6 +843,7 @@ class TradingModule:
     async def on_entity_death(self, event: EntityDeathEvent) -> None:
         ent = event.entity
         self._merchants.pop(ent, None)
+        self._professions.pop(ent, None)
         for session in tuple(self._sessions.values()):
             if session.entity is ent:
                 await self.close_player(session.player)
@@ -623,4 +854,5 @@ class TradingModule:
         for player in tuple(self._sessions):
             await self.close_player(player, send=False)
         self._merchants.clear()
+        self._professions.clear()
         self._sessions.clear()

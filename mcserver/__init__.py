@@ -1,5 +1,5 @@
 """Small, standard-library-only Minecraft Java framework (26.1)."""
-__version__ = "0.3.0"
+__version__ = "0.6.0"
 
 from .events import AnimalProductEvent
 
@@ -7,13 +7,14 @@ from .events import PlayerSpawnEntityEvent
 
 from .config import ServerConfig
 from .server import Server
+from .workers import ServerWorkers, WorkerLayout
 from .player import Player
 from .world import BiomeSection, LandscapeGenerator, NetherGenerator, EndGenerator, ChunkBlocks, Instance, ChunkGenerator, ChunkEncoder, EmptyGenerator, PlatformGenerator
 from .events import (ChatEvent, CommandEvent, PlayerLoginEvent, PlayerJoinEvent,
                      BlockBreakEvent, BlockPlaceEvent, BlockInteractEvent, PlayerPositionEvent, PlayerViewEvent,
                      PlayerSettingsEvent, PlayerEquipmentEvent, PlayerFlightEvent, PlayerLeaveEvent, PlayerMoveEvent, PacketReceiveEvent, RawPacketEvent)
 
-__all__ = ["BlockInteractEvent", "PlayerPositionEvent", "PlayerViewEvent", "PlayerSettingsEvent", "PlayerEquipmentEvent", "PlayerFlightEvent", "LandscapeGenerator", "NetherGenerator", "EndGenerator", "BlockBreakEvent", "BlockPlaceEvent", "ChunkBlocks", "Server", "ServerConfig", "Player", "Instance", "ChunkGenerator", "ChunkEncoder",
+__all__ = ["BlockInteractEvent", "PlayerPositionEvent", "PlayerViewEvent", "PlayerSettingsEvent", "PlayerEquipmentEvent", "PlayerFlightEvent", "LandscapeGenerator", "NetherGenerator", "EndGenerator", "BlockBreakEvent", "BlockPlaceEvent", "ChunkBlocks", "Server", "ServerConfig", "ServerWorkers", "WorkerLayout", "Player", "Instance", "ChunkGenerator", "ChunkEncoder",
            "EmptyGenerator", "PlatformGenerator", "ChatEvent", "CommandEvent", "PlayerLoginEvent",
            "PlayerJoinEvent", "PlayerLeaveEvent", "PlayerMoveEvent", "PacketReceiveEvent", "RawPacketEvent"]
 
@@ -112,19 +113,31 @@ from .modules.hazards import HazardsModule
 from .modules.throwables import ThrowablesModule
 from .modules.tool_actions import ToolActionsModule
 from .modules.trading import TradingModule
+from .modules.villages import VillagePopulationModule
+from .modules.bosses import BossesModule
+from .modules.crossbows import CrossbowModule
+from .modules.taming import TamingModule
+from .modules.vehicles import VehiclesModule
+from .modules.wildlife import WildlifeSpawningModule
 __all__ += [
     "BossBarHandle",
+    "BossesModule",
     "CactusModule",
     "CommandArg",
     "CommandContext",
     "CommandModule",
     "CommandSpec",
+    "CrossbowModule",
     "FallingBlocksModule",
     "FirePhysicsModule",
     "HazardsModule",
+    "TamingModule",
     "ThrowablesModule",
     "ToolActionsModule",
     "TradingModule",
+    "VehiclesModule",
+    "VillagePopulationModule",
+    "WildlifeSpawningModule",
     "HudModule",
     "MobDefinition",
     "MobRegistryModule",

@@ -267,6 +267,87 @@ class Connection:
             if not self.closing:
                 await self._write_frame(frame)
 
+    async def send_packets(self, packets) -> None:
+        """Encode/compress packets (in parallel when beneficial) and flush with one drain."""
+        if self.closing:
+            return
+        seq = tuple(packets)
+        if not seq:
+            return
+        if len(seq) == 1:
+            await self.send(seq[0])
+            return
+        state = self.state
+        threshold = self.compression_threshold
+        level = self.cfg.compression_level
+        frame_cache = self.server.frame_cache
+        frames: list[bytes | None] = [None] * len(seq)
+        misses: list[tuple[int, Packet, tuple | None]] = []
+        for idx, packet in enumerate(seq):
+            if packet.STATE is not state:
+                raise RuntimeError(
+                    f"{type(packet).__name__} paketi {packet.STATE.name} durumuna ait ama bağlantı {state.name} durumunda"
+                )
+            cache_key = packet.cache_key()
+            key = (threshold, level, cache_key) if cache_key is not None else None
+            cached = frame_cache.get(key) if key is not None else None
+            if cached is not None:
+                frames[idx] = cached
+            else:
+                misses.append((idx, packet, key))
+        workers = self.server.workers
+        should_offload = (
+            len(misses) >= 2
+            and workers.network_enabled
+            and threshold >= 0
+            and (
+                len(misses) >= 8
+                or any(hasattr(p, "section_data") or hasattr(p, "light_data") for _, p, _ in misses)
+            )
+        )
+        if should_offload:
+            encoded = await workers.encode_frames([p for _, p, _ in misses], threshold, level)
+            if self.closing or self.state is not state:
+                return
+            if self.compression_threshold != threshold or self.cfg.compression_level != level:
+                frames = [self._frame_for(p) for p in seq]
+                async with self._send_lock:
+                    if not self.closing and self.state is state:
+                        self.writer.write(b"".join(frames))
+                        await asyncio.wait_for(self.writer.drain(), self.cfg.write_timeout)
+                return
+            for (idx, _, key), (frame, raw_len) in zip(misses, encoded):
+                frames[idx] = frame
+                if key is not None:
+                    frame_cache.put(key, frame, raw_len + len(frame))
+        else:
+            for idx, packet, key in misses:
+                raw = self._encode_packet(packet)
+                if threshold >= 0:
+                    if len(raw) >= threshold:
+                        body = encode_varint(len(raw)) + zlib.compress(raw, level)
+                    else:
+                        body = b"\x00" + raw
+                else:
+                    body = raw
+                frame = encode_varint(len(body)) + body
+                frames[idx] = frame
+                if key is not None:
+                    frame_cache.put(key, frame, len(raw) + len(frame))
+        trace_on = self.log.isEnabledFor(TRACE)
+        total_bytes = 0
+        for packet, frame in zip(seq, frames):
+            raw = self._encode_packet(packet) if trace_on else b""
+            self._log_packet(Direction.CLIENTBOUND, packet.ID, packet, raw)
+            total_bytes += len(frame)
+        self.packets_out += len(seq)
+        self.bytes_out += total_bytes
+        payload = b"".join(frames)
+        async with self._send_lock:
+            if not self.closing and self.state is state:
+                self.writer.write(payload)
+                await asyncio.wait_for(self.writer.drain(), self.cfg.write_timeout)
+
     async def send_bundle(self, packets) -> None:
         """Send Play packets atomically bracketed by bundle_delimiter frames."""
         if self.closing or self.state is not State.PLAY:

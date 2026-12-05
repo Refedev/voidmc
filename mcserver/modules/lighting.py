@@ -12,7 +12,7 @@ from ..events import BlocksChangedEvent, PlayerViewEvent, PlayerLeaveEvent, Play
 from ..log import get_logger
 from ..protocol.packets.light import LightUpdate
 from ..world.light_data import light_data
-from ..world.lighting import CooperativeWork, LightEngine, prepare_chunk,sample_light
+from ..world.lighting import CooperativeWork, LightEngine, LitChunk, prepare_chunk, sample_light
 
 _WRITER = ContextVar('light_writer', default=None)
 log = get_logger('lighting')
@@ -52,8 +52,8 @@ class LightingModule:
     notify(instance, positions) explicitly requests live relighting.
     """
     def __init__(self, *instances, max_instances=64, max_pending=64, max_waiters=256,
-                 max_dirty=2048, cache_bytes=256*1024, cache_entries=32,
-                 prepared_bytes=256*1024, prepared_entries=64, max_cells=2_000_000,
+                 max_dirty=2048, cache_bytes=8*1024*1024, cache_entries=512,
+                 prepared_bytes=8*1024*1024, prepared_entries=512, max_cells=2_000_000,
                  work_ms=3., coalesce_delay=.05, clock=time.monotonic):
         for name, value, minimum, maximum in (
             ('max_instances', max_instances, 1, 4096), ('max_pending', max_pending, 1, 4096),
@@ -75,6 +75,7 @@ class LightingModule:
         self.prepared = ByteCache(prepared_bytes, prepared_entries)
         self._instances = set()
         self._pending = OrderedDict()
+        self._parallel_inflight = {}
         self._dirty = OrderedDict()
         self._resync = {}
         self._resync_required = set()
@@ -134,6 +135,11 @@ class LightingModule:
             if key[0] is instance:
                 self._pending.pop(key)
                 self._fail(job, RuntimeError('lighting instance detached'))
+        for key, fut in tuple(self._parallel_inflight.items()):
+            if key[0] is instance:
+                self._parallel_inflight.pop(key, None)
+                if not fut.done():
+                    fut.set_exception(RuntimeError('lighting instance detached'))
         for key in tuple(self._dirty):
             if key[0] is instance:
                 self._dirty.pop(key)
@@ -226,6 +232,118 @@ class LightingModule:
                         job.future.cancel()
                 self._wake.set()
 
+    async def chunks(self, instance, coords):
+        """Build a batch of lit chunks, using multi-core workers for unmodified halos."""
+        coord_list = list(coords)
+        if not coord_list:
+            return []
+        for cx, cz in coord_list:
+            if type(cx) is not int or type(cz) is not int:
+                raise ValueError('integer chunk coordinates required')
+        if not self._active or instance.lighting is not self:
+            raise RuntimeError('lighting service is unavailable')
+        if self.worker_error is not None:
+            raise RuntimeError('lighting worker stopped; inspect worker_error and call resume()') from self.worker_error
+
+        workers = self.server.workers
+        spec = None
+        if workers.chunk_enabled:
+            from ..workers import generator_spec
+            spec = generator_spec(instance)
+        if spec is None:
+            return [await self.chunk(instance, cx, cz) for cx, cz in coord_list]
+
+        results = {}
+        await_futures = {}
+        owned = {}
+        to_run = []
+        fallback = []
+        seen = set()
+        modified = instance._modified
+        for cx, cz in coord_list:
+            pos = (cx, cz)
+            if pos in seen:
+                continue
+            seen.add(pos)
+            hit = self.cached(instance, cx, cz)
+            if hit is not None:
+                results[pos] = hit
+                continue
+            key = (instance, cx, cz)
+            inflight = self._parallel_inflight.get(key)
+            if inflight is not None:
+                await_futures[pos] = (self.revision, inflight)
+                continue
+            if key in self._pending:
+                fallback.append(pos)
+                continue
+            if modified and any(
+                (x, z) in modified
+                for x in (cx - 1, cx, cx + 1)
+                for z in (cz - 1, cz, cz + 1)
+            ):
+                fallback.append(pos)
+                continue
+            fut = self._future()
+            self._parallel_inflight[key] = fut
+            owned[key] = fut
+            to_run.append(pos)
+
+        if to_run:
+            rev = self.revision
+            try:
+                built = await workers.build_lit_chunks(spec, to_run, max_cells=self.max_cells)
+                valid = self._active and instance.lighting is self and self.revision == rev
+                for cx, cz, section_data, light_data_raw, heightmaps in built:
+                    pos = (cx, cz)
+                    key = (instance, cx, cz)
+                    lit = LitChunk(section_data, light_data_raw, heightmaps)
+                    fut = owned.pop(key, None)
+                    if self._parallel_inflight.get(key) is fut:
+                        self._parallel_inflight.pop(key, None)
+                    if valid:
+                        self.cache.put(key, lit, lit.byte_size)
+                        results[pos] = lit
+                        if fut is not None and not fut.done():
+                            fut.set_result(lit)
+                    else:
+                        fallback.append(pos)
+                        if fut is not None and not fut.done():
+                            fut.set_result(None)
+            except asyncio.CancelledError:
+                raise
+            except BaseException as exc:
+                summary = _error_summary(exc)
+                for key, fut in owned.items():
+                    if self._parallel_inflight.get(key) is fut:
+                        self._parallel_inflight.pop(key, None)
+                    if not fut.done():
+                        fut.set_exception(summary)
+                owned.clear()
+                raise
+            finally:
+                for key, fut in owned.items():
+                    if self._parallel_inflight.get(key) is fut:
+                        self._parallel_inflight.pop(key, None)
+                    if not fut.done():
+                        fut.set_result(None)
+
+        for pos, (wait_rev, fut) in await_futures.items():
+            lit = await asyncio.shield(fut)
+            if lit is not None and self._active and instance.lighting is self and self.revision == wait_rev:
+                results[pos] = lit
+            else:
+                fallback.append(pos)
+
+        fallback_packets = {}
+        for cx, cz in fallback:
+            fallback_packets[(cx, cz)] = await self.chunk(instance, cx, cz)
+
+        return [
+            results[(cx, cz)].packet(cx, cz) if (cx, cz) in results else fallback_packets[(cx, cz)]
+            for cx, cz in coord_list
+        ]
+
     def _ensure_worker(self):
         if self._active and self.worker_error is None and (self._worker is None or self._worker.done()):
             self._worker = asyncio.create_task(self._run(), name='lighting')
@@ -248,7 +366,8 @@ class LightingModule:
                 key = (instance, x, z)
                 prepared = self.prepared.get(key)
                 if prepared is None:
-                    native = copy.deepcopy(instance._read_blocks(x, z, cache=False))
+                    raw = instance._read_blocks(x, z, cache=False)
+                    native = copy.deepcopy(raw) if (x, z) in instance._modified else raw
                     await work.pause()
                     prepared = await prepare_chunk(native, instance.encoder, self.data, work)
                     self.prepared.put(key, prepared, prepared.byte_size)
@@ -320,6 +439,8 @@ class LightingModule:
         for player in instance.players:
             if player.connection.closing:
                 continue
+            if getattr(player._handler, '_partial_loaded', None) is not None:
+                return True
             tracker = player._handler.tracker
             if tracker.center is None:
                 continue
@@ -484,6 +605,10 @@ class LightingModule:
         for job in self._pending.values():
             self._fail(job, RuntimeError('lighting service closed'))
         self._pending.clear()
+        for fut in self._parallel_inflight.values():
+            if not fut.done():
+                fut.set_exception(RuntimeError('lighting service closed'))
+        self._parallel_inflight.clear()
         task = self._worker
         if task is not None and task is not asyncio.current_task() and _WRITER.get() is not self:
             task.cancel()

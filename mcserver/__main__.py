@@ -27,13 +27,21 @@ def _build_parser(*, use_defaults: bool = True) -> argparse.ArgumentParser:
     ap.add_argument("--port", type=int, default=opt(d.port))
     ap.add_argument("--motd", default=opt(d.motd))
     ap.add_argument("--max-players", type=int, default=opt(d.max_players))
-    ap.add_argument("--view-distance", type=int, default=opt(d.view_distance))
+    ap.add_argument("--view-distance", type=int, default=opt(d.view_distance), help="server view distance in chunks (2..32)")
+    ap.add_argument("--simulation-distance", type=int, default=opt(None), help="simulation distance in chunks (1..32)")
     ap.add_argument("--gamemode", type=int, choices=range(4), default=opt(1))
     ap.add_argument("--compression", type=int, default=opt(d.compression_threshold))
     ap.add_argument("--compression-level", type=int, default=opt(d.compression_level))
-    ap.add_argument("--batch-size", type=int, default=opt(d.chunk_batch_size))
+    ap.add_argument("--batch-size", type=int, default=opt(d.chunk_batch_size), help="chunks per protocol batch (1..64)")
+    ap.add_argument("--chunk-prefetch", type=int, default=opt(d.chunk_prefetch_batches), help="batches prefetched ahead in parallel (0..8)")
     ap.add_argument("--chunk-cache-kib", type=int, default=opt(d.chunk_cache_bytes // 1024))
     ap.add_argument("--frame-cache-kib", type=int, default=opt(d.frame_cache_bytes // 1024))
+    ap.add_argument("--lighting-cache-kib", type=int, default=opt(d.lighting_cache_bytes // 1024))
+    ap.add_argument("--lighting-prepared-kib", type=int, default=opt(d.lighting_prepared_bytes // 1024))
+    ap.add_argument("--cores", type=int, default=opt(d.worker_cores), help="CPU core budget (0 = auto, 1 = single-core inline)")
+    ap.add_argument("--chunk-workers", type=int, default=opt(d.chunk_workers), help="chunk gen/lighting workers (0 = auto)")
+    ap.add_argument("--network-workers", type=int, default=opt(d.network_workers), help="network compression threads (0 = auto)")
+    ap.add_argument("--physics-workers", type=int, default=opt(d.physics_workers), help="physics worker threads (0 = auto)")
     ap.add_argument("--world", choices=("platform", "landscape", "empty"), default=opt("landscape"))
     ap.add_argument("--nether", dest="nether", action="store_true", default=opt(True), help="enable Nether world and portals (default)")
     ap.add_argument("--no-nether", dest="nether", action="store_false", default=opt(True), help="disable Nether world and portals")
@@ -133,12 +141,20 @@ def _resolve_app_config(argv=None) -> AppConfig:
             motd=a.motd,
             max_players=a.max_players,
             view_distance=a.view_distance,
-            simulation_distance=a.view_distance,
+            simulation_distance=(min(a.view_distance, ServerConfig().simulation_distance)
+                                 if a.simulation_distance is None else a.simulation_distance),
             compression_threshold=a.compression,
             compression_level=a.compression_level,
             chunk_batch_size=a.batch_size,
+            chunk_prefetch_batches=a.chunk_prefetch,
             chunk_cache_bytes=a.chunk_cache_kib * 1024,
             frame_cache_bytes=a.frame_cache_kib * 1024,
+            lighting_cache_bytes=a.lighting_cache_kib * 1024,
+            lighting_prepared_bytes=a.lighting_prepared_kib * 1024,
+            worker_cores=a.cores,
+            chunk_workers=a.chunk_workers,
+            network_workers=a.network_workers,
+            physics_workers=a.physics_workers,
             log_level=a.log_level,
             log_dir=a.log_dir,
             file_log_level=a.file_log_level,
@@ -238,18 +254,26 @@ def _resolve_app_config(argv=None) -> AppConfig:
     server_updates = {}
     for src, dst in (
         ("host", "host"), ("port", "port"), ("motd", "motd"), ("max_players", "max_players"),
-        ("view_distance", "view_distance"), ("compression", "compression_threshold"),
+        ("view_distance", "view_distance"), ("simulation_distance", "simulation_distance"),
+        ("compression", "compression_threshold"),
         ("compression_level", "compression_level"), ("batch_size", "chunk_batch_size"),
+        ("chunk_prefetch", "chunk_prefetch_batches"),
+        ("cores", "worker_cores"), ("chunk_workers", "chunk_workers"),
+        ("network_workers", "network_workers"), ("physics_workers", "physics_workers"),
         ("log_level", "log_level"), ("log_dir", "log_dir"), ("file_log_level", "file_log_level"),
     ):
-        if src in explicit:
+        if src in explicit and explicit[src] is not None:
             server_updates[dst] = explicit[src]
-    if "view_distance" in explicit:
-        server_updates["simulation_distance"] = explicit["view_distance"]
+    if "view_distance" in explicit and "simulation_distance" not in explicit:
+        server_updates["simulation_distance"] = min(base.server.simulation_distance, explicit["view_distance"])
     if "chunk_cache_kib" in explicit:
         server_updates["chunk_cache_bytes"] = explicit["chunk_cache_kib"] * 1024
     if "frame_cache_kib" in explicit:
         server_updates["frame_cache_bytes"] = explicit["frame_cache_kib"] * 1024
+    if "lighting_cache_kib" in explicit:
+        server_updates["lighting_cache_bytes"] = explicit["lighting_cache_kib"] * 1024
+    if "lighting_prepared_kib" in explicit:
+        server_updates["lighting_prepared_bytes"] = explicit["lighting_prepared_kib"] * 1024
 
     world_updates = {}
     if "no_platform" in explicit and explicit["no_platform"]:

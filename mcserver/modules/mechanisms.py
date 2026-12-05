@@ -1,4 +1,4 @@
-"""Opt-in redstone & interactive mechanisms: Observer, Dispenser, Dropper, Note Block, Composter, Jukebox, Respawn Anchor & Rails."""
+"""Redstone & interactive mechanisms: Dispenser, Dropper, Crafter, Observer, Copper Bulb, Target, Daylight Detector, Tripwire, Detector Rail, Bell, Note Block, Composter, Jukebox, Respawn Anchor & Rails."""
 from __future__ import annotations
 
 import asyncio
@@ -10,6 +10,7 @@ import time
 from ..deadlines import DeadlineQueue
 from ..events import (
     BlocksChangedEvent,
+    InstanceTimeEvent,
     InventoryChangeEvent,
     InventoryPacketEvent,
     InventoryScreenEvent,
@@ -19,9 +20,11 @@ from ..events import (
     PlayerRespawnEvent,
     PlayerViewEvent,
     PlayerWorldResetEvent,
+    WeatherChangedEvent,
 )
 from ..interaction_data import interaction_data
 from ..protocol import nbt
+from ..protocol.packets.block_events import BlockAction
 from ..protocol.packets.gameplay import (
     BlockAck,
     CloseContainer,
@@ -34,12 +37,49 @@ from ..protocol.packets.gameplay import (
     UseItemOn,
 )
 from ..protocol.packets.play import SystemChat
+from ..protocol.packets.processing import WindowProperty
+from ..protocol.packets.protocol_extra import SetSlotState
+from ..world.crops import crop_rules
 from ..world.durability import damage_stack
+from ..world.recipes import recipe_data
 from .block_interaction import broadcast_block_sound, broadcast_changes
 from .block_rules import DIRECTION, FACES, offset
 from .inventory import InventoryClicks, prepare_drops, snapshot
 
 DISPENSER_MENU_ID = 6
+CRAFTER_MENU_ID = 7
+
+_COPPER_BULBS = frozenset((
+    "copper_bulb",
+    "exposed_copper_bulb",
+    "weathered_copper_bulb",
+    "oxidized_copper_bulb",
+    "waxed_copper_bulb",
+    "waxed_exposed_copper_bulb",
+    "waxed_weathered_copper_bulb",
+    "waxed_oxidized_copper_bulb",
+))
+
+_MOB_BUCKETS: dict[str, str] = {
+    "cod_bucket": "cod",
+    "salmon_bucket": "salmon",
+    "tropical_fish_bucket": "tropical_fish",
+    "pufferfish_bucket": "pufferfish",
+    "tadpole_bucket": "tadpole",
+    "axolotl_bucket": "axolotl",
+}
+
+_FURNACE_NAMES = frozenset(("furnace", "blast_furnace", "smoker"))
+_RECEIVER_BLOCKS = (
+    "dispenser",
+    "dropper",
+    "crafter",
+    "note_block",
+    "powered_rail",
+    "activator_rail",
+    "bell",
+    *_COPPER_BULBS,
+)
 
 _NOTE_INSTRUMENTS = {
     "oak_planks": "bass", "spruce_planks": "bass", "birch_planks": "bass",
@@ -79,6 +119,41 @@ _COMPOST_CHANCES = {
     "cake": 1.0, "pumpkin_pie": 1.0,
 }
 
+_CARDINAL_DIRS = ("north", "south", "east", "west")
+
+
+class _DeviceStorage:
+    """Lightweight hopper/dropper/crafter container adapter backed by MechanismsModule slots."""
+
+    __slots__ = ("owner", "world", "pos", "block_name", "_slots", "anchor", "revision")
+
+    def __init__(self, owner: "MechanismsModule", world, pos: tuple[int, int, int], block_name: str, slots: list) -> None:
+        self.owner = owner
+        self.world = world
+        self.pos = pos
+        self.block_name = block_name
+        self._slots = slots
+        self.anchor = (world, *pos)
+        self.revision = 0
+
+    def input_slots(self):
+        if self.block_name != "crafter":
+            return range(9)
+        disabled = self.owner._crafter_mask(self.world, self.pos)
+        enabled = [i for i in range(9) if not disabled[i]]
+        if not enabled:
+            return ()
+        return sorted(enabled, key=lambda i: (1, self._slots[i].count, i) if self._slots[i] is not None else (0, 0, i))
+
+    def _apply_slots(self, changes) -> None:
+        updated = False
+        for slot, item in changes:
+            self._slots[slot] = item
+            updated = True
+        if updated:
+            self.revision += 1
+            self.owner._notify_storage_change(self.world, self.pos)
+
 
 @dataclass(slots=True, eq=False)
 class _DispenserSession:
@@ -88,6 +163,8 @@ class _DispenserSession:
     instance: object
     position: tuple[int, int, int]
     slots: list
+    kind: str = "dispenser"
+    disabled: list[bool] = field(default_factory=lambda: [False] * 9)
     state: int = 0
     drag: int = -1
     drag_slots: int = 0
@@ -95,11 +172,13 @@ class _DispenserSession:
 
 
 class _DispenserPlan(InventoryClicks):
-    __slots__ = ("slots", "cursor", "state", "drag", "drag_slots", "creative")
+    __slots__ = ("slots", "cursor", "state", "drag", "drag_slots", "creative", "disabled", "is_crafter")
 
     def __init__(self, session: _DispenserSession) -> None:
         inv = session.inventory
         self.creative = session.player.game_mode == 1 if hasattr(session, "player") else inv.creative
+        self.is_crafter = session.kind == "crafter"
+        self.disabled = session.disabled
         self.slots = [*session.slots, *inv.slots[9:45], inv.slots[45]]
         self.cursor = inv.cursor
         self.state = session.state
@@ -112,12 +191,16 @@ class _DispenserPlan(InventoryClicks):
     def quick_move_targets(self, slot: int):
         if slot < 9:
             return range(44, 8, -1)
+        if self.is_crafter:
+            return tuple(i for i in range(9) if not self.disabled[i])
         return range(9)
 
     def hotbar_slot(self, button: int) -> int:
         return 45 if button == 40 else 36 + button
 
     def capacity(self, slot: int, item: ItemStack, data) -> int:
+        if self.is_crafter and slot < 9 and self.disabled[slot]:
+            return 0
         return data.item_stacks[item.item_id]
 
     def bump(self) -> None:
@@ -125,7 +208,7 @@ class _DispenserPlan(InventoryClicks):
 
 
 class MechanismsModule:
-    """Lazy DeadlineQueue-driven Observer, Dispenser, Dropper, Note Block, Composter, Jukebox, Respawn Anchor & Rails."""
+    """Lazy DeadlineQueue-driven Dispenser, Dropper, Crafter, Observer, Copper Bulb, Target, Daylight Detector, Tripwire, Rail, Bell & Workstation mechanisms."""
 
     def __init__(
         self,
@@ -156,14 +239,22 @@ class MechanismsModule:
         self.server = None
         self._active = False
         self._interactions = None
+        self._crops = None
+        self._recipes = None
+        self._block_rules = None
         self.receiver_states: frozenset[int] = frozenset()
+        self.qc_states: frozenset[int] = frozenset()
+        self.contact_chunks: set[tuple[object, int, int]] = set()
         self._dispensers: dict[tuple[object, tuple[int, int, int]], list] = {}
+        self._crafter_disabled: dict[tuple[object, tuple[int, int, int]], list[bool]] = {}
         self._jukeboxes: dict[tuple[object, tuple[int, int, int]], ItemStack] = {}
         self._anchor_spawns: dict[object, tuple[object, tuple[int, int, int]]] = {}
+        self._daylight_detectors: set[tuple[object, tuple[int, int, int]]] = set()
         self._sessions: dict[object, _DispenserSession] = {}
         self._watchers: list = []
 
         self._egg_map: dict[int, str] = {}
+        self._mob_bucket_map: dict[int, str] = {}
         self._disc_ids: frozenset[int] = frozenset()
         self._glowstone_id = -1
         self._bonemeal_id = -1
@@ -173,6 +264,13 @@ class MechanismsModule:
         self._bucket_id = -1
         self._water_bucket_id = -1
         self._lava_bucket_id = -1
+        self._powder_snow_bucket_id = -1
+        self._glass_bottle_id = -1
+        self._potion_id = -1
+        self._honey_bottle_id = -1
+        self._honeycomb_id = -1
+        self._shears_id = -1
+        self._arrow_id = -1
         self._unbreaking = -1
 
     def setup(self, context) -> None:
@@ -186,6 +284,8 @@ class MechanismsModule:
         self.server = server
         self._active = True
         self._interactions = interaction_data()
+        self._crops = crop_rules()
+        self._recipes = recipe_data()
         data = self.inventory.data
 
         def _try_item(name: str) -> int:
@@ -195,11 +295,18 @@ class MechanismsModule:
                 return -1
 
         recv: list[int] = []
-        for bname in ("dispenser", "dropper", "note_block", "powered_rail", "activator_rail"):
+        for bname in _RECEIVER_BLOCKS:
             blk = self._interactions.by_name.get(bname)
             if blk is not None:
                 recv.extend(range(blk.minimum, blk.maximum + 1))
         self.receiver_states = frozenset(recv)
+
+        qc: list[int] = []
+        for bname in ("dispenser", "dropper"):
+            blk = self._interactions.by_name.get(bname)
+            if blk is not None:
+                qc.extend(range(blk.minimum, blk.maximum + 1))
+        self.qc_states = frozenset(qc)
 
         self._glowstone_id = _try_item("glowstone")
         self._bonemeal_id = _try_item("bone_meal")
@@ -209,9 +316,23 @@ class MechanismsModule:
         self._bucket_id = _try_item("bucket")
         self._water_bucket_id = _try_item("water_bucket")
         self._lava_bucket_id = _try_item("lava_bucket")
+        self._powder_snow_bucket_id = _try_item("powder_snow_bucket")
+        self._glass_bottle_id = _try_item("glass_bottle")
+        self._potion_id = _try_item("potion")
+        self._honey_bottle_id = _try_item("honey_bottle")
+        self._honeycomb_id = _try_item("honeycomb")
+        self._shears_id = _try_item("shears")
+        self._arrow_id = _try_item("arrow")
         self._unbreaking = server.registries.index_of("minecraft:enchantment", "minecraft:unbreaking")
 
+        self._mob_bucket_map.clear()
+        for item_name, species in _MOB_BUCKETS.items():
+            iid = _try_item(item_name)
+            if iid >= 0:
+                self._mob_bucket_map[iid] = species
+
         discs = []
+        self._egg_map.clear()
         for iid in range(len(data.item_stacks)):
             iname = data.item_name(iid).removeprefix("minecraft:")
             if iname.startswith("music_disc_"):
@@ -226,8 +347,11 @@ class MechanismsModule:
         context.add_async_cleanup(self.close)
         context.add_cleanup(parent.add_async_cleanup(context.aclose))
         context.add_cleanup(server.observe_instance_removals(self._remove_instance))
+        context.add_cleanup(server.observe_block_commits(self._on_world_commits))
 
         context.on(BlocksChangedEvent, self.on_blocks)
+        context.on(InstanceTimeEvent, self.on_time_event)
+        context.on(WeatherChangedEvent, self.on_weather_event)
         context.on(InventoryPacketEvent, self.on_inventory_packet, priority=-41)
         context.on(InventoryScreenEvent, self.on_screen)
         context.on(InventoryChangeEvent, self.on_inventory_change)
@@ -242,9 +366,13 @@ class MechanismsModule:
         if self.server is not None and getattr(self.server, "_mechanisms", None) is self:
             delattr(self.server, "_mechanisms")
         self._dispensers.clear()
+        self._crafter_disabled.clear()
         self._jukeboxes.clear()
         self._anchor_spawns.clear()
+        self._daylight_detectors.clear()
+        self.contact_chunks.clear()
         self._sessions.clear()
+        self._block_rules = None
         self.server = None
         self._context = None
 
@@ -252,12 +380,16 @@ class MechanismsModule:
         for key in tuple(self.queue.pending):
             if len(key) >= 2 and key[1] is instance:
                 self.queue.discard(key)
-        for key in tuple(self._dispensers):
+        for mapping in (self._dispensers, self._crafter_disabled, self._jukeboxes):
+            for key in tuple(mapping):
+                if key[0] is instance:
+                    mapping.pop(key, None)
+        for key in tuple(self._daylight_detectors):
             if key[0] is instance:
-                self._dispensers.pop(key, None)
-        for key in tuple(self._jukeboxes):
+                self._daylight_detectors.discard(key)
+        for key in tuple(self.contact_chunks):
             if key[0] is instance:
-                self._jukeboxes.pop(key, None)
+                self.contact_chunks.discard(key)
         for pid, (inst, _) in tuple(self._anchor_spawns.items()):
             if inst is instance:
                 self._anchor_spawns.pop(pid, None)
@@ -299,14 +431,337 @@ class MechanismsModule:
         except RuntimeError:
             pass
 
+    def _get_block_rules(self):
+        if self._block_rules is None:
+            from .block_rules import BlockInteractionRules
+
+            self._block_rules = BlockInteractionRules()
+        return self._block_rules
+
+    def _notify_analog(self, world, pos: tuple[int, int, int]) -> None:
+        redstone = getattr(self.server, "_redstone", None)
+        if redstone is not None and redstone._active:
+            redstone.diodes.source_changed(world, pos)
+
+    def _notify_hoppers(self, world, pos: tuple[int, int, int]) -> None:
+        for mod in getattr(self.server, "_container_modules", ()):
+            if mod._active and mod.inventory is self.inventory and mod.service_kind == "hopper":
+                mod.storage_changed((world, *pos))
+
+    def _notify_storage_change(self, world, pos: tuple[int, int, int]) -> None:
+        self._notify_analog(world, pos)
+        self._notify_hoppers(world, pos)
+        if any(s.instance is world and s.position == pos for s in self._sessions.values()):
+            self._schedule("sync_screen", world, pos, 0.01)
+
+    def _on_world_commits(self, world, changes, reset) -> None:
+        if not self._active:
+            return
+        if changes is None:
+            for key in tuple(self.contact_chunks):
+                if key[0] is world and (reset is None or key[1:] == reset):
+                    self.contact_chunks.discard(key)
+            for key in tuple(self._daylight_detectors):
+                if key[0] is world and (reset is None or (key[1][0] // 16, key[1][2] // 16) == reset):
+                    self._daylight_detectors.discard(key)
+            return
+        for x, y, z, st in changes:
+            bname = self._interactions.block(st).name
+            if bname in ("tripwire", "tripwire_hook", "detector_rail"):
+                self.contact_chunks.add((world, x // 16, z // 16))
+            elif bname == "daylight_detector":
+                self._daylight_detectors.add((world, (x, y, z)))
+                self._schedule("daylight", world, (x, y, z), 0.01)
+
+    # ------------------------------------------------------------------ Hopper / Comparator Integration
+    def analog_at(self, world, position: tuple[int, int, int], state: int, name: str) -> int:
+        if name.endswith("copper_bulb"):
+            return 15 if self._interactions.block(state).properties(state).get("lit") else 0
+        if name == "detector_rail":
+            return 15 if self._interactions.block(state).properties(state).get("powered") else 0
+        if name == "jukebox":
+            disc = self._jukeboxes.get((world, position))
+            if disc is not None:
+                return 1 + (disc.item_id % 15)
+            return 1 if self._interactions.block(state).properties(state).get("has_record") else 0
+        if name == "lectern":
+            return 15 if self._interactions.block(state).properties(state).get("has_book") else 0
+        if name == "crafter":
+            slots = self._dispensers.get((world, position))
+            disabled = self._crafter_disabled.get((world, position))
+            score = 0
+            for i in range(9):
+                if (slots is not None and slots[i] is not None) or (disabled is not None and disabled[i]):
+                    score += 1
+            return score
+        if name in ("dispenser", "dropper"):
+            slots = self._dispensers.get((world, position))
+            if not slots:
+                return 0
+            total = 0.0
+            has_any = False
+            stacks = self.inventory.data.item_stacks
+            for item in slots:
+                if item is not None:
+                    has_any = True
+                    max_stack = max(1, stacks[item.item_id])
+                    total += min(item.count, max_stack) / max_stack
+            if not has_any:
+                return 0
+            return min(15, 1 + math.floor(14.0 * total / 9.0))
+        return 0
+
+    def hopper_storage(self, world, position: tuple[int, int, int], name: str, *, create: bool = False):
+        if name not in ("dispenser", "dropper", "crafter"):
+            return None
+        key = (world, position)
+        slots = self._dispensers.get(key)
+        if slots is None:
+            if not create or len(self._dispensers) >= self.max_devices:
+                return None
+            slots = [None] * 9
+            self._dispensers[key] = slots
+        return _DeviceStorage(self, world, position, name, slots)
+
+    def _crafter_mask(self, world, pos: tuple[int, int, int], *, create: bool = False) -> list[bool]:
+        key = (world, pos)
+        mask = self._crafter_disabled.get(key)
+        if mask is None:
+            if not create or len(self._crafter_disabled) >= self.max_devices:
+                return [False] * 9
+            mask = [False] * 9
+            self._crafter_disabled[key] = mask
+        return mask
+
+    # ------------------------------------------------------------------ Power Check
     def power_check(self, world, pos: tuple[int, int, int]) -> None:
-        """Called by RedstoneModule when a dispenser, dropper, note_block, or powered rail sees a signal change."""
+        """Called by RedstoneModule when a registered receiver or QC device sees a signal change."""
         if not self._active or not self._inside(world, pos):
             return
         st = world.get_block(*pos)
         bname = self._interactions.block(st).name
-        if bname in ("dispenser", "dropper", "note_block", "powered_rail", "activator_rail"):
+        if bname in ("dispenser", "dropper", "crafter", "note_block", "powered_rail", "activator_rail", "bell") or bname in _COPPER_BULBS:
             self._schedule("redstone", world, pos, 0.05)
+
+    def _is_powered_device(self, world, pos: tuple[int, int, int], bname: str) -> bool:
+        redstone = getattr(self.server, "_redstone", None)
+        if redstone is None or not redstone._active:
+            return False
+        if redstone.powered_at(world, pos):
+            return True
+        if bname in ("dispenser", "dropper"):
+            above = (pos[0], pos[1] + 1, pos[2])
+            if self._inside(world, above) and redstone.powered_at(world, above):
+                return True
+        return False
+
+    # ------------------------------------------------------------------ Target Block & Entity Contacts
+    async def hit_target(
+        self,
+        world,
+        pos: tuple[int, int, int],
+        hit_pos: tuple[float, float, float],
+        *,
+        is_arrow: bool = True,
+    ) -> None:
+        """Activate a Target block from projectile impact, computing vanilla 1..15 accuracy."""
+        if not self._active or not self._inside(world, pos):
+            return
+        st = world.get_block(*pos)
+        blk = self._interactions.block(st)
+        if blk.name != "target":
+            return
+        bx, by, bz = pos
+        hx, hy, hz = hit_pos
+        dx = abs((hx - bx) - 0.5)
+        dy = abs((hy - by) - 0.5)
+        dz = abs((hz - bz) - 0.5)
+        # Measure offset parallel to whichever block face was struck.
+        if dx >= dy and dx >= dz:
+            dist = max(dy, dz)
+        elif dy >= dx and dy >= dz:
+            dist = max(dx, dz)
+        else:
+            dist = max(dx, dy)
+        strength = max(1, min(15, math.ceil(15.0 * max(0.0, 1.0 - dist / 0.5))))
+        if await self._apply_block(world, pos, st, blk.state(st, power=strength)):
+            self._schedule("target_off", world, pos, 1.0 if is_arrow else 0.4)
+
+    def on_entity_contact(self, actor, kind: str) -> None:
+        """React to player/mob/item/arrow movement in chunks containing tripwires or detector rails."""
+        if not self._active or not self.contact_chunks:
+            return
+        world = actor.instance
+        if world is None or self.server is None or self.server.instances.get(world.name) is not world:
+            return
+        if kind == "player":
+            px, py, pz = actor.position
+            half, height = 0.3, 1.8
+        elif kind == "entities":
+            if getattr(actor, "dead", True):
+                return
+            px, py, pz = actor.position
+            half = max(0.2, actor.kind.width * 0.5)
+            height = max(0.3, actor.kind.height)
+        else:
+            if not getattr(actor, "alive", False):
+                return
+            px, py, pz = actor.position
+            half, height = 0.2, 0.3
+
+        min_x, max_x = math.floor(px - half), math.floor(px + half)
+        min_y, max_y = math.floor(py), math.floor(py + height)
+        min_z, max_z = math.floor(pz - half), math.floor(pz + half)
+
+        has_chunk = False
+        for cx in range(min_x // 16, max_x // 16 + 1):
+            for cz in range(min_z // 16, max_z // 16 + 1):
+                if (world, cx, cz) in self.contact_chunks:
+                    has_chunk = True
+                    break
+            if has_chunk:
+                break
+        if not has_chunk:
+            return
+
+        for bx in range(min_x, max_x + 1):
+            for by in range(min_y, max_y + 1):
+                for bz in range(min_z, max_z + 1):
+                    pos = (bx, by, bz)
+                    if not self._inside(world, pos):
+                        continue
+                    st = world.get_block(*pos)
+                    bname = self._interactions.block(st).name
+                    if bname == "detector_rail":
+                        self._schedule("detector_on", world, pos, 0.01)
+                    elif bname == "tripwire":
+                        self._schedule("tripwire_on", world, pos, 0.01)
+
+    # ------------------------------------------------------------------ Tripwire Scanning
+    async def _set_tripwire_line(self, world, pos: tuple[int, int, int], *, powered: bool | None = None) -> None:
+        st = world.get_block(*pos)
+        blk = self._interactions.block(st)
+        if blk.name not in ("tripwire", "tripwire_hook"):
+            return
+        for dname in _CARDINAL_DIRS:
+            dx, dy, dz = FACES[DIRECTION[dname]]
+            opp_name = FACES[DIRECTION[dname] ^ 1]
+            # Search backwards from pos along -dir for first hook, and forwards along +dir for second hook.
+            hook_a = None
+            hook_b = None
+            if blk.name == "tripwire_hook":
+                facing = blk.properties(st)["facing"]
+                if facing != dname:
+                    continue
+                hook_a = pos
+                span_start = 1
+            else:
+                for step in range(1, 41):
+                    probe = (pos[0] - dx * step, pos[1], pos[2] - dz * step)
+                    if not self._inside(world, probe):
+                        break
+                    pst = world.get_block(*probe)
+                    pblk = self._interactions.block(pst)
+                    if pblk.name == "tripwire_hook" and pblk.properties(pst)["facing"] == dname:
+                        hook_a = probe
+                        break
+                    if pblk.name != "tripwire":
+                        break
+                span_start = 1
+            if hook_a is None:
+                continue
+
+            wire_positions: list[tuple[int, int, int]] = []
+            for step in range(span_start, 42):
+                probe = (hook_a[0] + dx * step, hook_a[1], hook_a[2] + dz * step)
+                if not self._inside(world, probe):
+                    break
+                pst = world.get_block(*probe)
+                pblk = self._interactions.block(pst)
+                if pblk.name == "tripwire":
+                    wire_positions.append(probe)
+                elif pblk.name == "tripwire_hook" and DIRECTION[pblk.properties(pst)["facing"]] == (DIRECTION[dname] ^ 1):
+                    hook_b = probe
+                    break
+                else:
+                    break
+
+            attached = hook_b is not None and len(wire_positions) >= 1
+            pwr = bool(attached and powered) if powered is not None else False
+            hooks = (hook_a, hook_b) if hook_b is not None else (hook_a,)
+            for hp in hooks:
+                hst = world.get_block(*hp)
+                hblk = self._interactions.block(hst)
+                if hblk.name == "tripwire_hook":
+                    want_st = hblk.state(hst, attached=attached, powered=pwr)
+                    await self._apply_block(world, hp, hst, want_st)
+            for wp in wire_positions:
+                wst = world.get_block(*wp)
+                wblk = self._interactions.block(wst)
+                if wblk.name == "tripwire":
+                    await self._apply_block(world, wp, wst, wblk.state(wst, attached=attached, powered=pwr))
+            if attached:
+                return
+
+    # ------------------------------------------------------------------ Daylight Detector
+    def _compute_daylight(self, world, pos: tuple[int, int, int], inverted: bool) -> int:
+        x, y, z = pos
+        top = world.encoder.min_y + world.encoder.height
+        # Simple sky-access check directly above the sensor.
+        for cy in range(y + 1, top):
+            if world.get_block(x, cy, z) != 0:
+                return 15 if inverted else 0
+        tod = int(world.time_of_day) % 24000
+        # Peaks near noon (6000); 0 during night (13500..22500).
+        angle = ((tod - 6000) / 12000.0) * math.pi
+        raw = math.cos(angle) * 15.0
+        weather_mod = self.server.service("weather") if self.server is not None else None
+        if weather_mod is not None and hasattr(weather_mod, "snapshot"):
+            snap = weather_mod.snapshot(world)
+            if snap.thundering:
+                raw -= 5.0
+            elif snap.raining:
+                raw -= 3.0
+        signal = max(0, min(15, round(raw)))
+        return (15 - signal) if inverted else signal
+
+    async def _update_daylight_detector(self, world, pos: tuple[int, int, int]) -> None:
+        if not self._inside(world, pos):
+            self._daylight_detectors.discard((world, pos))
+            return
+        st = world.get_block(*pos)
+        blk = self._interactions.block(st)
+        if blk.name != "daylight_detector":
+            self._daylight_detectors.discard((world, pos))
+            return
+        props = blk.properties(st)
+        target_power = self._compute_daylight(world, pos, bool(props["inverted"]))
+        if props["power"] != target_power:
+            await self._apply_block(world, pos, st, blk.state(st, power=target_power))
+
+    def on_time_event(self, event: InstanceTimeEvent) -> None:
+        if not self._active or not self._daylight_detectors:
+            return
+        world = event.instance
+        for inst, pos in tuple(self._daylight_detectors):
+            if inst is world:
+                self._schedule("daylight", world, pos, 0.05)
+
+    def on_weather_event(self, event: WeatherChangedEvent) -> None:
+        if not self._active or not self._daylight_detectors:
+            return
+        world = event.instance
+        for inst, pos in tuple(self._daylight_detectors):
+            if inst is world:
+                self._schedule("daylight", world, pos, 0.05)
+
+    # ------------------------------------------------------------------ Bell
+    async def _ring_bell(self, world, pos: tuple[int, int, int], st: int, dir_idx: int) -> None:
+        await broadcast_block_sound(world, pos, ("minecraft:block.bell.use", 8, 2.0, 1.0, 48.0))
+        pkt = BlockAction(pos, 1, max(2, min(5, dir_idx)), st)
+        for peer in tuple(world.players):
+            if peer.instance is world and peer.connection.play_joined and not peer.connection.closing:
+                await self._send(peer, pkt)
 
     # ------------------------------------------------------------------ Note Block
     def _note_instrument(self, world, pos: tuple[int, int, int]) -> str:
@@ -335,8 +790,97 @@ class MechanismsModule:
         pitch = 2.0 ** ((note - 12) / 12.0)
         await broadcast_block_sound(world, pos, (f"minecraft:block.note_block.{inst_name}", 3, 3.0, pitch, 48.0))
 
-    # ------------------------------------------------------------------ Dispenser / Dropper
-    def _dispenser_slots(self, world, pos: tuple[int, int, int]) -> list:
+    # ------------------------------------------------------------------ Container Push Helper (Dropper & Crafter)
+    def _push_target_storage(self, world, pos: tuple[int, int, int], name: str):
+        if name == "hopper":
+            for mod in getattr(self.server, "_container_modules", ()):
+                if mod._active and mod.inventory is self.inventory and mod.service_kind == "hopper":
+                    return mod._storage((world, *pos), create=True)
+            return None
+        if name in _FURNACE_NAMES:
+            service = getattr(self.inventory, "_processing_service", None)
+            if service is not None and service._active:
+                return service._machine_at(world, pos, name, create=True)
+            return None
+        if (name == "barrel" or (name.endswith("chest") and name != "ender_chest")) and (
+            service := getattr(self.server, "_chest_containers", None)
+        ):
+            if service._active and service.inventory is self.inventory:
+                positions = (pos,) if name == "barrel" else service._chest_positions(world, pos)
+                if positions is not None:
+                    return service._anchored_menu(world, positions)
+        if name in ("dispenser", "dropper", "crafter"):
+            return self.hopper_storage(world, pos, name, create=True)
+        return None
+
+    def _insert_stack(self, storage, stack: ItemStack, target_slots) -> tuple[list[tuple[int, ItemStack]], int]:
+        changes: list[tuple[int, ItemStack]] = []
+        left = stack.count
+        maximum = self.inventory.data.item_stacks[stack.item_id]
+        for slot in target_slots:
+            existing = storage._slots[slot]
+            if existing is not None and not existing.same_item(stack):
+                continue
+            before = existing.count if existing is not None else 0
+            add = min(left, maximum - before)
+            if add <= 0:
+                continue
+            changes.append((slot, stack.with_count(before + add)))
+            left -= add
+            if not left:
+                break
+        return changes, left
+
+    async def _push_to_front(
+        self, world, front: tuple[int, int, int], front_dir_idx: int, stack: ItemStack
+    ) -> tuple[bool, bool]:
+        """Try pushing `stack` into a container at `front`. Returns (is_container, all_inserted)."""
+        if not self._inside(world, front):
+            return False, False
+        fname = self._interactions.block(world.get_block(*front)).name
+        storage = self._push_target_storage(world, front, fname)
+        if storage is None:
+            return False, False
+
+        is_furnace = hasattr(storage, "used_recipes") and hasattr(storage, "kind")
+        if is_furnace:
+            if not storage.owner._automation_ready(storage):
+                return True, False
+            into_face = front_dir_idx ^ 1
+            if into_face == 1:
+                slots = (0,)
+            elif into_face == 0:
+                slots = ()
+            else:
+                fuel = storage._slots[1]
+                if (
+                    stack.item_id == self._bucket_id and (fuel is None or fuel.item_id != self._bucket_id)
+                ) or storage.owner.processing.fuel(stack, storage.kind):
+                    slots = (1,)
+                else:
+                    slots = ()
+        elif hasattr(storage, "input_slots"):
+            slots = storage.input_slots()
+        else:
+            slots = range(len(storage._slots))
+
+        changes, left = self._insert_stack(storage, stack, slots)
+        if not changes:
+            return True, False
+        if is_furnace:
+            for slot, new_item in changes:
+                storage.owner._automation_set(storage, slot, new_item)
+        else:
+            storage._apply_slots(changes)
+        if hasattr(storage, "owner") and hasattr(storage.owner, "_publish"):
+            try:
+                await storage.owner._publish(storage)
+            except Exception:
+                pass
+        return True, left == 0
+
+    # ------------------------------------------------------------------ Dispenser / Dropper / Crafter
+    def _device_slots(self, world, pos: tuple[int, int, int]) -> list:
         key = (world, pos)
         slots = self._dispensers.get(key)
         if slots is None:
@@ -352,16 +896,42 @@ class MechanismsModule:
         origin = (pos[0] + 0.5 + dx * 0.65, pos[1] + 0.5 + dy * 0.65, pos[2] + 0.5 + dz * 0.65)
         vel = (dx * 0.2, max(0.1, dy * 0.2), dz * 0.2)
         try:
-            await self.items.spawn(world, stack.with_count(1), origin, vel)
+            await self.items.spawn(world, stack, origin, vel)
         except MemoryError:
             pass
+
+    def _return_or_eject(
+        self, slots: list, idx: int, item: ItemStack, returned: ItemStack, world, pos, dvec
+    ) -> ItemStack | None:
+        """Consume 1 unit of `item` at `slots[idx]` and merge or return `returned` for ejection."""
+        if item.count == 1:
+            slots[idx] = returned
+            return None
+        slots[idx] = item.with_count(item.count - 1)
+        for j, existing in enumerate(slots):
+            if existing is None:
+                slots[j] = returned
+                return None
+            if existing.same_item(returned) and existing.count < self.inventory.data.item_stacks[returned.item_id]:
+                slots[j] = existing.with_count(existing.count + 1)
+                return None
+        return returned
+
+    async def _finish_dispenser(
+        self, world, pos: tuple[int, int, int], *, sound: str = "minecraft:block.dispenser.dispense"
+    ) -> None:
+        await broadcast_block_sound(world, pos, (sound, 8, 1.0, 1.0, 16.0))
+        await self._sync_open_screens(world, pos)
+        self._notify_analog(world, pos)
+        self._notify_hoppers(world, pos)
 
     async def _fire_dispenser(self, world, pos: tuple[int, int, int], state: int) -> None:
         blk = self._interactions.block(state)
         facing = blk.properties(state)["facing"]
-        dx, dy, dz = FACES[DIRECTION[facing]]
+        dir_idx = DIRECTION[facing]
+        dx, dy, dz = FACES[dir_idx]
         front = (pos[0] + dx, pos[1] + dy, pos[2] + dz)
-        slots = self._dispenser_slots(world, pos)
+        slots = self._device_slots(world, pos)
         non_empty = [i for i, s in enumerate(slots) if s is not None]
         if not non_empty:
             await broadcast_block_sound(world, pos, ("minecraft:block.dispenser.fail", 8, 1.0, 1.0, 16.0))
@@ -370,10 +940,53 @@ class MechanismsModule:
         item = slots[idx]
         is_dropper = blk.name == "dropper"
 
-        if not is_dropper and self._inside(world, front):
+        if is_dropper:
+            is_container, pushed = await self._push_to_front(world, front, dir_idx, item.with_count(1))
+            if is_container:
+                if pushed:
+                    slots[idx] = item.with_count(item.count - 1) if item.count > 1 else None
+                    await self._finish_dispenser(world, pos)
+                else:
+                    await broadcast_block_sound(world, pos, ("minecraft:block.dispenser.fail", 8, 1.0, 1.0, 16.0))
+                return
+            slots[idx] = item.with_count(item.count - 1) if item.count > 1 else None
+            await self._eject_item(world, pos, (dx, dy, dz), item.with_count(1))
+            await self._finish_dispenser(world, pos)
+            return
+
+        # Dispenser behaviors
+        origin = (pos[0] + 0.5 + dx * 0.7, pos[1] + 0.5 + dy * 0.7, pos[2] + 0.5 + dz * 0.7)
+        vel = (dx * 1.1, dy * 1.1 + 0.05, dz * 1.1)
+
+        # 1. Ordinary Arrows
+        if item.item_id == self._arrow_id and self._arrow_id >= 0:
+            arrows = getattr(self.inventory, "_arrow_service", None)
+            if arrows is not None and arrows._active:
+                try:
+                    await arrows.spawn(world, origin, vel, stack=item.with_count(1), base_damage=2.0)
+                    slots[idx] = item.with_count(item.count - 1) if item.count > 1 else None
+                    await self._finish_dispenser(world, pos)
+                    return
+                except (MemoryError, ValueError):
+                    pass
+
+        # 2. Throwables (snowball, egg, ender_pearl, exp bottle, splash/lingering potion, wind_charge)
+        throwables = self.server.service("throwables") if self.server is not None else None
+        if throwables is not None and throwables._active and item.item_id in throwables._item_kinds:
+            kind_name = throwables._item_kinds[item.item_id][0]
+            payload = item._component(51) if kind_name in ("splash_potion", "lingering_potion") else None
+            proj = await throwables.spawn_from(world, kind_name, origin, vel, potion_payload=payload)
+            if proj is not None:
+                slots[idx] = item.with_count(item.count - 1) if item.count > 1 else None
+                await self._finish_dispenser(world, pos)
+                return
+
+        if self._inside(world, front):
             front_state = world.get_block(*front)
-            front_name = self._interactions.block(front_state).name
-            # 1. Flint & Steel / Fire Charge
+            front_blk = self._interactions.block(front_state)
+            front_name = front_blk.name
+
+            # 3. Flint & Steel / Fire Charge (ignite TNT, portal, unlit campfire, or fire)
             if item.item_id in (self._flint_id, self._charge_id):
                 is_flint = item.item_id == self._flint_id
                 tnt = getattr(self.server, "_tnt", None)
@@ -383,10 +996,17 @@ class MechanismsModule:
                 if front_name == "tnt" and tnt is not None and tnt._active:
                     await tnt.prime(world, front)
                     acted = True
+                elif front_name in ("campfire", "soul_campfire") and not front_blk.properties(front_state).get("lit", True):
+                    await self._apply_block(world, front, front_state, front_blk.state(front_state, lit=True))
+                    acted = True
                 elif portals is not None and await portals.activate(world, front) is not None:
                     acted = True
                 elif front_state == 0:
-                    fstate = fire_phys.compute_fire_state(world, front, age=0) if fire_phys is not None and fire_phys._active else self._interactions.by_name["fire"].default
+                    fstate = (
+                        fire_phys.compute_fire_state(world, front, age=0)
+                        if fire_phys is not None and fire_phys._active
+                        else self._interactions.by_name["fire"].default
+                    )
                     if fstate != 0:
                         await self._apply_block(world, front, 0, fstate)
                         acted = True
@@ -396,11 +1016,10 @@ class MechanismsModule:
                         slots[idx] = damage_stack(item, 1, maximum, self._unbreaking, self.rng)
                     else:
                         slots[idx] = item.with_count(item.count - 1) if item.count > 1 else None
-                    await broadcast_block_sound(world, pos, ("minecraft:block.dispenser.dispense", 8, 1.0, 1.0, 16.0))
-                    await self._sync_open_dispensers(world, pos)
+                    await self._finish_dispenser(world, pos)
                     return
 
-            # 2. TNT placement + prime
+            # 4. TNT placement + prime
             if item.item_id == self._tnt_id:
                 tnt = getattr(self.server, "_tnt", None)
                 if tnt is not None and tnt._active and front_state == 0:
@@ -408,30 +1027,123 @@ class MechanismsModule:
                     if await self._apply_block(world, front, 0, tnt_st):
                         await tnt.prime(world, front)
                         slots[idx] = item.with_count(item.count - 1) if item.count > 1 else None
-                        await broadcast_block_sound(world, pos, ("minecraft:block.dispenser.dispense", 8, 1.0, 1.0, 16.0))
-                        await self._sync_open_dispensers(world, pos)
+                        await self._finish_dispenser(world, pos)
                         return
 
-            # 3. Water / Lava buckets
-            if item.item_id in (self._water_bucket_id, self._lava_bucket_id) and front_state == 0:
-                fluid_name = "water" if item.item_id == self._water_bucket_id else "lava"
-                await self._apply_block(world, front, 0, self._interactions.by_name[fluid_name].default)
-                slots[idx] = ItemStack(self._bucket_id, 1)
-                await broadcast_block_sound(world, pos, ("minecraft:block.dispenser.dispense", 8, 1.0, 1.0, 16.0))
-                await self._sync_open_dispensers(world, pos)
+            # 5. Water / Lava / Powder Snow / Mob buckets
+            if item.item_id in (self._water_bucket_id, self._lava_bucket_id, self._powder_snow_bucket_id) and front_state == 0:
+                b_target = (
+                    "water"
+                    if item.item_id == self._water_bucket_id
+                    else "lava"
+                    if item.item_id == self._lava_bucket_id
+                    else "powder_snow"
+                )
+                await self._apply_block(world, front, 0, self._interactions.by_name[b_target].default)
+                extra = self._return_or_eject(slots, idx, item, ItemStack(self._bucket_id, 1), world, pos, (dx, dy, dz))
+                if extra is not None:
+                    await self._eject_item(world, pos, (dx, dy, dz), extra)
+                await self._finish_dispenser(world, pos)
                 return
 
-            if item.item_id == self._bucket_id and front_name in ("water", "lava"):
-                props = self._interactions.block(front_state).properties(front_state)
-                if props.get("level") == 0:
-                    filled_id = self._water_bucket_id if front_name == "water" else self._lava_bucket_id
-                    await self._apply_block(world, front, front_state, 0)
-                    slots[idx] = ItemStack(filled_id, 1)
-                    await broadcast_block_sound(world, pos, ("minecraft:block.dispenser.dispense", 8, 1.0, 1.0, 16.0))
-                    await self._sync_open_dispensers(world, pos)
+            if (species := self._mob_bucket_map.get(item.item_id)) is not None:
+                if front_state == 0 or front_name == "water":
+                    if front_state == 0:
+                        await self._apply_block(world, front, 0, self._interactions.by_name["water"].default)
+                    if self.entities is not None and self.entities._active:
+                        try:
+                            mob = self.entities.create(world, species, (front[0] + 0.5, float(front[1]), front[2] + 0.5))
+                        except (MemoryError, ValueError):
+                            mob = None
+                        if mob is not None:
+                            if self.activators is not None:
+                                self.activators.activate(mob)
+                            await self.entities.refresh(instance=world)
+                    slots[idx] = ItemStack(self._bucket_id, 1)
+                    await self._finish_dispenser(world, pos)
                     return
 
-            # 4. Spawn Egg
+            # 6. Empty Bucket scoop
+            if item.item_id == self._bucket_id:
+                filled_id = -1
+                if front_name in ("water", "lava"):
+                    props = front_blk.properties(front_state)
+                    if props.get("level") == 0:
+                        filled_id = self._water_bucket_id if front_name == "water" else self._lava_bucket_id
+                elif front_name == "powder_snow":
+                    filled_id = self._powder_snow_bucket_id
+                if filled_id >= 0:
+                    await self._apply_block(world, front, front_state, 0)
+                    extra = self._return_or_eject(slots, idx, item, ItemStack(filled_id, 1), world, pos, (dx, dy, dz))
+                    if extra is not None:
+                        await self._eject_item(world, pos, (dx, dy, dz), extra)
+                    await self._finish_dispenser(world, pos)
+                    return
+
+            # 7. Glass Bottle (water source -> water bottle, beehive/bee_nest honey_level==5 -> honey_bottle)
+            if item.item_id == self._glass_bottle_id:
+                result_item = None
+                if front_name == "water" and front_blk.properties(front_state).get("level") == 0 and self._potion_id >= 0:
+                    result_item = ItemStack(self._potion_id, 1).with_potion("water")
+                elif front_name in ("bee_nest", "beehive") and front_blk.properties(front_state).get("honey_level") == 5:
+                    await self._apply_block(world, front, front_state, front_blk.state(front_state, honey_level=0))
+                    self._alert_bees_if_unsmoked(world, front, None)
+                    if self._honey_bottle_id >= 0:
+                        result_item = ItemStack(self._honey_bottle_id, 1)
+                if result_item is not None:
+                    extra = self._return_or_eject(slots, idx, item, result_item, world, pos, (dx, dy, dz))
+                    if extra is not None:
+                        await self._eject_item(world, pos, (dx, dy, dz), extra)
+                    await self._finish_dispenser(world, pos)
+                    return
+
+            # 8. Shears (shear sheep in front, or harvest honeycomb from bee_nest/beehive)
+            if item.item_id == self._shears_id and self._shears_id >= 0:
+                sheared = False
+                if front_name in ("bee_nest", "beehive") and front_blk.properties(front_state).get("honey_level") == 5:
+                    await self._apply_block(world, front, front_state, front_blk.state(front_state, honey_level=0))
+                    self._alert_bees_if_unsmoked(world, front, None)
+                    if self._honeycomb_id >= 0:
+                        await self._eject_item(world, pos, (dx, dy, dz), ItemStack(self._honeycomb_id, 3))
+                    sheared = True
+                elif (ap := self.server.service("animal_products")) is not None and ap._active and self.entities is not None:
+                    cx, cy, cz = front[0] + 0.5, front[1] + 0.5, front[2] + 0.5
+                    for mob in tuple(self.entities.entities):
+                        if mob.instance is not world or not ap.ready_for_shearing(mob):
+                            continue
+                        mx, my, mz = mob.position
+                        if abs(mx - cx) <= 1.2 and abs(my + 0.5 - cy) <= 1.2 and abs(mz - cz) <= 1.2:
+                            wool_drop = ap.wool_drop(mob)
+                            await ap.set_sheared(mob, True)
+                            if wool_drop is not None:
+                                wool_id = self.inventory.data.item_id(wool_drop) if isinstance(wool_drop, str) else wool_drop
+                                await self._eject_item(world, pos, (dx, dy, dz), ItemStack(wool_id, self.rng.randint(1, 3)))
+                            sheared = True
+                            break
+                if sheared:
+                    maximum = self.inventory.data.item_info(item.item_id)[0]
+                    slots[idx] = damage_stack(item, 1, maximum, self._unbreaking, self.rng)
+                    await self._finish_dispenser(world, pos)
+                    return
+
+            # 9. Bone Meal (crops / saplings)
+            if item.item_id == self._bonemeal_id and self._bonemeal_id >= 0 and self._crops is not None:
+                from .block_rules import PlanRejected
+
+                rules_mod = self._get_block_rules()
+                try:
+                    plan = self._crops.meal_plan(rules_mod, world, front, self.rng, light=15)
+                except PlanRejected:
+                    plan = None
+                if plan is not None and plan.changes:
+                    entries = tuple((x, y, z, st, False) for (x, y, z), st in plan.changes.items())
+                    if world.set_blocks(entries, expected=plan.expected):
+                        await broadcast_changes(world, plan.changes)
+                        slots[idx] = item.with_count(item.count - 1) if item.count > 1 else None
+                        await self._finish_dispenser(world, pos)
+                        return
+
+            # 10. Spawn Egg
             if (species := self._egg_map.get(item.item_id)) is not None and self.entities is not None and self.entities._active:
                 try:
                     mob = self.entities.create(world, species, (front[0] + 0.5, float(front[1]), front[2] + 0.5))
@@ -442,17 +1154,50 @@ class MechanismsModule:
                         self.activators.activate(mob)
                     await self.entities.refresh(instance=world)
                     slots[idx] = item.with_count(item.count - 1) if item.count > 1 else None
-                    await broadcast_block_sound(world, pos, ("minecraft:block.dispenser.dispense", 8, 1.0, 1.0, 16.0))
-                    await self._sync_open_dispensers(world, pos)
+                    await self._finish_dispenser(world, pos)
                     return
 
         # Default: eject 1 item
         slots[idx] = item.with_count(item.count - 1) if item.count > 1 else None
-        await self._eject_item(world, pos, (dx, dy, dz), item)
-        await broadcast_block_sound(world, pos, ("minecraft:block.dispenser.dispense", 8, 1.0, 1.0, 16.0))
-        await self._sync_open_dispensers(world, pos)
+        await self._eject_item(world, pos, (dx, dy, dz), item.with_count(1))
+        await self._finish_dispenser(world, pos)
 
-    async def _sync_open_dispensers(self, world, pos: tuple[int, int, int]) -> None:
+    async def _fire_crafter(self, world, pos: tuple[int, int, int], state: int) -> None:
+        slots = self._device_slots(world, pos)
+        match = self._recipes.match(tuple(slots), 3)
+        if match is None:
+            await broadcast_block_sound(world, pos, ("minecraft:block.crafter.fail", 8, 1.0, 1.0, 16.0))
+            return
+        after, overflow = self._recipes.consume(tuple(slots), match)
+        slots[:] = after
+        result = match.recipe.result
+
+        blk = self._interactions.block(state)
+        orient = blk.properties(state).get("orientation", "north_up")
+        front_name = orient.split("_", 1)[0]
+        dir_idx = DIRECTION.get(front_name, 2)
+        dvec = FACES[dir_idx]
+        front = (pos[0] + dvec[0], pos[1] + dvec[1], pos[2] + dvec[2])
+
+        _, pushed = await self._push_to_front(world, front, dir_idx, result)
+        if not pushed:
+            await self._eject_item(world, pos, dvec, result)
+        for rem in overflow:
+            _, rem_pushed = await self._push_to_front(world, front, dir_idx, rem)
+            if not rem_pushed:
+                await self._eject_item(world, pos, dvec, rem)
+
+        cur = world.get_block(*pos)
+        cblk = self._interactions.block(cur)
+        if cblk.name == "crafter":
+            await self._apply_block(world, pos, cur, cblk.state(cur, crafting=True, triggered=True))
+            self._schedule("crafter_idle", world, pos, 0.20)
+        await broadcast_block_sound(world, pos, ("minecraft:block.crafter.craft", 8, 1.0, 1.0, 16.0))
+        await self._sync_open_screens(world, pos)
+        self._notify_analog(world, pos)
+        self._notify_hoppers(world, pos)
+
+    async def _sync_open_screens(self, world, pos: tuple[int, int, int]) -> None:
         for sess in tuple(self._sessions.values()):
             if sess.instance is world and sess.position == pos and self._valid_session(sess):
                 await self._sync_session(sess)
@@ -470,7 +1215,6 @@ class MechanismsModule:
         if blk.properties(st)["powered"] != want:
             new_st = blk.state(st, powered=want)
             if await self._apply_block(world, pos, st, new_st):
-                # Propagate along same rail type up to 8 blocks
                 for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     for dist in range(1, 9):
                         for dy in (0, 1, -1):
@@ -495,6 +1239,9 @@ class MechanismsModule:
         blk = self._interactions.block(st)
         bname = blk.name
 
+        if kind == "sync_screen":
+            await self._sync_open_screens(world, pos)
+            return
         if kind == "obs_on" and bname == "observer":
             if not blk.properties(st)["powered"]:
                 new_st = blk.state(st, powered=True)
@@ -502,15 +1249,35 @@ class MechanismsModule:
                 self._schedule("obs_off", world, pos, 0.10)
         elif kind == "obs_off" and bname == "observer":
             if blk.properties(st)["powered"]:
-                new_st = blk.state(st, powered=False)
-                await self._apply_block(world, pos, st, new_st)
+                await self._apply_block(world, pos, st, blk.state(st, powered=False))
+        elif kind == "target_off" and bname == "target":
+            if blk.properties(st)["power"] != 0:
+                await self._apply_block(world, pos, st, blk.state(st, power=0))
+        elif kind == "daylight" and bname == "daylight_detector":
+            await self._update_daylight_detector(world, pos)
+        elif kind == "crafter_idle" and bname == "crafter":
+            if blk.properties(st).get("crafting"):
+                await self._apply_block(world, pos, st, blk.state(st, crafting=False))
+        elif kind == "detector_on" and bname == "detector_rail":
+            if not blk.properties(st)["powered"]:
+                await self._apply_block(world, pos, st, blk.state(st, powered=True))
+                self._notify_analog(world, pos)
+            self._schedule("detector_off", world, pos, 1.0)
+        elif kind == "detector_off" and bname == "detector_rail":
+            if blk.properties(st)["powered"]:
+                await self._apply_block(world, pos, st, blk.state(st, powered=False))
+                self._notify_analog(world, pos)
+        elif kind == "tripwire_on" and bname == "tripwire":
+            await self._set_tripwire_line(world, pos, powered=True)
+            self._schedule("tripwire_off", world, pos, 0.5)
+        elif kind == "tripwire_off" and bname == "tripwire":
+            await self._set_tripwire_line(world, pos, powered=False)
         elif kind == "compost_ready" and bname == "composter":
             if blk.properties(st)["level"] == 7:
                 await self._apply_block(world, pos, st, blk.state(st, level=8))
                 await broadcast_block_sound(world, pos, ("minecraft:block.composter.ready", 8, 1.0, 1.0, 16.0))
         elif kind == "redstone":
-            redstone = getattr(self.server, "_redstone", None)
-            powered = bool(redstone.powered_at(world, pos)) if redstone is not None and redstone._active else False
+            powered = self._is_powered_device(world, pos, bname)
             if bname in ("dispenser", "dropper"):
                 props = blk.properties(st)
                 if powered and not props["triggered"]:
@@ -519,6 +1286,34 @@ class MechanismsModule:
                     await self._fire_dispenser(world, pos, new_st)
                 elif not powered and props["triggered"]:
                     await self._apply_block(world, pos, st, blk.state(st, triggered=False))
+            elif bname == "crafter":
+                props = blk.properties(st)
+                if powered and not props["triggered"]:
+                    new_st = blk.state(st, triggered=True)
+                    await self._apply_block(world, pos, st, new_st)
+                    await self._fire_crafter(world, pos, new_st)
+                    await self._sync_open_screens(world, pos)
+                elif not powered and props["triggered"]:
+                    await self._apply_block(world, pos, st, blk.state(st, triggered=False, crafting=False))
+                    await self._sync_open_screens(world, pos)
+            elif bname in _COPPER_BULBS:
+                props = blk.properties(st)
+                if powered and not props["powered"]:
+                    new_lit = not props["lit"]
+                    if await self._apply_block(world, pos, st, blk.state(st, lit=new_lit, powered=True)):
+                        sound = "minecraft:block.copper_bulb.turn_on" if new_lit else "minecraft:block.copper_bulb.turn_off"
+                        await broadcast_block_sound(world, pos, (sound, 8, 1.0, 1.0, 16.0))
+                        self._notify_analog(world, pos)
+                elif not powered and props["powered"]:
+                    await self._apply_block(world, pos, st, blk.state(st, powered=False))
+            elif bname == "bell":
+                props = blk.properties(st)
+                if powered and not props["powered"]:
+                    new_st = blk.state(st, powered=True)
+                    await self._apply_block(world, pos, st, new_st)
+                    await self._ring_bell(world, pos, new_st, DIRECTION.get(props["facing"], 2))
+                elif not powered and props["powered"]:
+                    await self._apply_block(world, pos, st, blk.state(st, powered=False))
             elif bname == "note_block":
                 props = blk.properties(st)
                 if powered and not props["powered"]:
@@ -530,6 +1325,33 @@ class MechanismsModule:
                     await self._apply_block(world, pos, st, blk.state(st, powered=False))
             elif bname in ("powered_rail", "activator_rail"):
                 await self._update_rail_power(world, pos)
+
+    # ------------------------------------------------------------------ Bee Nest Helpers
+    def _has_campfire_below(self, world, pos: tuple[int, int, int]) -> bool:
+        x, y, z = pos
+        min_y = world.encoder.min_y
+        for dy in range(1, 6):
+            if y - dy < min_y:
+                break
+            st = world.get_block(x, y - dy, z)
+            blk = self._interactions.block(st)
+            if blk.name in ("campfire", "soul_campfire") and blk.properties(st).get("lit", True):
+                return True
+        return False
+
+    def _alert_bees_if_unsmoked(self, world, pos: tuple[int, int, int], player) -> None:
+        if self._has_campfire_below(world, pos) or self.entities is None or not self.entities._active:
+            return
+        if player is None:
+            return
+        mob_reg = self.server.service("mob_registry") if self.server is not None else None
+        if mob_reg is None or not mob_reg._active:
+            return
+        bx, by, bz = pos
+        for mob in tuple(self.entities.entities):
+            if mob.instance is world and not mob.dead and mob.kind.name == "bee":
+                if math.dist(mob.position, (bx + 0.5, by + 0.5, bz + 0.5)) <= 16.0:
+                    mob_reg.provoke(mob, player)
 
     # ------------------------------------------------------------------ Container Screens
     def _live(self, player) -> bool:
@@ -554,7 +1376,7 @@ class MechanismsModule:
         ):
             return False
         bname = self._interactions.block(p.instance.get_block(*session.position)).name
-        return bname in ("dispenser", "dropper")
+        return bname == session.kind
 
     async def _send(self, player, packet) -> bool:
         if player.connection.closing or not player.connection.play_joined:
@@ -571,10 +1393,22 @@ class MechanismsModule:
             return
         inv = session.inventory
         session.state = (session.state + 1) & 0x7FFFFFFF
-        wire_slots = (*session.slots, *inv.slots[9:45])
+        if session.kind == "crafter":
+            match = self._recipes.match(tuple(session.slots), 3)
+            preview = match.recipe.result if match is not None else None
+            st = session.instance.get_block(*session.position)
+            triggered = 1 if self._interactions.block(st).properties(st).get("triggered") else 0
+            for slot_idx in range(9):
+                await self._send(session.player, WindowProperty(session.window, slot_idx, 1 if session.disabled[slot_idx] else 0))
+            await self._send(session.player, WindowProperty(session.window, 9, triggered))
+            wire_slots = (*session.slots, *inv.slots[9:45], preview)
+        else:
+            wire_slots = (*session.slots, *inv.slots[9:45])
         await self._send(session.player, ContainerContent(session.state, wire_slots, inv.cursor, session.window))
 
     async def open_dispenser(self, player, pos: tuple[int, int, int], title: str) -> bool:
+        bname = self._interactions.block(player.instance.get_block(*pos)).name
+        kind = bname if bname in ("dispenser", "dropper", "crafter") else "dispenser"
         if not self._live(player) or len(self._sessions) >= self.max_screens:
             return False
         await self.inventory.flush_returns(player)
@@ -583,16 +1417,21 @@ class MechanismsModule:
         window = await self.inventory.open_menu(player, self)
         if window is None:
             return False
-        slots = self._dispenser_slots(player.instance, pos)
-        session = _DispenserSession(player, self.inventory.inventories[player], window, player.instance, pos, slots)
+        slots = self._device_slots(player.instance, pos)
+        disabled = self._crafter_mask(player.instance, pos, create=True) if kind == "crafter" else [False] * 9
+        session = _DispenserSession(player, self.inventory.inventories[player], window, player.instance, pos, slots, kind=kind, disabled=disabled)
         self._sessions[player] = session
         self._watch()
-        sent = await self._send(player, OpenScreen(window, DISPENSER_MENU_ID, nbt.text_component(title)))
+        menu_id = CRAFTER_MENU_ID if kind == "crafter" else DISPENSER_MENU_ID
+        sent = await self._send(player, OpenScreen(window, menu_id, nbt.text_component(title)))
         if not sent:
             await self.close_player(player, send=False)
             return False
         await self._sync_session(session)
         return self._valid_session(session)
+
+    async def open_crafter(self, player, pos: tuple[int, int, int], title: str = "Crafter") -> bool:
+        return await self.open_dispenser(player, pos, title)
 
     async def close_player(self, player, *, send: bool = True) -> None:
         session = self._sessions.pop(player, None)
@@ -641,6 +1480,8 @@ class MechanismsModule:
         inv.bump()
         await self._sync_session(session)
         await self.inventory._notify_changes(session.player)
+        self._notify_analog(session.instance, session.position)
+        self._notify_hoppers(session.instance, session.position)
 
     # ------------------------------------------------------------------ Interactive Block Use
     async def _consume_held(self, player, inv, slot: int, item: ItemStack) -> None:
@@ -649,6 +1490,14 @@ class MechanismsModule:
         inv.slots[slot] = item.with_count(item.count - 1) if item.count > 1 else None
         inv.bump()
         await self.inventory.refresh_inventory(player)
+
+    async def _give_player_item(self, player, inv, stack: ItemStack, origin: tuple[int, int, int]) -> None:
+        if not self.inventory.give(player, stack):
+            if self.items is not None and self.items._active:
+                try:
+                    await self.items.spawn(player.instance, stack, (origin[0] + 0.5, origin[1] + 0.5, origin[2] + 0.5), (0.0, 0.1, 0.0))
+                except MemoryError:
+                    pass
 
     async def on_inventory_packet(self, event: InventoryPacketEvent) -> None:
         if event.handled:
@@ -676,7 +1525,19 @@ class MechanismsModule:
             state = world.get_block(*pos)
             blk = self._interactions.block(state)
             bname = blk.name
-            if bname not in ("dispenser", "dropper", "note_block", "composter", "jukebox", "respawn_anchor"):
+            if bname not in (
+                "dispenser",
+                "dropper",
+                "crafter",
+                "note_block",
+                "composter",
+                "jukebox",
+                "respawn_anchor",
+                "daylight_detector",
+                "bell",
+                "bee_nest",
+                "beehive",
+            ):
                 return
             event.handled = True
             slot = 36 + inv.selected if packet.hand == 0 else 45
@@ -684,8 +1545,41 @@ class MechanismsModule:
             try:
                 if not self.inventory.reachable(player, pos):
                     return
-                if bname in ("dispenser", "dropper"):
-                    await self.open_dispenser(player, pos, "Dispenser" if bname == "dispenser" else "Dropper")
+                if bname == "dispenser":
+                    await self.open_dispenser(player, pos, "Dispenser")
+                elif bname == "dropper":
+                    await self.open_dispenser(player, pos, "Dropper")
+                elif bname == "crafter":
+                    await self.open_crafter(player, pos, "Crafter")
+                elif bname == "daylight_detector":
+                    inv_flag = not blk.properties(state)["inverted"]
+                    pwr = self._compute_daylight(world, pos, inv_flag)
+                    await self._apply_block(world, pos, state, blk.state(state, inverted=inv_flag, power=pwr))
+                elif bname == "bell":
+                    await self._ring_bell(world, pos, state, packet.face)
+                elif bname in ("bee_nest", "beehive"):
+                    lvl = blk.properties(state).get("honey_level", 0)
+                    if lvl == 5 and held is not None:
+                        if held.item_id == self._shears_id and self._shears_id >= 0:
+                            await self._apply_block(world, pos, state, blk.state(state, honey_level=0))
+                            await broadcast_block_sound(world, pos, ("minecraft:block.beehive.shear", 8, 1.0, 1.0, 16.0))
+                            if player.game_mode == 0:
+                                max_dur = self.inventory.data.item_info(held.item_id)[0]
+                                inv.slots[slot] = damage_stack(held, 1, max_dur, self._unbreaking, self.rng)
+                                inv.bump()
+                                await self.inventory.refresh_inventory(player)
+                            if self._honeycomb_id >= 0 and self.items is not None and self.items._active:
+                                try:
+                                    await self.items.spawn(world, ItemStack(self._honeycomb_id, 3), (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5), (0.0, 0.15, 0.0))
+                                except MemoryError:
+                                    pass
+                            self._alert_bees_if_unsmoked(world, pos, player)
+                        elif held.item_id == self._glass_bottle_id and self._glass_bottle_id >= 0 and self._honey_bottle_id >= 0:
+                            await self._consume_held(player, inv, slot, held)
+                            await self._apply_block(world, pos, state, blk.state(state, honey_level=0))
+                            await self._give_player_item(player, inv, ItemStack(self._honey_bottle_id, 1), pos)
+                            await broadcast_block_sound(world, pos, ("minecraft:item.bottle.fill", 8, 1.0, 1.0, 16.0))
+                            self._alert_bees_if_unsmoked(world, pos, player)
                 elif bname == "note_block":
                     props = blk.properties(state)
                     next_note = (props["note"] + 1) % 25
@@ -720,6 +1614,7 @@ class MechanismsModule:
                     if props["has_record"]:
                         disc = self._jukeboxes.pop((world, pos), None)
                         await self._apply_block(world, pos, state, blk.state(state, has_record=False))
+                        self._notify_analog(world, pos)
                         for peer in tuple(world.players):
                             if peer.instance is world and peer.connection.play_joined and not peer.connection.closing:
                                 await self._send(peer, LevelEvent(1011, pos, 0))
@@ -733,6 +1628,7 @@ class MechanismsModule:
                         self._jukeboxes[(world, pos)] = disc
                         await self._consume_held(player, inv, slot, held)
                         await self._apply_block(world, pos, state, blk.state(state, has_record=True))
+                        self._notify_analog(world, pos)
                         for peer in tuple(world.players):
                             if peer.instance is world and peer.connection.play_joined and not peer.connection.closing:
                                 await self._send(peer, LevelEvent(1010, pos, 0))
@@ -757,6 +1653,20 @@ class MechanismsModule:
                                 await fire_phys.ignite_radius(world, pos, radius=3, chance=0.33)
             finally:
                 await self._send(player, BlockAck(packet.sequence))
+            return
+
+        if isinstance(packet, SetSlotState):
+            if session is None or not self._valid_session(session):
+                return
+            if session.kind != "crafter" or packet.window_id != session.window or not 0 <= packet.slot_id < 9:
+                return
+            event.handled = True
+            if session.slots[packet.slot_id] is None:
+                session.disabled[packet.slot_id] = not bool(packet.state)
+                await self._send(player, WindowProperty(session.window, packet.slot_id, 1 if session.disabled[packet.slot_id] else 0))
+                self._notify_analog(session.instance, session.position)
+                self._notify_hoppers(session.instance, session.position)
+            await self._sync_session(session)
             return
 
         if not isinstance(packet, (ContainerClick, CloseContainer)):
@@ -788,9 +1698,26 @@ class MechanismsModule:
         for pos, old, new in event.changes:
             if old == new:
                 continue
-            bname = self._interactions.block(new).name
-            if (world, pos) in self._dispensers and bname not in ("dispenser", "dropper"):
+            old_blk = self._interactions.block(old)
+            new_blk = self._interactions.block(new)
+            old_name, bname = old_blk.name, new_blk.name
+
+            if bname in ("tripwire", "tripwire_hook", "detector_rail"):
+                self.contact_chunks.add((world, pos[0] // 16, pos[2] // 16))
+            if bname == "daylight_detector":
+                self._daylight_detectors.add((world, pos))
+                if old_name != "daylight_detector":
+                    self._schedule("daylight", world, pos, 0.01)
+            elif old_name == "daylight_detector":
+                self._daylight_detectors.discard((world, pos))
+
+            if bname in ("tripwire", "tripwire_hook") or old_name in ("tripwire", "tripwire_hook"):
+                if old_name != bname or old_name == "tripwire_hook" and old_blk.properties(old)["facing"] != new_blk.properties(new)["facing"]:
+                    await self._set_tripwire_line(world, pos)
+
+            if (world, pos) in self._dispensers and bname not in ("dispenser", "dropper", "crafter"):
                 slots = self._dispensers.pop((world, pos))
+                self._crafter_disabled.pop((world, pos), None)
                 if self.items is not None and self.items._active:
                     drops = tuple((it, (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5), (0.0, 0.1, 0.0)) for it in slots if it is not None)
                     if drops:
@@ -809,7 +1736,7 @@ class MechanismsModule:
                         pass
 
             # Do not let an observer's own powered toggle trigger itself
-            if self._interactions.block(old).name == "observer" and bname == "observer":
+            if old_name == "observer" and bname == "observer":
                 continue
             for dx, dy, dz in FACES:
                 npos = (pos[0] + dx, pos[1] + dy, pos[2] + dz)
@@ -875,6 +1802,9 @@ class MechanismsModule:
         for player in tuple(self._sessions):
             await self.close_player(player, send=False)
         self._dispensers.clear()
+        self._crafter_disabled.clear()
         self._jukeboxes.clear()
         self._anchor_spawns.clear()
+        self._daylight_detectors.clear()
+        self.contact_chunks.clear()
         self._sessions.clear()

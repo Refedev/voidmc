@@ -138,6 +138,11 @@ class DiodeCircuits:
             positions, kind, size = (position,), 'hopper', 5
         elif name in FURNACES:
             positions, kind, size = (position,), 'processing', 3
+        elif name in ('dispenser', 'dropper', 'crafter', 'jukebox', 'lectern', 'detector_rail') or name.endswith('copper_bulb'):
+            mech = getattr(owner.server, '_mechanisms', None)
+            if mech is not None and mech._active:
+                return mech.analog_at(world, position, state, name)
+            return 0
         else:
             return None
         for service in getattr(owner.server, '_container_modules', ()):

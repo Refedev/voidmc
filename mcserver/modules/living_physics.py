@@ -24,6 +24,40 @@ class _Body:
     fall_distance: float = 0.0
 
 
+class _SnapshotMiss(Exception):
+    pass
+
+
+class _SnapshotWorld:
+    """Read-only swept-AABB block snapshot safe to query from physics worker threads."""
+
+    __slots__ = ('encoder', 'blocks', 'server')
+
+    def __init__(self, encoder, blocks: dict[tuple[int, int, int], int]) -> None:
+        self.encoder = encoder
+        self.blocks = blocks
+        self.server = None
+
+    def get_block(self, x: int, y: int, z: int) -> int:
+        value = self.blocks.get((x, y, z))
+        if value is None:
+            raise _SnapshotMiss()
+        return value
+
+
+def _solve_physics_batch(items: list[tuple]) -> list[tuple | None]:
+    """Run pure collision calculations against immutable block snapshots off the loop."""
+    results: list[tuple | None] = []
+    for solver, snap, position, velocity, on_ground in items:
+        local_cache: dict = {}
+        try:
+            res = solver.move(snap, position, velocity, local_cache, on_ground=on_ground)
+        except _SnapshotMiss:
+            res = None
+        results.append(res)
+    return results
+
+
 class LivingPhysicsModule:
     """Attach with track(entity). Untracked living entities remain stationary.
 
@@ -176,58 +210,186 @@ class LivingPhysicsModule:
         self.wake(entity)
         return self._update_body(entity, point, velocity, grounded)
 
+    def _commit_step(self, entity, body, old_y, point, velocity, grounded, resting, cache, worlds, fall_hits):
+        body.blocked = resting and not grounded
+        encoder = entity.instance.encoder
+        if point[1] < encoder.min_y:
+            self.entities._retire(entity)
+            worlds.add(entity.instance)
+            return
+        if abs(point[0]) >= 30000000 or abs(point[2]) >= 30000000 or point[1] >= encoder.min_y + encoder.height:
+            point = entity.position
+            velocity = (0., 0., 0.)
+            resting = True
+            grounded = False
+        at_state = body.solver.state(entity.instance, math.floor(point[0]), math.floor(point[1]), math.floor(point[2]), cache)
+        in_water = body.solver.data.block(at_state).name == 'water' or body.solver.data.properties(at_state).get('waterlogged', False)
+        if in_water or body.solver.gravity <= 0.05:
+            body.fall_distance = 0.0
+        elif point[1] < old_y:
+            body.fall_distance += old_y - point[1]
+        if grounded:
+            if (
+                body.fall_distance > 3.0
+                and entity.kind.name not in _FALL_IMMUNE
+                and world_game_rule(entity.instance, 'fall_damage', True)
+            ):
+                fall_hits.append((entity, float(math.ceil(body.fall_distance - 3.0))))
+            body.fall_distance = 0.0
+        if self._update_body(entity, point, velocity, grounded):
+            worlds.add(entity.instance)
+        if not resting:
+            self.wake(entity)
+
+    @staticmethod
+    def _snapshot_body(instance, solver, position, velocity, cache):
+        vel = tuple(0. if abs(v) < .003 else v for v in velocity)
+        r = solver.width / 2
+        box = (
+            position[0] - r, position[1], position[2] - r,
+            position[0] + r, position[1] + solver.height, position[2] + r,
+        )
+        bounds = [
+            (math.floor(min(box[i], box[i] + vel[i])) - 1,
+             math.floor(max(box[i + 3], box[i + 3] + vel[i])) + 1)
+            for i in range(3)
+        ]
+        cells = math.prod(hi - lo + 1 for lo, hi in bounds)
+        if cells > solver.max_cells:
+            return _SnapshotWorld(instance.encoder, {})
+        enc = instance.encoder
+        y_lo = max(enc.min_y, bounds[1][0])
+        y_hi = min(enc.min_y + enc.height - 1, bounds[1][1])
+        blocks: dict[tuple[int, int, int], int] = {}
+        state_fn = solver.state
+        for by in range(y_lo, y_hi + 1):
+            for bz in range(bounds[2][0], bounds[2][1] + 1):
+                for bx in range(bounds[0][0], bounds[0][1] + 1):
+                    blocks[(bx, by, bz)] = state_fn(instance, bx, by, bz, cache)
+        return _SnapshotWorld(enc, blocks)
+
     async def step(self):
-        if not self._active or self._stepping:return 0
-        self._stepping=True;worlds=set();cache={};processed=0;started=time.perf_counter();fall_hits=[]
+        if not self._active or self._stepping:
+            return 0
+        self._stepping = True
+        worlds = set()
+        cache = {}
+        processed = 0
+        started = time.perf_counter()
+        fall_hits = []
         try:
-            for _ in range(min(self.max_steps,len(self._queue))):
-                if processed and (time.perf_counter()-started)*1000>=self.work_ms:break
-                entity=self._queue.popleft();body=self._bodies.get(entity)
-                if body is None:continue
-                body.queued=False
-                if not self.entities.contains(entity) or entity.dead:self.forget(entity);continue
-                old_y=entity.position[1]
-                try:
-                    driver=self._drivers.get(entity.kind.name)
-                    if driver is not None:driver.drive(entity)
-                    point,velocity,grounded,resting=body.solver.move(entity.instance,entity.position,entity.velocity,cache,on_ground=entity.on_ground)
-                except BaseException:
-                    # The source may fail before a motion commit. Keep this
-                    # body reachable by resume(), not stranded off the queue.
-                    self.wake(entity)
-                    raise
-                processed+=1;body.blocked=resting and not grounded
-                encoder=entity.instance.encoder
-                if point[1]<encoder.min_y:
-                    self.entities._retire(entity);worlds.add(entity.instance);continue
-                if abs(point[0])>=30000000 or abs(point[2])>=30000000 or point[1]>=encoder.min_y+encoder.height:
-                    point=entity.position;velocity=(0.,0.,0.);resting=True;grounded=False
-                at_state=body.solver.state(entity.instance,math.floor(point[0]),math.floor(point[1]),math.floor(point[2]),cache)
-                in_water=body.solver.data.block(at_state).name=='water' or body.solver.data.properties(at_state).get('waterlogged',False)
-                if in_water or body.solver.gravity<=0.05:
-                    body.fall_distance=0.0
-                elif point[1]<old_y:
-                    body.fall_distance+=old_y-point[1]
-                if grounded:
-                    if (
-                        body.fall_distance>3.0
-                        and entity.kind.name not in _FALL_IMMUNE
-                        and world_game_rule(entity.instance,'fall_damage',True)
-                    ):
-                        fall_hits.append((entity,float(math.ceil(body.fall_distance-3.0))))
-                    body.fall_distance=0.0
-                if self._update_body(entity, point, velocity, grounded):
-                    worlds.add(entity.instance)
-                if not resting:self.wake(entity)
+            count = min(self.max_steps, len(self._queue))
+            workers = getattr(self._context.server, 'workers', None) if self._context is not None else None
+            use_pool = count >= 4 and workers is not None and workers.physics_enabled
+            if use_pool:
+                staged = []
+                batch_inputs = []
+                inline = []
+                for _ in range(count):
+                    if staged and (time.perf_counter() - started) * 1000 >= self.work_ms:
+                        break
+                    entity = self._queue.popleft()
+                    body = self._bodies.get(entity)
+                    if body is None:
+                        continue
+                    body.queued = False
+                    if not self.entities.contains(entity) or entity.dead:
+                        self.forget(entity)
+                        continue
+                    old_y = entity.position[1]
+                    try:
+                        driver = self._drivers.get(entity.kind.name)
+                        if driver is not None:
+                            driver.drive(entity)
+                        inst = entity.instance
+                        redstone = getattr(getattr(inst, 'server', None), '_redstone', None)
+                        has_pistons = redstone is not None and bool(redstone.pistons.chunks)
+                        if has_pistons:
+                            inline.append((entity, body, old_y))
+                        else:
+                            snap = self._snapshot_body(inst, body.solver, entity.position, entity.velocity, cache)
+                            staged.append((entity, body, inst, old_y, entity._revision))
+                            batch_inputs.append((body.solver, snap, entity.position, entity.velocity, entity.on_ground))
+                    except BaseException:
+                        self.wake(entity)
+                        raise
+                if batch_inputs:
+                    try:
+                        solved = await workers.run_physics(_solve_physics_batch, batch_inputs)
+                    except BaseException:
+                        for entity, *_ in staged:
+                            self.wake(entity)
+                        for entity, *_ in inline:
+                            self.wake(entity)
+                        raise
+                    if not self._active:
+                        cache.clear()
+                        return processed
+                    for (entity, body, inst, old_y, rev), result in zip(staged, solved):
+                        if self._bodies.get(entity) is not body or not self.entities.contains(entity) or entity.dead:
+                            continue
+                        if entity.instance is not inst or entity._revision != rev:
+                            self.wake(entity)
+                            continue
+                        if result is None:
+                            try:
+                                result = body.solver.move(inst, entity.position, entity.velocity, cache, on_ground=entity.on_ground)
+                            except BaseException:
+                                self.wake(entity)
+                                raise
+                        point, velocity, grounded, resting = result
+                        processed += 1
+                        self._commit_step(entity, body, old_y, point, velocity, grounded, resting, cache, worlds, fall_hits)
+                for entity, body, old_y in inline:
+                    if self._bodies.get(entity) is not body or not self.entities.contains(entity) or entity.dead:
+                        continue
+                    try:
+                        point, velocity, grounded, resting = body.solver.move(
+                            entity.instance, entity.position, entity.velocity, cache, on_ground=entity.on_ground
+                        )
+                    except BaseException:
+                        self.wake(entity)
+                        raise
+                    processed += 1
+                    self._commit_step(entity, body, old_y, point, velocity, grounded, resting, cache, worlds, fall_hits)
+            else:
+                for _ in range(count):
+                    if processed and (time.perf_counter() - started) * 1000 >= self.work_ms:
+                        break
+                    entity = self._queue.popleft()
+                    body = self._bodies.get(entity)
+                    if body is None:
+                        continue
+                    body.queued = False
+                    if not self.entities.contains(entity) or entity.dead:
+                        self.forget(entity)
+                        continue
+                    old_y = entity.position[1]
+                    try:
+                        driver = self._drivers.get(entity.kind.name)
+                        if driver is not None:
+                            driver.drive(entity)
+                        point, velocity, grounded, resting = body.solver.move(
+                            entity.instance, entity.position, entity.velocity, cache, on_ground=entity.on_ground
+                        )
+                    except BaseException:
+                        # The source may fail before a motion commit. Keep this
+                        # body reachable by resume(), not stranded off the queue.
+                        self.wake(entity)
+                        raise
+                    processed += 1
+                    self._commit_step(entity, body, old_y, point, velocity, grounded, resting, cache, worlds, fall_hits)
             # Scratch collision states must not live across network callbacks.
             cache.clear()
             for ent, dmg in fall_hits:
                 if self._active and self.entities.contains(ent) and not ent.dead:
                     await self.entities.damage(ent, dmg, damage_type='minecraft:fall')
             for world in worlds:
-                if self._active:await self.entities.refresh(instance=world)
+                if self._active:
+                    await self.entities.refresh(instance=world)
             return processed
-        finally:self._stepping=False
+        finally:
+            self._stepping = False
 
     def _ensure_worker(self):
         if self._active and self.auto_tick and self.worker_error is None and self._queue and self._worker is None:

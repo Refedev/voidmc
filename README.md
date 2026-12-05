@@ -1,4 +1,4 @@
-# VoidMC — 0.3.0
+# VoidMC — 0.6.0
 
 Minecraft Java sunucuları için hafif ve modüler bir Python framework’ü.
 Kendi dünyanızı ve oyun kurallarınızı oluşturabilirsiniz.
@@ -8,15 +8,16 @@ Kendi dünyanızı ve oyun kurallarınızı oluşturabilirsiniz.
 ## Hızlı başlangıç
 
 ```bash
-git clone https://github.com/BestMarker/voidmc.git
+git clone https://github.com/Refedev/voidmc.git
 cd voidmc
 python run.py --host 127.0.0.1
 ```
 
 Minecraft Java 26.1’den `localhost:25565` adresine bağlanın. Demo,
 çevrimdışı girişle Nether/End portalları ve açık hava (`clear`) etkin Creative bir dünya açar.
-Survival için `--gamemode 0`, spawn yakınına hazır portallar için `--demo-portals` ekleyin
-(kapatmak için `--no-nether`, `--no-end`).
+Survival için `--gamemode 0`, spawn yakınına hazır portallar için `--demo-portals`,
+görüş mesafesi ve CPU çekirdek bütçesi için `--view-distance 12 --cores 8` ekleyin
+(kapatmak için `--no-nether`, `--no-end`; ayrıntılı ayarlar için `voidmc.toml`).
 
 ## Kendi sunucunuzu yazın
 
@@ -61,7 +62,7 @@ Diğer örnekler · [Özel sunucu](examples/custom_server.py) ·
 | | Hava durumu, yağış & yıldırım | ✅ |
 | | Çevresel hasarlar & Tuzaklar | ✅ |
 | | Dünya sınırı & Oyun kuralları | ✅ |
-| | Doğal yapılar (Structures) | 🟡 |
+| | Doğal yapılar (Structures) | ✅ |
 | **Oyuncu & Envanter** | Görünürlük & Tab listesi | ✅ |
 | | Creative & Survival envanteri | ✅ |
 | | Crafting & Tarif kitabı | 🟡 |
@@ -75,11 +76,11 @@ Diğer örnekler · [Özel sunucu](examples/custom_server.py) ·
 | | Tam oyuncu fiziği & anti-cheat | 🟡 |
 | **Bloklar & Redstone** | Temel blok etkileşimleri | ✅ |
 | | Redstone devresi & Pistonlar | ✅ |
-| | İleri mekanikler & Raylar | 🟡 |
+| | İleri mekanikler & Raylar | ✅ |
 | **Canlılar & Savaş** | Savaş & Fırlatılabilirler | ✅ |
 | | Çiftlik hayvanları | ✅ |
-| | Düşman moblar & Bosslar | 🟡 |
-| | Köylü ticareti & Araçlar | 🟡 |
+| | Düşman moblar & Bosslar | ✅ |
+| | Köylü ticareti & Araçlar | ✅ |
 
 ## Belgeler
 

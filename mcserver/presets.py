@@ -12,6 +12,7 @@ from .modules.animal_loot import AnimalLootModule
 from .modules.animal_products import AnimalProductsModule
 from .modules.armor_enchantments import ArmorEnchantmentsModule
 from .modules.arrows import ArrowsModule
+from .modules.bosses import BossesModule
 from .modules.bows import BowModule
 from .modules.breathing import BreathingModule
 from .modules.cactus import CactusModule
@@ -22,6 +23,7 @@ from .modules.containers import ContainerModule
 from .modules.crafting import CraftingModule
 from .modules.creative import CreativeModule
 from .modules.creepers import CreeperLootModule, CreeperModule
+from .modules.crossbows import CrossbowModule
 from .modules.death import PlayerDeathModule
 from .modules.effects import StatusEffectsModule
 from .modules.end_portals import EndPortalModule
@@ -71,14 +73,18 @@ from .modules.spawning import ZombieSpawningModule
 from .modules.statistics import StatisticsModule
 from .modules.sugar_cane import SugarCaneSupportModule
 from .modules.survival import SurvivalModule
+from .modules.taming import TamingModule
 from .modules.throwables import ThrowablesModule
 from .modules.tnt import TntModule
 from .modules.tool_actions import ToolActionsModule
 from .modules.trading import TradingModule
+from .modules.vehicles import VehiclesModule
+from .modules.villages import VillagePopulationModule
 from .modules.visibility import PlayerVisibilityModule
 from .modules.vitals import VitalsModule
 from .modules.weather import WeatherModule
 from .modules.welcome import WelcomeModule
+from .modules.wildlife import WildlifeSpawningModule
 from .modules.workstations import WorkstationsModule
 from .modules.workstations_extra import AdvancedWorkstationsModule
 from .modules.mechanisms import MechanismsModule
@@ -91,8 +97,9 @@ from .world.end_portal import END_ARRIVAL
 
 _FLOATING_MOBS = frozenset((
     'blaze', 'ghast', 'happy_ghast', 'phantom', 'bee', 'bat', 'parrot',
-    'vex', 'allay', 'breeze', 'wither', 'squid', 'glow_squid',
+    'vex', 'allay', 'breeze', 'wither', 'ender_dragon', 'squid', 'glow_squid',
     'guardian', 'elder_guardian',
+    'cod', 'salmon', 'tropical_fish', 'pufferfish', 'tadpole', 'dolphin', 'axolotl',
 ))
 
 
@@ -292,7 +299,7 @@ def install_vanilla_preset(
     portals = nether = None
     if w.nether:
         if isinstance(generator, LandscapeGenerator):
-            nether_generator = NetherGenerator(w.seed)
+            nether_generator = NetherGenerator(w.seed, structures=w.structures)
         else:
             netherrack = interaction_data().by_name['netherrack'].default
             nether_generator = PlatformGenerator(radius=24, state=netherrack)
@@ -334,7 +341,19 @@ def install_vanilla_preset(
 
     lighting = None
     if g.lighting:
-        lighting = install_service('lighting', LightingModule(lobby))
+        batch_cap = server.cfg.chunk_batch_size * (server.cfg.chunk_prefetch_batches + 2)
+        lighting = install_service(
+            'lighting',
+            LightingModule(
+                lobby,
+                cache_bytes=server.cfg.lighting_cache_bytes,
+                cache_entries=server.cfg.lighting_cache_entries,
+                prepared_bytes=server.cfg.lighting_prepared_bytes,
+                prepared_entries=server.cfg.lighting_prepared_entries,
+                max_pending=min(4096, max(64, batch_cap * 2)),
+                max_waiters=min(65536, max(256, batch_cap * 4)),
+            ),
+        )
         if nether is not None and isinstance(nether.generator, NetherGenerator):
             lighting.attach(nether)
         if end is not None:
@@ -342,7 +361,7 @@ def install_vanilla_preset(
 
     inventory = None if not g.inventory else PlayerInventoryModule(creative_starter=g.creative)
     vitals = None if not g.vitals else VitalsModule()
-    entities = None if not g.entities else LivingEntitiesModule(max_entities=256, max_visible=128)
+    entities = None if not g.entities else LivingEntitiesModule(max_entities=512, max_visible=192)
     weather = WeatherModule() if (w.weather is not None or w.weather_cycle) else None
     precipitation = None if weather is None else PrecipitationModule(weather, lobby, entities=entities)
 
@@ -352,7 +371,7 @@ def install_vanilla_preset(
         handles['entity_commands'] = server.install(EntityCommandsModule(entities))
         age = install_service('entity_age', EntityAgeModule(entities))
         if g.entity_physics:
-            motion = install_service('living_physics', LivingPhysicsModule(entities, max_entities=256))
+            motion = install_service('living_physics', LivingPhysicsModule(entities, max_entities=512))
             remove_fallback = mob_activators.register_fallback(
                 lambda e: _track_living_physics(motion, e)
             )
@@ -383,7 +402,7 @@ def install_vanilla_preset(
         )
     metabolism = None if vitals is None or not g.metabolism else install_service('metabolism', MetabolismModule(vitals, effects=effects))
     exhaustion = metabolism.exhaust if metabolism is not None else None
-    food = items = None
+    food = items = trading = containers = None
 
     if inventory is not None:
         install_service('inventory', inventory)
@@ -393,9 +412,8 @@ def install_vanilla_preset(
             )
             handles['entity_interaction'] = server.install(EntityInteractionModule(inventory, entities, vitals=vitals))
             if g.trading:
-                handles['trading'] = server.install(
-                    TradingModule(inventory, entities, experience=experience)
-                )
+                trading = TradingModule(inventory, entities, experience=experience)
+                handles['trading'] = server.install(trading)
             handles['farm_animals'] = server.install(
                 FarmAnimalsModule(inventory, entities, age, motion=motion, experience=experience, activate=mob_activators.activate)
             )
@@ -412,7 +430,7 @@ def install_vanilla_preset(
             if g.survival:
                 install_service('survival', SurvivalModule(inventory, items, experience=experience, exhaustion=exhaustion))
         if g.containers:
-            install_service('containers', ContainerModule(inventory))
+            containers = install_service('containers', ContainerModule(inventory))
         if g.crafting:
             install_service('crafting', CraftingModule(inventory))
         if g.processing:
@@ -454,14 +472,17 @@ def install_vanilla_preset(
         if entities is not None:
             entities.extra_flags = fire.flags
 
-    if inventory is not None and vitals is not None and g.bows:
+    if inventory is not None and vitals is not None and (g.bows or g.crossbows):
         arrows = install_service('arrows', ArrowsModule(inventory, vitals, entities=entities))
-        bow = install_service('bows', BowModule(inventory, vitals, arrows))
-        if zombies is not None:
-            skeletons = install_service('skeletons', SkeletonModule(motion, vitals, arrows))
-            handles['skeletons'].add_cleanup(
-                mob_activators.register('skeleton', lambda e: skeletons.track(e) if skeletons._active else None)
-            )
+        if g.bows:
+            bow = install_service('bows', BowModule(inventory, vitals, arrows))
+            if zombies is not None:
+                skeletons = install_service('skeletons', SkeletonModule(motion, vitals, arrows))
+                handles['skeletons'].add_cleanup(
+                    mob_activators.register('skeleton', lambda e: skeletons.track(e) if skeletons._active else None)
+                )
+        if g.crossbows:
+            handles['crossbows'] = server.install(CrossbowModule(inventory, vitals, arrows))
 
     blasts = tnt = None
     if vitals is not None and g.explosions:
@@ -513,6 +534,7 @@ def install_vanilla_preset(
             experience=experience,
             activators=mob_activators,
             equipment=inventory.equipment if inventory else None,
+            max_entities=384,
         )
         handles['mob_registry'] = server.install(mob_registry)
         handles['mob_registry'].add_cleanup(
@@ -540,7 +562,40 @@ def install_vanilla_preset(
     ):
         install_service(
             'passive_spawning',
-            PassiveSpawningModule(entities, lighting, lobby, products=products, activate=mob_activators.activate),
+            PassiveSpawningModule(
+                entities,
+                lighting,
+                lobby,
+                products=products,
+                activate=mob_activators.activate,
+                max_entities=32,
+                max_per_instance=20,
+            ),
+        )
+
+    struct_instances = tuple(
+        inst for inst in (lobby, nether)
+        if inst is not None and getattr(inst.generator, 'structures', False)
+    )
+    if entities is not None and g.villages and w.structures and struct_instances:
+        handles['villages'] = server.install(
+            VillagePopulationModule(
+                entities,
+                *struct_instances,
+                trading=trading,
+                containers=containers,
+                activate=mob_activators.activate,
+            )
+        )
+
+    if entities is not None and g.spawning and g.wildlife:
+        handles['wildlife'] = server.install(
+            WildlifeSpawningModule(
+                entities,
+                lighting=lighting,
+                activate=mob_activators.activate,
+                vitals=vitals,
+            )
         )
 
     if inventory is not None or g.fluids:
@@ -602,6 +657,28 @@ def install_vanilla_preset(
             ThrowablesModule(
                 inventory, vitals, entities=entities, experience=experience, activators=mob_activators,
             )
+        )
+    if inventory is not None and entities is not None and vitals is not None and g.bosses:
+        handles['bosses'] = server.install(
+            BossesModule(
+                inventory,
+                entities,
+                vitals,
+                items=items,
+                experience=experience,
+                effects=effects,
+                explosions=blasts,
+                fire=fire,
+                activators=mob_activators,
+            )
+        )
+    if inventory is not None and g.vehicles:
+        handles['vehicles'] = server.install(
+            VehiclesModule(inventory, entities=entities, items=items, vitals=vitals)
+        )
+    if inventory is not None and entities is not None and g.taming:
+        handles['taming'] = server.install(
+            TamingModule(inventory, entities, motion=motion, vitals=vitals, items=items)
         )
     if inventory is not None and vitals is not None and g.sleeping:
         install_service('sleep', SleepModule(inventory, vitals, entities=entities, visibility=visibility))

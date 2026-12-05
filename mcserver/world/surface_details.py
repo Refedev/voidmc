@@ -78,7 +78,7 @@ def _log_columns(generator, x, z, ground, biome, name, roll, rotation):
                 or generator._carved(wx, ground, wz, ground)):
             return None
     # Preserve the separate stump and keep upright trunks out of the fallen log.
-    for tx, tz, _, _, (trunk, _) in generator._trees(x - 3, x + 3, z - 3, z + 3):
+    for tx, tz, _, _, (trunk, _), _ in generator._trees(x - 3, x + 3, z - 3, z + 3):
         if any((tx + dx - x, tz + dz - z) in columns for dx, dz in trunk):
             return None
     return columns

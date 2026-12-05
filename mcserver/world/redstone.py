@@ -89,7 +89,29 @@ class RedstoneData:
             for st in range(obs.minimum, obs.maximum + 1):
                 props = obs.properties(st)
                 if props.get('powered'):
-                    self.signals[st] = directional_signal(DIRECTION[props['facing']], 15)
+                    self.signals[st] = directional_signal(DIRECTION[props['facing']] ^ 1, 15)
+        for pblock in ('target', 'daylight_detector', 'sculk_sensor', 'calibrated_sculk_sensor'):
+            blk = blocks.by_name.get(pblock)
+            if blk is not None:
+                for st in range(blk.minimum, blk.maximum + 1):
+                    pwr = blk.properties(st).get('power', 0)
+                    if pwr > 0:
+                        self.signals[st] = ((pwr,) * 6, _ZERO)
+        for name in ('tripwire_hook',):
+            blk = blocks.by_name.get(name)
+            if blk is not None:
+                for st in range(blk.minimum, blk.maximum + 1):
+                    props = blk.properties(st)
+                    if props.get('powered'):
+                        attach_face = DIRECTION[props['facing']] ^ 1
+                        strong = tuple(15 if f == attach_face else 0 for f in range(6))
+                        self.signals[st] = ((15,) * 6, strong)
+        for name in ('detector_rail', 'lectern'):
+            blk = blocks.by_name.get(name)
+            if blk is not None:
+                for st in range(blk.minimum, blk.maximum + 1):
+                    if blk.properties(st).get('powered'):
+                        self.signals[st] = ((15,) * 6, (15, 0, 0, 0, 0, 0))
 
     def control(self, state):
         return self.controls.get(self.blocks.state_blocks[state])

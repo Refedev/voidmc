@@ -310,6 +310,9 @@ class HopperModule(ContainerModule):
             positions = (position,) if name == 'barrel' else service._chest_positions(world, position)
             if positions is not None and (create or any((world, *pos) in service._blocks for pos in positions)):
                 return service._anchored_menu(world, positions)
+        if name in ('dispenser', 'dropper', 'crafter') and (mech := getattr(self.server, '_mechanisms', None)):
+            if mech._active and mech.inventory is self.inventory:
+                return mech.hopper_storage(world, position, name, create=create)
         return None
 
     def _insert(self, container, stack, slots):
@@ -331,6 +334,8 @@ class HopperModule(ContainerModule):
         return changes, left
 
     def _input_slots(self, container, stack, face):
+        if hasattr(container, 'input_slots'):
+            return container.input_slots()
         if not isinstance(container, Furnace):
             return range(len(container._slots))
         if face == 1:

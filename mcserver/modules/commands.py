@@ -1126,6 +1126,38 @@ class CommandModule:
             usage="/stopsound <player> [sound]",
         )
         self.register(
+            "viewdistance", self._cmd_viewdistance,
+            args=(CommandArg("chunks", "int", required=False),),
+            permission="voidmc.command.viewdistance",
+            permission_level=3,
+            description="Query or change server chunk view distance (2..32).",
+            usage="/viewdistance [2..32]",
+        )
+        self.register(
+            "simdistance", self._cmd_simdistance,
+            args=(CommandArg("chunks", "int", required=False),),
+            permission="voidmc.command.simdistance",
+            permission_level=3,
+            description="Query or change server simulation distance (1..32).",
+            usage="/simdistance [1..32]",
+        )
+        self.register(
+            "threads", self._cmd_threads,
+            aliases=("perf",),
+            permission="voidmc.command.threads",
+            permission_level=2,
+            description="Show CPU core allocation, worker pool states, and streaming metrics.",
+            usage="/threads",
+        )
+        self.register(
+            "locate", self._cmd_locate,
+            args=(CommandArg("target", "word"),),
+            permission="voidmc.command.locate",
+            permission_level=2,
+            description="Locate the nearest village, cave entrance, or structure.",
+            usage="/locate <village|ruined_portal|watchtower|desert_well|witch_hut|stronghold|fortress|exit_portal|end_gateway|cave>",
+        )
+        self.register(
             "stop", self._cmd_stop,
             permission="voidmc.command.stop",
             permission_level=4,
@@ -1878,6 +1910,136 @@ class CommandModule:
         for target in targets:
             await target.connection.send(pkt)
             await ctx.reply(f"Stopped sounds for {target.username}.", color="green")
+
+    async def _cmd_viewdistance(self, ctx: CommandContext) -> None:
+        if not ctx.args:
+            await ctx.reply(
+                f"View distance: {ctx.server.cfg.view_distance} chunks "
+                f"(batch={ctx.server.cfg.chunk_batch_size}, prefetch={ctx.server.cfg.chunk_prefetch_batches}).",
+                color="aqua",
+            )
+            return
+        if len(ctx.args) != 1:
+            await ctx.error("Usage: /viewdistance [2..32]")
+            return
+        try:
+            distance = int(ctx.args[0])
+        except ValueError:
+            await ctx.error("View distance must be an integer in 2..32.")
+            return
+        if not 2 <= distance <= 32:
+            await ctx.error("View distance must be between 2 and 32 chunks.")
+            return
+        await ctx.server.set_view_distance(distance)
+        await ctx.reply(f"View distance set to {distance} chunks.", color="green")
+
+    async def _cmd_simdistance(self, ctx: CommandContext) -> None:
+        if not ctx.args:
+            await ctx.reply(
+                f"Simulation distance: {ctx.server.cfg.simulation_distance} chunks.",
+                color="aqua",
+            )
+            return
+        if len(ctx.args) != 1:
+            await ctx.error("Usage: /simdistance [1..32]")
+            return
+        try:
+            distance = int(ctx.args[0])
+        except ValueError:
+            await ctx.error("Simulation distance must be an integer in 1..32.")
+            return
+        if not 1 <= distance <= 32:
+            await ctx.error("Simulation distance must be between 1 and 32 chunks.")
+            return
+        await ctx.server.set_simulation_distance(distance)
+        await ctx.reply(f"Simulation distance set to {distance} chunks.", color="green")
+
+    async def _cmd_threads(self, ctx: CommandContext) -> None:
+        w = ctx.server.workers
+        layout = w.layout
+        active = w.active_pools
+        cfg = ctx.server.cfg
+        state = lambda name: "active" if active[name] else "lazy"
+        await ctx.reply(
+            f"Cores: {layout.cores}/{layout.cpu_count} | "
+            f"chunks={layout.chunk_workers} [{layout.chunk_backend}, {state('chunks')}], "
+            f"net={layout.network_workers} [{state('network')}], "
+            f"phys={layout.physics_workers} [{state('physics')}]",
+            color="aqua",
+        )
+        await ctx.reply(
+            f"Offloaded: chunks={w.chunks_offloaded}, frames={w.frames_offloaded}, physics={w.physics_offloaded} | "
+            f"view={cfg.view_distance}, sim={cfg.simulation_distance}, "
+            f"batch={cfg.chunk_batch_size}, prefetch={cfg.chunk_prefetch_batches}",
+            color="gray",
+        )
+
+    async def _cmd_locate(self, ctx: CommandContext) -> None:
+        if len(ctx.args) != 1:
+            await ctx.error(
+                "Usage: /locate <village|ruined_portal|watchtower|desert_well|witch_hut|stronghold|fortress|exit_portal|end_gateway|cave>"
+            )
+            return
+        target = ctx.args[0].lower().removeprefix("minecraft:")
+        from ..world import caves, nether_fortress, structures
+        from ..world.end import EndGenerator
+        from ..world.landscape import LandscapeGenerator
+        from ..world.nether import NetherGenerator
+
+        inst = ctx.player.instance
+        gen = inst.generator
+        px = math.floor(ctx.player.position[0])
+        pz = math.floor(ctx.player.position[2])
+        if isinstance(gen, NetherGenerator):
+            if target != "fortress":
+                await ctx.error("In the Nether you can locate: fortress.")
+                return
+            hit = nether_fortress.nearest_fortress(gen, px, pz, max_radius_regions=8)
+            if hit is None:
+                await ctx.error("Could not find a Nether Fortress nearby.")
+                return
+            tx, ty, tz = hit
+            dist = round(math.hypot(tx - px, tz - pz))
+            await ctx.reply(f"The nearest fortress is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
+            return
+        if isinstance(gen, EndGenerator):
+            bosses = ctx.server.service("bosses")
+            if target == "exit_portal":
+                tx, ty, tz = bosses._exit_portals.get(inst, (0, 60, 0)) if bosses is not None else (0, 60, 0)
+                dist = round(math.hypot(tx - px, tz - pz))
+                await ctx.reply(f"The nearest exit_portal is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
+                return
+            if target == "end_gateway":
+                gw = bosses._gateways.get(inst) if bosses is not None else None
+                tx, ty, tz = gw if gw is not None else (76, 75, 0)
+                dist = round(math.hypot(tx - px, tz - pz))
+                await ctx.reply(f"The nearest end_gateway is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
+                return
+            await ctx.error("In The End you can locate: exit_portal, end_gateway.")
+            return
+        if not isinstance(gen, LandscapeGenerator):
+            await ctx.error("Structures and caves cannot be located in this world type.")
+            return
+        if target == "cave":
+            hit = caves.nearest_cave_entrance(gen, px, pz, max_radius_regions=6)
+            if hit is None:
+                await ctx.error("Could not find a surface cave entrance nearby.")
+                return
+            tx, ty, tz = hit
+            dist = round(math.hypot(tx - px, tz - pz))
+            await ctx.reply(f"The nearest cave entrance is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
+            return
+        valid_kinds = ("village", "ruined_portal", "watchtower", "desert_well", "witch_hut", "stronghold")
+        if target not in valid_kinds:
+            await ctx.error("Unknown structure. Choose one of: " + ", ".join((*valid_kinds, "cave")))
+            return
+        found = structures.nearest_structure(gen, px, pz, kind=target, max_radius_regions=8)
+        if found is None:
+            await ctx.error(f"Could not find any {target} within search radius.")
+            return
+        kind, tx, ty, tz = found
+        dist = round(math.hypot(tx - px, tz - pz))
+        await ctx.reply(f"The nearest {kind} is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
 
     async def _cmd_stop(self, ctx: CommandContext) -> None:
         await ctx.server.broadcast_message("Stopping the server...", color="yellow")

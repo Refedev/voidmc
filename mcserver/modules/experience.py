@@ -96,7 +96,7 @@ class ExperienceModule(EntityReplication):
         self.work_ms,self.write_timeout,self.clock=work_ms,write_timeout,clock;self.rng=random.Random() if rng is None else rng
         self._items={};self._cells={};self._viewers={};self._moving=[];self._cursor=0;self._maintenance_cursor=0;self._watchers=[]
         self._prepared=set();self._merge_reserved=set();self._reserved=0;self._pending_xp=set();self._cooldowns={};self._collecting=set()
-        self._active=False;self._epoch=0;self._context=None;self.server=None;self._data=None;self._physics=None
+        self._active=False;self._epoch=0;self._context=None;self.server=None;self._data=None;self._physics=None;self._mending_id=-1
         self._scene_version=0;self._dirty=False;self._worker=None;self._timer=None;self._wake=asyncio.Event();self.worker_error=None
 
     def setup(self,context):
@@ -108,6 +108,8 @@ class ExperienceModule(EntityReplication):
         context.add_cleanup(parent.add_async_cleanup(context.aclose))
         raw=json.loads((Path(__file__).parents[1]/'data/experience.json').read_text(encoding='utf-8'))
         self._data={key:raw[key] for key in ('entity_type','value_key','value_type','no_gravity_key','boolean_type')}
+        try:self._mending_id=context.server.registries.index_of('minecraft:enchantment','minecraft:mending')
+        except KeyError:self._mending_id=-1
         if self.physics:
             from ..world.experience_physics import ExperiencePhysics
             self._physics=ExperiencePhysics()
@@ -278,13 +280,28 @@ class ExperienceModule(EntityReplication):
                 amount=event.value
             if (not self._active or epoch!=self._epoch or not self._touching(player,orb) or
                 not self._actor_room(player) or self._source(player)!=source or before!=(orb.value,orb.count,orb.serial)):return False
+            repaired_inv=None
+            if amount>0 and self._mending_id>=0:
+                inv_owner=self.server.service('inventory')
+                inv=inv_owner.inventories.get(player) if inv_owner is not None else None
+                if inv is not None:
+                    candidates=[slot for slot in (36+inv.selected,45,5,6,7,8)
+                                if (stack:=inv.slots[slot]) is not None and stack.damage>0 and
+                                any(eid==self._mending_id and lvl>0 for eid,lvl in stack.enchantments)]
+                    if candidates:
+                        chosen_slot=self.rng.choice(candidates);stack=inv.slots[chosen_slot]
+                        repaired=min(stack.damage,amount*2);used=(repaired+1)//2
+                        inv.slots[chosen_slot]=stack.with_damage(stack.damage-repaired)
+                        inv.bump();amount=max(0,amount-used);repaired_inv=inv_owner
             balance=gain(source[1],source[2],source[3],amount)
             self._commit_gain(player,balance);self._cooldowns[player]=self.clock()+.1
             orb.count-=1;orb.serial+=1;orb.taken_by=player.entity_id;orb.taken_count=1
             self._scene_version+=1;self._dirty=True
             if not orb.count:self._retire(orb)
             else:orb.retry_at=now+.1
-            await self._publish();return True
+            await self._publish()
+            if repaired_inv is not None:await repaired_inv.refresh_inventory(player)
+            return True
         finally:
             orb.picking=False;self._collecting.discard(player)
             if not self._collecting:self._collecting.clear()

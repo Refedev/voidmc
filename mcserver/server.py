@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import socket
 import time
 from types import MappingProxyType
 
@@ -14,6 +15,7 @@ from .log import get_logger
 from .modules import ModuleContext
 from .protocol.packet_ids import MINECRAFT_VERSION, PROTOCOL_VERSION
 from .registry import RegistryManager
+from .workers import ServerWorkers
 from .world import ChunkEncoder, Instance
 
 log = get_logger("server")
@@ -37,6 +39,7 @@ class Server:
         self._stopped = asyncio.Event()
         self._age_anchor=None;self._age_frozen=0
         self.frame_cache = ByteCache(self.cfg.frame_cache_bytes, self.cfg.frame_cache_entries)
+        self.workers = ServerWorkers(self.cfg)
 
     def create_instance(self, name: str, generator=None, *, dimension="minecraft:overworld",
                         biome="minecraft:plains", spawn=(0.5, 64.0, 0.5), game_mode=1) -> Instance:
@@ -217,11 +220,47 @@ class Server:
         for instance in tuple(self.instances.values()):
             await instance.broadcast_message(text, color)
 
+    async def set_view_distance(self, distance: int) -> None:
+        """Update server view distance (2..32) and stream updates to connected players."""
+        if type(distance) is not int or not 2 <= distance <= 32:
+            raise ValueError("view_distance must be an integer in 2..32")
+        from .protocol.packets.protocol_extra import UpdateViewDistance
+        self.cfg.view_distance = distance
+        for conn in tuple(self.connections.values()):
+            if conn.closing or not conn.play_joined:
+                continue
+            try:
+                await conn.send(UpdateViewDistance(conn.play._effective_radius()))
+                await conn.play._update_chunks()
+            except (ConnectionError, OSError, asyncio.TimeoutError):
+                await conn.close()
+
+    async def set_simulation_distance(self, distance: int) -> None:
+        """Update server simulation distance (1..32) and notify connected players."""
+        if type(distance) is not int or not 1 <= distance <= 32:
+            raise ValueError("simulation_distance must be an integer in 1..32")
+        from .protocol.packets.protocol_extra import SimulationDistance
+        self.cfg.simulation_distance = distance
+        packet = SimulationDistance(distance)
+        for conn in tuple(self.connections.values()):
+            if conn.closing or not conn.play_joined:
+                continue
+            try:
+                await conn.send(packet)
+            except (ConnectionError, OSError, asyncio.TimeoutError):
+                await conn.close()
+
     async def _on_client(self, reader, writer) -> None:
         if self._closing:
             writer.close()
             await writer.wait_closed()
             return
+        sock = writer.get_extra_info("socket")
+        if sock is not None:
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
         task = asyncio.current_task()
         self._tasks.add(task)
         conn = Connection(self, reader, writer)
@@ -237,8 +276,16 @@ class Server:
             raise RuntimeError("server has already started")
         self._listener = await asyncio.start_server(self._on_client, self.cfg.host, self.cfg.port)
         self._age_anchor=time.monotonic()
-        log.info("Minecraft %s (protocol %d), listening: %s", MINECRAFT_VERSION, PROTOCOL_VERSION,
-                 [s.getsockname() for s in self._listener.sockets])
+        layout = self.workers.layout
+        log.info(
+            "Minecraft %s (protocol %d), listening: %s | view=%d sim=%d | cores=%d/%d (chunks=%d[%s], net=%d, phys=%d)",
+            MINECRAFT_VERSION, PROTOCOL_VERSION,
+            [s.getsockname() for s in self._listener.sockets],
+            self.cfg.view_distance, self.cfg.simulation_distance,
+            layout.cores, layout.cpu_count,
+            layout.chunk_workers, layout.chunk_backend,
+            layout.network_workers, layout.physics_workers,
+        )
         return self._listener
 
     async def run(self) -> None:
@@ -272,4 +319,5 @@ class Server:
         self.frame_cache.clear()
         for instance in self.instances.values():
             instance.cache.clear()
+        await self.workers.aclose()
         self._stopped.set()

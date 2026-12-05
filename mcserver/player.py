@@ -81,7 +81,7 @@ class Player:
         """
         h=self._handler
         return (h.instance,h.tracker.center,h.tracker.radius,h._confirmed_center,
-                h._confirmed_radius,h._chunk_watermark)
+                h._confirmed_radius,h._chunk_watermark,getattr(h,'_view_seq',0))
 
     async def send_message(self, text: str, color: str | None = None) -> None:
         await self.connection.send(SystemChat(nbt.text_component(text, color=color)))

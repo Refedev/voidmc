@@ -271,6 +271,10 @@ class ArrowsModule(EntityReplication):
     async def _impact(self,arrow,target,point,velocity,ctx,burning):
         before=arrow.position,arrow.velocity;target_position=target.position;box=self._box(target)
         living=isinstance(target,LivingEntity);provider=self.entities if living else self.vitals
+        if living and (bosses:=getattr(self.server,'_bosses',None)) is not None and bosses._active and bosses.arrow_immune(target):
+            reflected=tuple(v*-.2 for v in velocity)
+            self._position(arrow,point,reflected)
+            return False
         motion=target._owner._motion if living else None
         source=self.owner(arrow) or arrow;committed=False;successful=False;fresh=False
         scaling=self.vitals.difficulty if not living and isinstance(source,LivingEntity) else None
@@ -384,6 +388,10 @@ class ArrowsModule(EntityReplication):
                           max(start[1]+.5,start[1]+velocity[1]+.5)+1,max(start[2]+.25,start[2]+velocity[2]+.25)+1)
                 arrow.left_owner=not all(body[i]<expanded[i+3] and body[i+3]>expanded[i] for i in range(3))
         end=tuple(a+b for a,b in zip(start,original));block=self.collision.block(ctx,start,end,has_chunk)
+        if (bosses:=getattr(self.server,'_bosses',None)) is not None and bosses._active:
+            if await bosses.hit_crystal_by_arrow(arrow):
+                self._retire(arrow)
+                return True
         limit=block[0] if block is not None else end;nearest=None;margin=collision_margin(arrow.age-1)
         for target in self._candidates(arrow,start,limit):
             if target.entity_id==arrow.owner_id and not arrow.left_owner:continue
@@ -423,6 +431,9 @@ class ArrowsModule(EntityReplication):
             self._position(arrow,point,ZERO)
             try:
                 if lit is not None:await self._publish_light(arrow.instance,pos,old,lit)
+                mech=getattr(self.server,'_mechanisms',None)
+                if mech is not None and mech._active and self.collision.rules.data.block(old).name=='target':
+                    await mech.hit_target(arrow.instance,pos,block[0],is_arrow=True)
                 if ignite_tnt and self.contains(arrow) and arrow.instance.get_block(*pos)==old:
                     try:
                         await tnt.prime(arrow.instance,pos,source=owner)

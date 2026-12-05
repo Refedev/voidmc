@@ -14,7 +14,7 @@ _MAX_CHUNK_BLOCK_ENTITY_BYTES = 1024 * 1024
 
 class Instance:
     __slots__ = ("server", "name", "level_name", "encoder", "generator", "spawn", "game_mode", "players", "cache",
-                 "_time", "_time_revision", "_modified", "lighting")
+                 "_time", "_time_revision", "_modified", "_edit_revision", "lighting")
 
     def __init__(self, server, name, encoder, generator=None, spawn=(0.5, 64.0, 0.5), game_mode=1, *, level_name=None):
         if game_mode not in (0, 1, 2, 3):
@@ -26,6 +26,7 @@ class Instance:
         self._time,self._time_revision=6000,0
         self.players = set()
         self._modified = {}
+        self._edit_revision = 0
         self.lighting = None
         cfg = server.cfg
         self.cache: ByteCache[tuple] = ByteCache(cfg.chunk_cache_bytes, cfg.chunk_cache_entries)
@@ -134,6 +135,51 @@ class Instance:
         if self.lighting is None:
             return self.chunk(cx, cz)
         return self._attach_block_entities(await self.lighting.chunk(self, cx, cz))
+
+    async def chunks_async(self, coords) -> list[ChunkDataAndLight]:
+        """Build a batch of chunks, offloading untouched work to chunk worker pools."""
+        coord_list = list(coords)
+        if not coord_list:
+            return []
+        if self.lighting is not None:
+            packets = await self.lighting.chunks(self, coord_list)
+            return [self._attach_block_entities(packet) for packet in packets]
+        workers = self.server.workers
+        if len(coord_list) >= 2 and workers.chunk_enabled:
+            from ..workers import generator_spec
+            spec = generator_spec(self)
+            if spec is not None:
+                results = {}
+                misses = []
+                seen = set()
+                for cx, cz in coord_list:
+                    key = (cx, cz)
+                    cached = self.cache.get(key)
+                    if cached is not None and cached[0] is not None:
+                        results[key] = cached[0]
+                    elif key not in self._modified and key not in seen:
+                        seen.add(key)
+                        misses.append(key)
+                if misses:
+                    rev = self._edit_revision
+                    built = await workers.build_raw_chunks(spec, misses)
+                    valid = self._edit_revision == rev
+                    empty = self.encoder.empty_data
+                    for cx, cz, sections in built:
+                        key = (cx, cz)
+                        if valid and key not in self._modified:
+                            if sections != empty:
+                                self._remember_snapshot(key, sections, None)
+                            results[key] = sections
+                light = self.encoder.light_data
+                out = []
+                for cx, cz in coord_list:
+                    sections = results.get((cx, cz))
+                    if sections is None:
+                        sections, _ = self._snapshot(cx, cz)
+                    out.append(self._attach_block_entities(ChunkDataAndLight(cx, cz, sections, light)))
+                return out
+        return [self.chunk(cx, cz) for cx, cz in coord_list]
 
     def _attach_block_entities(self, packet):
         count, writer = 0, None
@@ -398,6 +444,7 @@ class Instance:
 
     def invalidate(self, cx=None, cz=None):
         """Invalidate future sends. Does not update chunks already loaded by clients."""
+        self._edit_revision += 1
         if cx is None and cz is None:
             self.cache.clear()
         elif cx is None or cz is None:

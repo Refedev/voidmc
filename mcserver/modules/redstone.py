@@ -271,6 +271,10 @@ class RedstoneModule:
         if mech is not None and state in mech.receiver_states:
             mech.power_check(world,position)
             return
+        if mech is not None:
+            below = (position[0], position[1] - 1, position[2])
+            if self._inside(world, below) and self._read(world, below) in mech.qc_states:
+                mech.power_check(world, below)
         if self.data.dust.contains(state):
             if wires:
                 self._mark_wire(world, position)
@@ -286,6 +290,11 @@ class RedstoneModule:
     def _neighbors(self, world, position, *, wires=True):
         for step in FACES:
             self._receiver_check(world, offset(position, step), wires=wires)
+        mech = getattr(self.server, '_mechanisms', None)
+        if mech is not None:
+            below = (position[0], position[1] - 1, position[2])
+            if self._inside(world, below) and self._read(world, below) in mech.qc_states:
+                mech.power_check(world, below)
         self.pistons.signals_changed(world, position)
 
     def _notify_outputs(self, world, position, before, after, *, wires):
@@ -518,9 +527,12 @@ class RedstoneModule:
 
     def contact(self, actor, kind):
         """Schedule inactive devices touched by an accepted actor position."""
-        if not self._sensor_chunks or not self._live(actor.instance):
-            return
         if kind == 'player' and (actor.game_mode == 3 or not actor.can_interact):
+            return
+        mech = getattr(self.server, '_mechanisms', None)
+        if mech is not None and mech._active and mech.contact_chunks:
+            mech.on_entity_contact(actor, kind)
+        if not self._sensor_chunks or not self._live(actor.instance):
             return
         world = actor.instance
         body = self._body(actor, kind)

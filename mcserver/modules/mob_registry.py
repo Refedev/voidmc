@@ -49,6 +49,7 @@ class MobDefinition:
     floating: bool = False
     sets_fire: float = 0.0
     wanders: bool = True
+    aquatic: bool = False
 
 
 async def _default_villager_interact(player, entity, item, hand) -> bool:
@@ -100,8 +101,6 @@ DEFAULT_MOB_DEFINITIONS: tuple[MobDefinition, ...] = (
     MobDefinition("trader_llama", 22.0, False, True, 2.0, 12.0, 0.24, 1.2, (("leather", 0, 2),), 2),
     MobDefinition("goat", 10.0, False, True, 2.0, 16.0, 0.28, 1.0, (), 2),
     MobDefinition("bee", 10.0, False, True, 2.0, 16.0, 0.28, 1.0, (), 2, floating=True),
-    MobDefinition("dolphin", 10.0, False, True, 3.0, 16.0, 0.28, 1.0, (("cod", 0, 1),), 2),
-
     # Passive mobs (farm animals keep drops=(), xp=0 so AnimalLootModule stays authoritative)
     MobDefinition("villager", 20.0, False, False, 0.0, 16.0, 0.22, 1.0, (), 0, on_interact=_default_villager_interact),
     MobDefinition("wandering_trader", 20.0, False, False, 0.0, 16.0, 0.22, 1.0, (), 0),
@@ -120,7 +119,7 @@ DEFAULT_MOB_DEFINITIONS: tuple[MobDefinition, ...] = (
     MobDefinition("rabbit", 3.0, False, False, 0.0, 12.0, 0.28, 1.0, (("rabbit", 0, 1), ("rabbit_hide", 0, 1)), 2),
     MobDefinition("turtle", 30.0, False, False, 0.0, 12.0, 0.16, 1.0, (("seagrass", 0, 2),), 2),
     MobDefinition("frog", 10.0, False, False, 0.0, 12.0, 0.22, 1.0, (), 2),
-    MobDefinition("axolotl", 14.0, False, False, 0.0, 12.0, 0.22, 1.0, (), 2),
+    MobDefinition("axolotl", 14.0, False, False, 0.0, 12.0, 0.22, 1.0, (), 2, floating=True, aquatic=True),
     MobDefinition("sniffer", 14.0, False, False, 0.0, 12.0, 0.16, 1.0, (), 2),
     MobDefinition("armadillo", 12.0, False, False, 0.0, 12.0, 0.20, 1.0, (), 2),
     MobDefinition("strider", 20.0, False, False, 0.0, 12.0, 0.20, 1.0, (("string", 2, 5),), 2),
@@ -128,8 +127,14 @@ DEFAULT_MOB_DEFINITIONS: tuple[MobDefinition, ...] = (
     MobDefinition("parrot", 6.0, False, False, 0.0, 12.0, 0.26, 1.0, (("feather", 1, 2),), 2, floating=True),
     MobDefinition("bat", 6.0, False, False, 0.0, 12.0, 0.28, 1.0, (), 0, floating=True),
     MobDefinition("allay", 20.0, False, False, 0.0, 12.0, 0.28, 1.0, (), 0, floating=True),
-    MobDefinition("squid", 10.0, False, False, 0.0, 12.0, 0.20, 1.0, (("ink_sac", 1, 3),), 2, floating=True),
-    MobDefinition("glow_squid", 10.0, False, False, 0.0, 12.0, 0.20, 1.0, (("glow_ink_sac", 1, 3),), 2, floating=True),
+    MobDefinition("squid", 10.0, False, False, 0.0, 12.0, 0.20, 1.0, (("ink_sac", 1, 3),), 2, floating=True, aquatic=True),
+    MobDefinition("glow_squid", 10.0, False, False, 0.0, 12.0, 0.20, 1.0, (("glow_ink_sac", 1, 3),), 2, floating=True, aquatic=True),
+    MobDefinition("dolphin", 10.0, False, True, 3.0, 16.0, 0.28, 1.0, (("cod", 0, 1),), 2, floating=True, aquatic=True),
+    MobDefinition("cod", 3.0, False, False, 0.0, 12.0, 0.22, 1.0, (("cod", 1, 1),), 2, floating=True, aquatic=True),
+    MobDefinition("salmon", 3.0, False, False, 0.0, 12.0, 0.22, 1.0, (("salmon", 1, 1),), 2, floating=True, aquatic=True),
+    MobDefinition("tropical_fish", 3.0, False, False, 0.0, 12.0, 0.22, 1.0, (("tropical_fish", 1, 1),), 2, floating=True, aquatic=True),
+    MobDefinition("pufferfish", 3.0, False, False, 0.0, 12.0, 0.20, 1.0, (("pufferfish", 1, 1),), 2, floating=True, aquatic=True),
+    MobDefinition("tadpole", 6.0, False, False, 0.0, 12.0, 0.20, 1.0, (), 1, floating=True, aquatic=True),
 )
 
 
@@ -316,6 +321,7 @@ class MobRegistryModule:
                 floating=definition.floating,
                 sets_fire=definition.sets_fire,
                 wanders=definition.wanders,
+                aquatic=definition.aquatic,
             )
         self._definitions[name] = definition
         for entity, brain in self._brains.items():
@@ -353,7 +359,8 @@ class MobRegistryModule:
         if self.motion is not None and self.motion._active and not self.motion.tracked(entity):
             if 0 < entity.width <= 4 and 0 < entity.height <= 8:
                 try:
-                    self.motion.track(entity, gravity=0.04 if defn.floating else 0.08)
+                    grav = 0.01 if defn.aquatic else (0.04 if defn.floating else 0.08)
+                    self.motion.track(entity, gravity=grav)
                 except (ValueError, MemoryError):
                     pass
         if entity in self._brains:
@@ -378,6 +385,17 @@ class MobRegistryModule:
             pass
         if not self._brains:
             self._order.clear()
+        return True
+
+    def provoke(self, entity, player) -> bool:
+        """Provoke a tracked neutral mob (e.g. bees when disturbing a nest) toward player."""
+        brain = self._brains.get(entity)
+        if brain is None or not brain.definition.neutral:
+            return False
+        brain.provoked_by = player
+        if self._eligible(entity, player, brain):
+            brain.target = player
+        self._ensure_worker()
         return True
 
     # ------------------------------------------------------------------ Interactions
@@ -593,6 +611,17 @@ class MobRegistryModule:
         )
         return True
 
+    def _in_water_at(self, inst, x: float, y: float, z: float) -> bool:
+        if self._interactions is None or inst is None:
+            return False
+        e = inst.encoder
+        bx, by, bz = math.floor(x), math.floor(y), math.floor(z)
+        if not (abs(bx) < 30_000_000 and abs(bz) < 30_000_000 and e.min_y <= by < e.min_y + e.height):
+            return False
+        st = inst.get_block(bx, by, bz)
+        blk = self._interactions.block(st)
+        return blk.name == "water" or bool(blk.properties(st).get("waterlogged", False))
+
     def drive(self, entity) -> None:
         """Physics driver hook invoked by LivingPhysicsModule."""
         brain = self._brains.get(entity)
@@ -631,6 +660,28 @@ class MobRegistryModule:
                 self._steer_toward(entity, wx, wy, wz, defn.movement_speed * 1.45, defn.floating)
                 return
 
+        if defn.aquatic:
+            inst = entity.instance
+            ex, ey, ez = entity.position
+            in_water = self._in_water_at(inst, ex, ey + 0.1, ez)
+            if brain.wander_target is not None and now < brain.wander_until and in_water:
+                wx, wy, wz = brain.wander_target
+                if math.hypot(wx - ex, wz - ez) < 0.6:
+                    brain.wander_target = None
+                else:
+                    self._steer_toward(entity, wx, wy, wz, defn.movement_speed * 0.7, True, jump_diff=99.0)
+                    # Keep aquatic mobs below the water surface
+                    if not self._in_water_at(inst, ex, ey + 0.8, ez):
+                        vx, vy, vz = entity.velocity
+                        entity._velocity = (vx, min(vy, -0.02), vz)
+                    return
+            vx, vy, vz = entity.velocity
+            if in_water:
+                entity._velocity = (vx * 0.82, max(-0.15, min(0.15, vy * 0.75 + 0.01)), vz * 0.82)
+            else:
+                entity._velocity = (vx * 0.7, max(-0.5, vy - 0.06), vz * 0.7)
+            return
+
         if brain.wander_target is not None and now < brain.wander_until:
             wx, wy, wz = brain.wander_target
             if math.hypot(wx - entity.position[0], wz - entity.position[2]) < 0.6:
@@ -666,6 +717,25 @@ class MobRegistryModule:
                 # 1. Hostile / provoked combat
                 player = self._target(entity, brain)
                 if player is not None:
+                    if entity.kind.name in ("blaze", "ghast"):
+                        bosses = getattr(self._context.server, "_bosses", None) if self._context is not None else None
+                        if bosses is not None and bosses._active and now >= brain.attack_at:
+                            ex, ey, ez = entity.position
+                            px, py, pz = player.position
+                            dist = math.dist((ex, ey + 1.0, ez), (px, py + 1.0, pz))
+                            if 1.5 <= dist <= (32.0 if entity.kind.name == "ghast" else 24.0):
+                                brain.attack_at = now + (3.0 if entity.kind.name == "ghast" else 2.0)
+                                fb_kind = "fireball" if entity.kind.name == "ghast" else "small_fireball"
+                                speed = 0.75 if entity.kind.name == "ghast" else 0.9
+                                origin = (ex, ey + (1.8 if entity.kind.name == "ghast" else 1.1), ez)
+                                d = max(0.1, dist)
+                                await bosses.spawn_fireball(
+                                    entity.instance,
+                                    fb_kind,
+                                    origin,
+                                    ((px - ex) / d * speed, (py + 1.0 - origin[1]) / d * speed, (pz - ez) / d * speed),
+                                    shooter=entity,
+                                )
                     if self._near(entity, player):
                         await self.attack(entity, player, brain)
                         continue
@@ -682,7 +752,34 @@ class MobRegistryModule:
                         self.motion.wake(entity)
                     continue
 
-                # 3. Idle wandering near connected players
+                # 3. Iron golem village protection vs hostile mobs
+                if entity.kind.name == "iron_golem" and self._near_any_player(entity, 48.0):
+                    ex, ey, ez = entity.position
+                    best_mob = None
+                    best_d2 = 144.0
+                    for cand in self.entities._entities.values():
+                        if cand is entity or cand.dead or cand.instance is not entity.instance:
+                            continue
+                        cname = cand.kind.name
+                        cdef = self._definitions.get(cname)
+                        if cname not in ("zombie", "skeleton", "creeper") and (cdef is None or not cdef.hostile):
+                            continue
+                        d2 = sum((a - b) ** 2 for a, b in zip(cand.position, entity.position))
+                        if d2 < best_d2:
+                            best_d2 = d2
+                            best_mob = cand
+                    if best_mob is not None:
+                        if best_d2 <= 6.25 and now >= brain.attack_at:
+                            brain.attack_at = now + defn.attack_cooldown
+                            await self.entities.damage(best_mob, defn.attack_damage, damage_type="minecraft:mob_attack", attacker=entity)
+                            if self.motion is not None and self.motion.tracked(best_mob) and not best_mob.dead:
+                                self.motion.knockback(best_mob, (best_mob.position[0] - ex, best_mob.position[2] - ez), strength=0.6)
+                        elif self.motion is not None and self.motion.tracked(entity):
+                            self._steer_toward(entity, *best_mob.position, defn.movement_speed, False)
+                            self.motion.wake(entity)
+                        continue
+
+                # 4. Idle wandering near connected players
                 if defn.wanders and self.motion is not None and self.motion.tracked(entity):
                     if not self._near_any_player(entity, 40.0):
                         continue
@@ -693,11 +790,25 @@ class MobRegistryModule:
                             self.motion.wake(entity)
                     elif now >= brain.next_wander_at:
                         ox, oy, oz = entity.position
-                        brain.wander_target = (
-                            ox + self.rng.uniform(-6.0, 6.0),
-                            oy,
-                            oz + self.rng.uniform(-6.0, 6.0),
-                        )
+                        if defn.aquatic:
+                            tx = ox + self.rng.uniform(-6.0, 6.0)
+                            ty = oy + self.rng.uniform(-1.5, 1.5)
+                            tz = oz + self.rng.uniform(-6.0, 6.0)
+                            if not self._in_water_at(entity.instance, tx, ty, tz):
+                                continue
+                            brain.wander_target = (tx, ty, tz)
+                        elif entity.kind.name == "bee":
+                            brain.wander_target = (
+                                ox + self.rng.uniform(-5.0, 5.0),
+                                oy + self.rng.uniform(-0.8, 1.2),
+                                oz + self.rng.uniform(-5.0, 5.0),
+                            )
+                        else:
+                            brain.wander_target = (
+                                ox + self.rng.uniform(-6.0, 6.0),
+                                oy,
+                                oz + self.rng.uniform(-6.0, 6.0),
+                            )
                         brain.wander_until = now + 3.0
                         brain.next_wander_at = now + self.rng.uniform(3.0, 6.5)
                         self.motion.wake(entity)

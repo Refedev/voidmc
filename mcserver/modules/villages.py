@@ -1,0 +1,399 @@
+"""Event-driven villager, guardian, livestock, loot chest & spawner population for Overworld & Nether structures."""
+from __future__ import annotations
+
+import asyncio
+from collections import OrderedDict
+import math
+import random
+
+from ..events import EntityDeathEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldChangedEvent
+from ..interaction_data import interaction_data
+from ..protocol.packets.gameplay import ItemStack
+from ..world import nether_fortress, structures
+from ..world.landscape import LandscapeGenerator
+from ..world.nether import NetherGenerator
+
+_BLACKSMITH_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("iron_ingot", 1, 5, 45),
+    ("emerald", 1, 3, 25),
+    ("bread", 1, 3, 55),
+    ("apple", 1, 3, 55),
+    ("oak_sapling", 2, 5, 35),
+    ("obsidian", 2, 6, 20),
+    ("gold_ingot", 1, 3, 25),
+    ("coal", 3, 8, 50),
+    ("iron_pickaxe", 1, 1, 20),
+    ("iron_chestplate", 1, 1, 15),
+    ("saddle", 1, 1, 15),
+)
+
+_HOUSE_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("bread", 2, 5, 65),
+    ("wheat", 2, 6, 55),
+    ("apple", 1, 4, 50),
+    ("potato", 2, 5, 45),
+    ("emerald", 1, 2, 20),
+    ("book", 1, 2, 35),
+    ("oak_sapling", 1, 3, 40),
+)
+
+_STRONGHOLD_LIBRARY_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("book", 2, 6, 80),
+    ("paper", 3, 8, 75),
+    ("compass", 1, 1, 30),
+    ("emerald", 1, 3, 30),
+    ("iron_ingot", 1, 4, 35),
+)
+
+_STRONGHOLD_CORRIDOR_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("ender_pearl", 1, 2, 40),
+    ("iron_ingot", 2, 6, 65),
+    ("gold_ingot", 1, 4, 40),
+    ("bread", 2, 5, 70),
+    ("apple", 1, 4, 55),
+    ("redstone", 4, 9, 45),
+    ("iron_sword", 1, 1, 25),
+    ("iron_pickaxe", 1, 1, 20),
+)
+
+_FORTRESS_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("diamond", 1, 3, 35),
+    ("gold_ingot", 2, 5, 60),
+    ("iron_ingot", 2, 5, 50),
+    ("nether_wart", 3, 7, 55),
+    ("blaze_rod", 1, 2, 30),
+    ("saddle", 1, 1, 35),
+    ("flint_and_steel", 1, 1, 40),
+    ("obsidian", 2, 4, 35),
+    ("golden_sword", 1, 1, 25),
+)
+
+_LIBRARY_BOOKS = (
+    ("minecraft:sharpness", 3),
+    ("minecraft:protection", 3),
+    ("minecraft:efficiency", 3),
+    ("minecraft:unbreaking", 3),
+    ("minecraft:power", 3),
+    ("minecraft:mending", 1),
+)
+
+
+class VillagePopulationModule:
+    """Zero-idle-task spawner populating confirmed Villages, Strongholds, Witch Huts & Nether Fortresses."""
+
+    def __init__(
+        self,
+        entities,
+        *instances,
+        trading=None,
+        containers=None,
+        activate=None,
+        max_chunks: int = 4096,
+        max_spawners: int = 256,
+        rng=None,
+    ) -> None:
+        if type(max_chunks) is not int or not 16 <= max_chunks <= 65536:
+            raise ValueError("max_chunks must be 16..65536")
+        if activate is not None and not callable(activate):
+            raise ValueError("activate must be callable")
+        self.entities = entities
+        self.trading = trading
+        self.containers = containers
+        self.activate = activate
+        self.max_chunks = max_chunks
+        self.max_spawners = max_spawners
+        self.rng = random.Random() if rng is None else rng
+        self._requested = instances
+        self._instances: set[str] = set()
+        self._populated: OrderedDict[tuple[str, int, int], None] = OrderedDict()
+        self._spawners: OrderedDict[tuple[str, int, int, int], str] = OrderedDict()
+        self._owned: set[object] = set()
+        self._active = False
+        self._context = None
+        self._chest_names: frozenset[str] = frozenset(("chest", "trapped_chest"))
+        self._spawner_id = -1
+        self._worker = None
+
+    @staticmethod
+    def _supported_world(world) -> bool:
+        gen = getattr(world, "generator", None)
+        return isinstance(gen, (LandscapeGenerator, NetherGenerator)) and bool(getattr(gen, "structures", False))
+
+    def setup(self, context) -> None:
+        if self._active or not self.entities._active or self.entities.server is not context.server:
+            raise ValueError("install matching LivingEntitiesModule first")
+        self._context = context
+        self._active = True
+        self._spawner_id = interaction_data().by_name["spawner"].default
+        worlds = self._requested or tuple(w for w in context.server.instances.values() if self._supported_world(w))
+        for world in worlds:
+            inst = context.server.instances[world] if isinstance(world, str) else world
+            if self._supported_world(inst):
+                self._instances.add(inst.name)
+        self._requested = ()
+        context.provide("villages", self)
+        context.add_cleanup(self._release)
+        context.add_async_cleanup(self.close)
+        context.add_cleanup(self.entities._context.add_async_cleanup(context.aclose))
+        context.add_cleanup(self.entities.observe_removals(self._forget))
+        context.add_cleanup(context.server.observe_instance_removals(self._on_instance_removed))
+        context.on(EntityDeathEvent, lambda event: self._forget(event.entity))
+        context.on(PlayerViewEvent, self.on_view)
+        context.on(PlayerWorldChangedEvent, lambda e: self._ensure_spawner_worker())
+        context.on(PlayerLeaveEvent, lambda e: self._maybe_stop_worker())
+
+    def attach(self, world) -> None:
+        if self._active and self._supported_world(world):
+            self._instances.add(world.name)
+
+    def _release(self) -> None:
+        self._active = False
+        self._populated.clear()
+        self._spawners.clear()
+        self._instances.clear()
+        self._context = None
+
+    def _forget(self, entity) -> None:
+        self._owned.discard(entity)
+
+    def _on_instance_removed(self, world) -> None:
+        self._instances.discard(world.name)
+        for key in tuple(self._populated):
+            if key[0] == world.name:
+                self._populated.pop(key, None)
+        for key in tuple(self._spawners):
+            if key[0] == world.name:
+                self._spawners.pop(key, None)
+        for ent in tuple(self._owned):
+            if ent.instance is world:
+                self.entities._retire(ent)
+
+    def _active_spawner_players(self) -> bool:
+        if not self._active or self._context is None or not self._spawners:
+            return False
+        server = self._context.server
+        for name in self._instances:
+            world = server.instances.get(name)
+            if world is not None and any(not p.connection.closing and p.connection.play_joined for p in world.players):
+                return True
+        return False
+
+    def _maybe_stop_worker(self) -> None:
+        if self._worker is not None and not self._active_spawner_players():
+            self._worker.cancel()
+
+    def _ensure_spawner_worker(self) -> None:
+        if self._worker is not None or not self._active_spawner_players():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._worker = loop.create_task(self._spawner_loop(), name="voidmc-spawners")
+        self._worker.add_done_callback(lambda t: setattr(self, "_worker", None) if self._worker is t else None)
+
+    async def _spawner_loop(self) -> None:
+        try:
+            while self._active_spawner_players():
+                await asyncio.sleep(12.0)
+                if not self._active_spawner_players():
+                    break
+                await self.tick_spawners()
+        except asyncio.CancelledError:
+            pass
+
+    async def tick_spawners(self) -> int:
+        if not self._active or not self.entities._active or not self._spawners:
+            return 0
+        server = self._context.server
+        spawned_worlds = set()
+        spawned = 0
+        for key, species in tuple(self._spawners.items()):
+            wname, sx, sy, sz = key
+            world = server.instances.get(wname)
+            if world is None or world.get_block(sx, sy, sz) != self._spawner_id:
+                self._spawners.pop(key, None)
+                continue
+            if not any(
+                not p.connection.closing
+                and p.game_mode != 3
+                and ((p.position[0] - sx - 0.5) ** 2 + (p.position[1] - sy) ** 2 + (p.position[2] - sz - 0.5) ** 2) <= 256.0
+                for p in world.players
+            ):
+                continue
+            nearby = sum(
+                1
+                for ent in self.entities.entities
+                if ent.instance is world
+                and not ent.dead
+                and ent.kind.name == species
+                and ((ent.position[0] - sx) ** 2 + (ent.position[1] - sy) ** 2 + (ent.position[2] - sz) ** 2) <= 144.0
+            )
+            if nearby >= 6:
+                continue
+            for _ in range(self.rng.randint(1, 2)):
+                if len(self.entities._entities) >= self.entities.max_entities:
+                    break
+                px = sx + 0.5 + self.rng.uniform(-2.2, 2.2)
+                pz = sz + 0.5 + self.rng.uniform(-2.2, 2.2)
+                py = float(sy) if world.get_block(math.floor(px), sy, math.floor(pz)) == 0 else float(sy + 1)
+                if world.get_block(math.floor(px), math.floor(py), math.floor(pz)) != 0:
+                    continue
+                try:
+                    ent = self.entities.create(world, species, (px, py, pz), max_health=20.0)
+                except (MemoryError, ValueError):
+                    break
+                if self.activate is not None:
+                    try:
+                        self.activate(ent)
+                    except MemoryError:
+                        pass
+                if self.entities.contains(ent):
+                    self._owned.add(ent)
+                    spawned += 1
+                    spawned_worlds.add(world)
+        for world in spawned_worlds:
+            await self.entities.refresh(instance=world)
+        return spawned
+
+    def _populate_chest(self, world, x: int, y: int, z: int, loot_kind: str) -> None:
+        containers = self.containers or getattr(world.server, "_chest_containers", None)
+        if containers is None or not containers._active:
+            return
+        if not world.encoder.min_y <= y < world.encoder.min_y + world.encoder.height:
+            return
+        bname = interaction_data().block(world.get_block(x, y, z)).name
+        if bname not in self._chest_names:
+            return
+        if (world, x, y, z) in containers._blocks:
+            return
+        menu = containers._anchored_menu(world, ((x, y, z),))
+        if menu is None or any(menu._slots):
+            return
+        tables = {
+            "blacksmith": _BLACKSMITH_LOOT,
+            "stronghold_library": _STRONGHOLD_LIBRARY_LOOT,
+            "stronghold_corridor": _STRONGHOLD_CORRIDOR_LOOT,
+            "fortress": _FORTRESS_LOOT,
+        }
+        table = tables.get(loot_kind, _HOUSE_LOOT)
+        gdata = containers.inventory.data
+        seed = (x * 73856093) ^ (y * 19349663) ^ (z * 83492791) ^ world.generator.seed
+        local_rng = random.Random(seed)
+        slots = list(range(27))
+        local_rng.shuffle(slots)
+        changes = []
+        slot_cursor = 0
+        for item_name, lo, hi, pct in table:
+            if slot_cursor >= 10:
+                break
+            if local_rng.randrange(100) >= pct:
+                continue
+            try:
+                iid = gdata.item_id(item_name)
+            except ValueError:
+                continue
+            cnt = local_rng.randint(lo, hi)
+            changes.append((slots[slot_cursor], ItemStack(iid, cnt)))
+            slot_cursor += 1
+        if loot_kind == "stronghold_library" and slot_cursor < 26:
+            try:
+                book_id = gdata.item_id("enchanted_book")
+                ench_name, ench_lvl = local_rng.choice(_LIBRARY_BOOKS)
+                changes.append((slots[slot_cursor], ItemStack(book_id, 1).with_stored_enchantments({ench_name: ench_lvl})))
+            except (ValueError, KeyError):
+                pass
+        if changes:
+            menu._apply_slots(changes)
+
+    async def populate_chunk(self, world, cx: int, cz: int) -> int:
+        """Populate structure spawns, spawners, and chests in confirmed chunk `(cx, cz)`."""
+        if not self._active or not self.entities._active or world.name not in self._instances:
+            return 0
+        gen = world.generator
+        if not self._supported_world(world):
+            return 0
+        key = (world.name, cx, cz)
+        if key in self._populated:
+            self._populated.move_to_end(key)
+            return 0
+        self._populated[key] = None
+        while len(self._populated) > self.max_chunks:
+            self._populated.popitem(last=False)
+
+        mod = structures if isinstance(gen, LandscapeGenerator) else nether_fortress
+        for x, y, z, loot_kind in mod.chests_in_chunk(gen, cx, cz):
+            self._populate_chest(world, x, y, z, loot_kind)
+
+        for sx, sy, sz, species in mod.spawners_in_chunk(gen, cx, cz):
+            skey = (world.name, sx, sy, sz)
+            if skey not in self._spawners:
+                self._spawners[skey] = species
+                while len(self._spawners) > self.max_spawners:
+                    self._spawners.popitem(last=False)
+        if self._spawners:
+            self._ensure_spawner_worker()
+
+        rows = mod.spawns_in_chunk(gen, cx, cz)
+        if not rows:
+            return 0
+
+        spawned = 0
+        trading = self.trading or (self._context.server.service("trading") if self._context is not None else None)
+        hp_table = {"iron_golem": 100.0, "camel": 32.0, "witch": 26.0, "cat": 10.0, "cow": 10.0, "pig": 10.0, "sheep": 8.0, "silverfish": 8.0}
+        for wx, wy, wz, kind, profession in rows:
+            if len(self.entities._entities) >= self.entities.max_entities:
+                break
+            max_hp = hp_table.get(kind, 20.0)
+            try:
+                entity = self.entities.create(
+                    world,
+                    kind,
+                    (wx + 0.5, float(wy), wz + 0.5),
+                    max_health=max_hp,
+                    rotation=(self.rng.random() * 360.0, 0.0),
+                )
+            except (MemoryError, ValueError):
+                continue
+            if trading is not None and trading._active and kind == "villager" and profession is not None:
+                try:
+                    trading.set_profession(entity, profession)
+                except ValueError:
+                    pass
+            if self.activate is not None:
+                try:
+                    self.activate(entity)
+                except MemoryError:
+                    pass
+            if self.entities.contains(entity):
+                self._owned.add(entity)
+                spawned += 1
+        if spawned:
+            await self.entities.refresh(instance=world)
+        return spawned
+
+    async def on_view(self, event: PlayerViewEvent) -> None:
+        if not self._active or not event.confirmed:
+            return
+        world = event.player.instance
+        if world is None or world.name not in self._instances:
+            return
+        for cx, cz in event.confirmed:
+            if not self._active or event.player.instance is not world:
+                break
+            await self.populate_chunk(world, cx, cz)
+
+    async def close(self) -> None:
+        worker = self._worker
+        self._release()
+        if worker is not None and worker is not asyncio.current_task():
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+        worlds = set()
+        for ent in tuple(self._owned):
+            if self.entities._retire(ent):
+                worlds.add(ent.instance)
+        self._owned.clear()
+        for world in worlds:
+            if self.entities._active:
+                await self.entities.refresh(instance=world)

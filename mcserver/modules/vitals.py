@@ -10,8 +10,10 @@ from weakref import WeakValueDictionary
 from ..events import (PlayerJoinEvent,PlayerLeaveEvent,PacketReceiveEvent,PlayerWorldResetEvent,
     PlayerEntityEvent,PlayerVitalsEvent,PlayerDamageEvent,PlayerHealEvent,PlayerDeathEvent,
     PlayerRespawnEvent,PlayerRespawnedEvent,ItemPickupEvent)
+from ..game_data import game_data
 from ..protocol import nbt
 from ..protocol.state import State
+from ..protocol.packets.effects import NamedSound
 from ..protocol.packets.entities import EntityMetadata
 from ..protocol.packets.vitals import (ClientCommand,UpdateHealth,SetExperience,EntityAttributes,
     ServerDifficulty,SetSpawnPosition,DamageEvent,HurtAnimation,DeathCombatEvent,EntityStatus,Attack)
@@ -49,7 +51,7 @@ class VitalsModule:
         self.default_max_health=max_health;self.hurt_interval=hurt_interval;self.difficulty=difficulty
         self.write_timeout,self.clock=write_timeout,clock
         self._states={};self._by_id={};self._jobs={};self._context=None;self._active=False;self._epoch=0
-        self.server=None;self._data=None
+        self.server=None;self._data=None;self._totem_id=-1
 
     def setup(self,context):
         if self._active or getattr(context.server,'_vitals_handles',()):
@@ -61,6 +63,7 @@ class VitalsModule:
         self.server=context.server;self._context=context;self._active=True;self._epoch+=1
         context.add_cleanup(self._clear)
         self._data=json.loads((Path(__file__).parents[1]/'data/vitals.json').read_text(encoding='utf-8'))
+        self._totem_id=game_data().item_id('totem_of_undying')
         context.add_async_cleanup(self.close)
         context.add_action_guard(self.can_act)
         context.on(PlayerJoinEvent,self.on_join,priority=-10)
@@ -314,12 +317,26 @@ class VitalsModule:
             if bypass_immunity or now>=state.immune_until:state.immune_until=now+self.hurt_interval
             state.last_damage=armor_plan.incoming if armor_plan is not None else amount
             absorbed=min(absorption,applied);state.absorption=absorption-absorbed
+            totem_saved=False;totem_inv=None;totem_slot=None
             state.health=max(0.,state.health-(applied-absorbed));state.revision+=1
             if not state.health:
-                state.dead=True
-                state.death_location=(instance.level_name,tuple(math.floor(v) for v in player.position))
-                player._handler._last_death_location=state.death_location
-                state.death_message=f'{player.username} died'
+                base_damage_type=damage_type.removeprefix('minecraft:')
+                if self._totem_id>=0 and base_damage_type not in ('out_of_world','generic_kill'):
+                    inv_owner=self.server.service('inventory')
+                    inv=inv_owner.inventories.get(player) if inv_owner is not None else None
+                    if inv is not None:
+                        for candidate_slot in (36+inv.selected,45):
+                            held=inv.slots[candidate_slot]
+                            if held is not None and held.item_id==self._totem_id:
+                                inv.slots[candidate_slot]=None if held.count<=1 else held.with_count(held.count-1)
+                                inv.bump();totem_slot=candidate_slot;totem_inv=inv_owner
+                                state.health=1.;state.dead=False;totem_saved=True
+                                break
+                if not totem_saved:
+                    state.dead=True
+                    state.death_location=(instance.level_name,tuple(math.floor(v) for v in player.position))
+                    player._handler._last_death_location=state.death_location
+                    state.death_message=f'{player.username} died'
             if on_commit is not None:
                 try:on_commit()
                 except Exception:
@@ -348,6 +365,16 @@ class VitalsModule:
             if not self._live(player,state):return True
             await self._entity(player,(DamageEvent(player.entity_id,kind,cause,direct_id,position),HurtAnimation(player.entity_id,yaw)))
             if not self._live(player,state):return True
+            if totem_saved:
+                if totem_inv is not None:await totem_inv.refresh_inventory(player)
+                effects=self.server.service('effects')
+                if effects is not None and getattr(effects,'_active',False):
+                    await effects.remove(player)
+                    await effects.apply(player,'minecraft:regeneration',amplifier=1,duration=900,flags=6)
+                    await effects.apply(player,'minecraft:absorption',amplifier=1,duration=100,flags=6)
+                    await effects.apply(player,'minecraft:fire_resistance',amplifier=0,duration=800,flags=6)
+                await self._entity(player,(EntityStatus(player.entity_id,35),))
+                await self._entity(player,(NamedSound('minecraft:item.totem.use',6,player.position,1.,1.),))
             if state.dead:
                 await self._entity(player,(EntityStatus(player.entity_id,self._data['death_status']),))
                 await self._send(player,DeathCombatEvent(player.entity_id,nbt.text_component(state.death_message)))

@@ -46,7 +46,7 @@ def _section_values(data, offset, bits):
 
 
 class ChunkEncoder:
-    __slots__ = ("dimension", "dimension_type_id", "coordinate_scale", "biome_id", "biome_ids", "biome_bits", "world_clock_id", "min_y", "height",
+    __slots__ = ("dimension", "dimension_type_id", "coordinate_scale", "_biome_name", "biome_id", "biome_ids", "biome_bits", "world_clock_id", "min_y", "height",
                  "section_count", "empty_section", "empty_data", "light_data", "has_skylight")
 
     def __init__(self, registries, dimension="minecraft:overworld", biome="minecraft:plains") -> None:
@@ -54,6 +54,7 @@ class ChunkEncoder:
         self.dimension = dimension
         self.dimension_type_id = registries.index_of("minecraft:dimension_type", dimension)
         self.coordinate_scale = dim["coordinate_scale"]["value"]
+        self._biome_name = biome
         self.biome_id = registries.index_of("minecraft:worldgen/biome", biome)
         self.biome_ids=registries.indices('minecraft:worldgen/biome')
         self.biome_bits=max(1,(len(self.biome_ids)-1).bit_length())

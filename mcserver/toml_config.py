@@ -8,7 +8,7 @@ import tomllib
 
 from .config import ServerConfig
 
-_TOP_SECTIONS = frozenset(("server", "world", "gameplay", "proxy", "permissions"))
+_TOP_SECTIONS = frozenset(("server", "threading", "world", "gameplay", "proxy", "permissions"))
 _WORLD_TYPES = frozenset(("landscape", "platform", "empty"))
 _WEATHERS = frozenset((None, "clear", "rain", "thunder"))
 _LOG_LEVELS = frozenset(("TRACE", "DEBUG", "INFO", "WARNING", "ERROR"))
@@ -156,6 +156,12 @@ class GameplayOptions:
     fire_physics: bool = True
     advanced_workstations: bool = True
     mechanisms: bool = True
+    villages: bool = True
+    wildlife: bool = True
+    bosses: bool = True
+    vehicles: bool = True
+    taming: bool = True
+    crossbows: bool = True
 
     def __post_init__(self) -> None:
         for f in fields(self):
@@ -193,12 +199,17 @@ class AppConfig:
 
 _SERVER_RAW_KEYS = frozenset((
     "host", "port", "motd", "brand", "max_players", "view_distance", "simulation_distance",
-    "compression_threshold", "compression_level", "chunk_batch_size", "pending_block_updates",
-    "block_store_chunks", "chunk_cache_bytes", "chunk_cache_entries", "chunk_cache_kib",
+    "compression_threshold", "compression_level", "chunk_batch_size", "chunk_prefetch_batches",
+    "pending_block_updates", "block_store_chunks",
+    "chunk_cache_bytes", "chunk_cache_entries", "chunk_cache_kib",
     "frame_cache_bytes", "frame_cache_entries", "frame_cache_kib",
+    "lighting_cache_bytes", "lighting_cache_entries", "lighting_cache_kib",
+    "lighting_prepared_bytes", "lighting_prepared_entries", "lighting_prepared_kib",
+    "worker_cores", "chunk_workers", "network_workers", "physics_workers",
     "keepalive_interval", "keepalive_timeout", "read_timeout", "write_timeout",
     "log_level", "log_dir", "file_log_level",
 ))
+_THREADING_KEYS = frozenset(("cores", "chunk_workers", "network_workers", "physics_workers"))
 _WORLD_KEYS = frozenset(f.name for f in fields(WorldOptions))
 _GAMEPLAY_KEYS = frozenset(f.name for f in fields(GameplayOptions))
 _PROXY_KEYS = frozenset(("mode", "velocity_secret"))
@@ -223,20 +234,33 @@ def load_config(path: str | Path) -> AppConfig:
         raise ValueError(f"unknown config sections: {', '.join(sorted(unknown_sections))}")
 
     server_sec = _validate_section(data, "server", _SERVER_RAW_KEYS)
+    threading_sec = _validate_section(data, "threading", _THREADING_KEYS)
     world_sec = _validate_section(data, "world", _WORLD_KEYS)
     gameplay_sec = _validate_section(data, "gameplay", _GAMEPLAY_KEYS)
     proxy_sec = _validate_section(data, "proxy", _PROXY_KEYS)
     perm_sec = _validate_section(data, "permissions", _PERMISSION_KEYS)
 
     server_kwargs = dict(server_sec)
-    if "chunk_cache_kib" in server_kwargs:
-        if "chunk_cache_bytes" in server_kwargs:
-            raise ValueError("specify only one of server.chunk_cache_kib or server.chunk_cache_bytes")
-        server_kwargs["chunk_cache_bytes"] = _check_int("server.chunk_cache_kib", server_kwargs.pop("chunk_cache_kib")) * 1024
-    if "frame_cache_kib" in server_kwargs:
-        if "frame_cache_bytes" in server_kwargs:
-            raise ValueError("specify only one of server.frame_cache_kib or server.frame_cache_bytes")
-        server_kwargs["frame_cache_bytes"] = _check_int("server.frame_cache_kib", server_kwargs.pop("frame_cache_kib")) * 1024
+    for kib_key, bytes_key in (
+        ("chunk_cache_kib", "chunk_cache_bytes"),
+        ("frame_cache_kib", "frame_cache_bytes"),
+        ("lighting_cache_kib", "lighting_cache_bytes"),
+        ("lighting_prepared_kib", "lighting_prepared_bytes"),
+    ):
+        if kib_key in server_kwargs:
+            if bytes_key in server_kwargs:
+                raise ValueError(f"specify only one of server.{kib_key} or server.{bytes_key}")
+            server_kwargs[bytes_key] = _check_int(f"server.{kib_key}", server_kwargs.pop(kib_key)) * 1024
+    for thr_key, dst_key in (
+        ("cores", "worker_cores"),
+        ("chunk_workers", "chunk_workers"),
+        ("network_workers", "network_workers"),
+        ("physics_workers", "physics_workers"),
+    ):
+        if thr_key in threading_sec:
+            if dst_key in server_kwargs:
+                raise ValueError(f"specify only one of server.{dst_key} or threading.{thr_key}")
+            server_kwargs[dst_key] = _check_int(f"threading.{thr_key}", threading_sec[thr_key])
     if "log_dir" in server_kwargs:
         server_kwargs["log_dir"] = _optional_str("server.log_dir", server_kwargs["log_dir"])
     for lvl_key in ("log_level", "file_log_level"):
@@ -268,16 +292,24 @@ def default_config_toml() -> str:
         f'motd = "{cfg.motd}"\n'
         f'brand = "{cfg.brand}"\n'
         f"max_players = {cfg.max_players}\n"
-        f"view_distance = {cfg.view_distance}\n"
-        f"simulation_distance = {cfg.simulation_distance}\n"
+        f"view_distance = {cfg.view_distance}          # 2..32 chunks\n"
+        f"simulation_distance = {cfg.simulation_distance}    # 1..32 chunks\n"
         f"compression_threshold = {cfg.compression_threshold}\n"
         f"compression_level = {cfg.compression_level}\n"
-        f"chunk_batch_size = {cfg.chunk_batch_size}\n"
+        f"chunk_batch_size = {cfg.chunk_batch_size}      # 1..64 chunks per batch\n"
+        f"chunk_prefetch_batches = {cfg.chunk_prefetch_batches} # 0..8 batches prepared ahead in parallel\n"
         f"chunk_cache_kib = {cfg.chunk_cache_bytes // 1024}\n"
         f"frame_cache_kib = {cfg.frame_cache_bytes // 1024}\n"
+        f"lighting_cache_kib = {cfg.lighting_cache_bytes // 1024}\n"
+        f"lighting_prepared_kib = {cfg.lighting_prepared_bytes // 1024}\n"
         f'log_level = "{cfg.log_level}"\n'
         'log_dir = ""\n'
         f'file_log_level = "{cfg.file_log_level}"\n\n'
+        "[threading]\n"
+        f"cores = {cfg.worker_cores}                  # 0 = auto (all CPU cores), 1 = single-core inline\n"
+        f"chunk_workers = {cfg.chunk_workers}          # 0 = auto; subinterpreter workers for chunk gen & lighting\n"
+        f"network_workers = {cfg.network_workers}        # 0 = auto; threads for packet framing & zlib compression\n"
+        f"physics_workers = {cfg.physics_workers}        # 0 = auto; threads for off-loop collision physics\n\n"
         "[proxy]\n"
         'mode = "none"          # "none" or "velocity"\n'
         'velocity_secret = ""   # required when mode = "velocity"\n\n'
@@ -368,6 +400,12 @@ def default_config_toml() -> str:
         "fire_physics = true\n"
         "advanced_workstations = true\n"
         "mechanisms = true\n"
+        "villages = true\n"
+        "wildlife = true\n"
+        "bosses = true\n"
+        "vehicles = true\n"
+        "taming = true\n"
+        "crossbows = true\n"
     )
 
 

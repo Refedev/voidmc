@@ -23,6 +23,7 @@ EXPERIENCE_BOTTLE_TYPE = 48
 SPLASH_POTION_TYPE = 105
 LINGERING_POTION_TYPE = 106
 WIND_CHARGE_TYPE = 143
+EYE_OF_ENDER_TYPE = 50
 
 _UNDEAD_MOBS = frozenset((
     "zombie", "skeleton", "drowned", "stray", "bogged", "wither_skeleton",
@@ -84,6 +85,7 @@ class ThrowablesModule:
         self._interactions = None
         self._item_kinds: dict[int, tuple[str, int, float, str]] = {}
         self._pearl_id: int = -1
+        self._ender_eye_id: int = -1
         self._pearl_cooldowns: dict[object, float] = {}
         self._wind_cooldowns: dict[object, float] = {}
         self._projectiles: dict[int, _Projectile] = {}
@@ -118,6 +120,10 @@ class ThrowablesModule:
             self._item_kinds[item_id] = (name, etype, grav, sound)
             if name == "ender_pearl":
                 self._pearl_id = item_id
+        try:
+            self._ender_eye_id = gdata.item_id("ender_eye")
+        except ValueError:
+            self._ender_eye_id = -1
 
         context.provide("throwables", self)
         context.add_cleanup(self._clear)
@@ -191,7 +197,44 @@ class ThrowablesModule:
         vy = -math.sin(pr) * speed
         vz = math.cos(yr) * math.cos(pr) * speed
         sx, sy, sz = x, y + 1.52, z
+        return await self.spawn_from(
+            inst,
+            kind,
+            (sx, sy, sz),
+            (vx, vy, vz),
+            thrower=player,
+            thrower_id=player.entity_id,
+            yaw=yaw,
+            pitch=pitch,
+            potion_payload=potion_payload,
+            sound=sound,
+        )
 
+    async def spawn_from(
+        self,
+        inst,
+        kind_name: str,
+        origin: tuple[float, float, float],
+        velocity: tuple[float, float, float],
+        *,
+        thrower=None,
+        thrower_id: int = 0,
+        yaw: float = 0.0,
+        pitch: float = 0.0,
+        potion_payload: bytes | None = None,
+        sound: str | None = None,
+    ) -> _Projectile | None:
+        """Spawn a throwable projectile from an arbitrary world origin (used by players and dispensers)."""
+        if not self._active or self._context is None or self._context.server.instances.get(inst.name) is not inst:
+            return None
+        if len(self._projectiles) >= self.max_projectiles:
+            return None
+        meta = next((v for v in self._item_kinds.values() if v[0] == kind_name), None)
+        if meta is None:
+            raise ValueError(f"unknown throwable kind: {kind_name}")
+        kind, etype, grav, default_sound = meta
+        sx, sy, sz = origin
+        vx, vy, vz = velocity
         eid = self._context.server.next_entity_id()
         proj = _Projectile(
             entity_id=eid,
@@ -199,8 +242,8 @@ class ThrowablesModule:
             kind=kind,
             entity_type=etype,
             instance=inst,
-            thrower=player,
-            thrower_id=player.entity_id,
+            thrower=thrower,
+            thrower_id=thrower_id,
             x=sx,
             y=sy,
             z=sz,
@@ -221,14 +264,14 @@ class ThrowablesModule:
             angle_byte(yaw),
             angle_byte(pitch),
             velocity=(vx, vy, vz),
-            object_data=player.entity_id,
+            object_data=thrower_id,
         )
         cx, cz = math.floor(sx) // 16, math.floor(sz) // 16
         for viewer in tuple(inst.players):
             if viewer.instance is inst and viewer.connection.play_joined and not viewer.connection.closing and viewer.has_chunk(cx, cz):
                 if await self._send_to(viewer, pkt):
                     proj.viewers.add(viewer)
-        await self._broadcast_sound(inst, (sx, sy, sz), sound)
+        await self._broadcast_sound(inst, (sx, sy, sz), sound or default_sound)
         self._ensure_worker()
         return proj
 
@@ -243,7 +286,67 @@ class ThrowablesModule:
             return
         slot = 45 if packet.hand else 36 + inv.selected
         item = inv.slots[slot]
-        if item is None or item.item_id not in self._item_kinds:
+        if item is None:
+            return
+        if item.item_id == self._ender_eye_id and self._ender_eye_id >= 0:
+            event.handled = True
+            try:
+                if packet.sequence < 0 or not self.vitals.can_act(player):
+                    return
+                from ..world import structures
+                from ..world.landscape import LandscapeGenerator
+
+                inst = player.instance
+                if not isinstance(getattr(inst, "generator", None), LandscapeGenerator):
+                    return
+                found = structures.nearest_structure(inst.generator, math.floor(player.position[0]), math.floor(player.position[2]), kind="stronghold")
+                if found is None:
+                    return
+                _, sx, sy, sz = found
+                px, py, pz = player.position
+                ox, oy, oz = px, py + 1.5, pz
+                dx, dz = (sx + 0.5) - ox, (sz + 0.5) - oz
+                horiz = max(0.1, math.hypot(dx, dz))
+                step_d = min(12.0, horiz) / 40.0
+                vx = dx / horiz * step_d
+                vz = dz / horiz * step_d
+                vy = max(-0.1, min(0.25, ((sy - oy) / max(4.0, horiz)) * step_d + 0.08))
+                if player.game_mode in (0, 2):
+                    inv.slots[slot] = item.with_count(item.count - 1) if item.count > 1 else None
+                    inv.bump()
+                    await self.inventory.refresh_inventory(player)
+                if len(self._projectiles) < self.max_projectiles:
+                    eid = self._context.server.next_entity_id()
+                    proj = _Projectile(
+                        entity_id=eid,
+                        uuid=uuid_lib.uuid4(),
+                        kind="eye_of_ender",
+                        entity_type=EYE_OF_ENDER_TYPE,
+                        instance=inst,
+                        thrower=player,
+                        thrower_id=player.entity_id,
+                        x=ox,
+                        y=oy,
+                        z=oz,
+                        vx=vx,
+                        vy=vy,
+                        vz=vz,
+                        gravity=0.0,
+                    )
+                    self._projectiles[eid] = proj
+                    pkt = SpawnEntity(eid, proj.uuid, EYE_OF_ENDER_TYPE, ox, oy, oz, 0, 0, velocity=(vx, vy, vz), object_data=player.entity_id)
+                    cx, cz = math.floor(ox) // 16, math.floor(oz) // 16
+                    for viewer in tuple(inst.players):
+                        if viewer.instance is inst and viewer.connection.play_joined and not viewer.connection.closing and viewer.has_chunk(cx, cz):
+                            if await self._send_to(viewer, pkt):
+                                proj.viewers.add(viewer)
+                    await self._broadcast_sound(inst, (ox, oy, oz), "minecraft:entity.ender_eye.launch")
+                    self._ensure_worker()
+            finally:
+                await self._send_to(player, BlockAck(packet.sequence))
+            return
+
+        if item.item_id not in self._item_kinds:
             return
         event.handled = True
         try:
@@ -311,7 +414,7 @@ class ThrowablesModule:
                 if st != 0:
                     for a, b, c, d, top, f in self._interactions.boxes(st):
                         if bx + a <= px <= bx + d and by + b <= py <= by + top and bz + c <= pz <= bz + f:
-                            return ("block", None, (prev_x, prev_y, prev_z))
+                            return ("block", (bx, by, bz), (prev_x, prev_y, prev_z))
             if self.entities is not None and self.entities._active:
                 for ent in tuple(self.entities.entities):
                     if ent.instance is not inst or ent.dead:
@@ -340,6 +443,12 @@ class ThrowablesModule:
         inst = proj.instance
         if self._context is None or self._context.server.instances.get(inst.name) is not inst:
             return
+        if hit_kind == "block" and target is not None:
+            mech = getattr(self._context.server, "_mechanisms", None)
+            if mech is not None and mech._active:
+                bstate = inst.get_block(*target)
+                if self._interactions.block(bstate).name == "target":
+                    await mech.hit_target(inst, target, hit_pos, is_arrow=False)
         hx, hy, hz = hit_pos
         motion = self._context.server.service("living_physics")
         pmotion = getattr(self._context.server, "_player_motion", None)
@@ -519,6 +628,34 @@ class ThrowablesModule:
                 for viewer in tuple(proj.viewers):
                     await self._send_to(viewer, rm)
                 proj.viewers.clear()
+                continue
+
+            if proj.kind == "eye_of_ender":
+                if proj.age >= 40:
+                    self._projectiles.pop(eid, None)
+                    rm = RemoveEntities((eid,))
+                    for viewer in tuple(proj.viewers):
+                        await self._send_to(viewer, rm)
+                    proj.viewers.clear()
+                    if self.rng.random() < 0.8:
+                        items_svc = self._context.server.service("items") if self._context is not None else None
+                        if items_svc is not None and items_svc._active and self._ender_eye_id >= 0:
+                            from ..protocol.packets.gameplay import ItemStack
+
+                            try:
+                                await items_svc.spawn(inst, ItemStack(self._ender_eye_id, 1), (proj.x, proj.y, proj.z), (0.0, 0.1, 0.0))
+                            except MemoryError:
+                                pass
+                    else:
+                        await self._broadcast_sound(inst, (proj.x, proj.y, proj.z), "minecraft:entity.ender_eye.death")
+                    continue
+                proj.x, proj.y, proj.z = nx, ny, nz
+                pos_pkt = EntityPositionSync(proj.entity_id, proj.x, proj.y, proj.z, 0.0, 0.0, False, proj.vx, proj.vy, proj.vz)
+                for viewer in tuple(proj.viewers):
+                    if viewer.instance is not inst or viewer.connection.closing:
+                        proj.viewers.discard(viewer)
+                    else:
+                        await self._send_to(viewer, pos_pkt)
                 continue
 
             hit = self._find_hit(proj, nx, ny, nz)
