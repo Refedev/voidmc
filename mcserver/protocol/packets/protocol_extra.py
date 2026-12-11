@@ -922,3 +922,52 @@ class SteerBoat(Packet):
     @classmethod
     def read(cls, r: PacketReader) -> "SteerBoat":
         return cls(r.read_bool(), r.read_bool())
+
+
+@register(State.PLAY, Direction.CLIENTBOUND, "open_horse_window")
+@dataclass(frozen=True, slots=True)
+class OpenHorseWindow(Packet):
+    window_id: int
+    slot_count: int
+    entity_id: int
+
+    def write(self, w: PacketWriter) -> None:
+        w.write_varint(self.window_id).write_varint(self.slot_count).write_int(self.entity_id)
+
+
+@dataclass(frozen=True, slots=True)
+class MapIcon:
+    icon_type: int
+    x: int
+    z: int
+    direction: int
+    display_name: Node | str | None = None
+
+
+@register(State.PLAY, Direction.CLIENTBOUND, "map")
+@dataclass(frozen=True, slots=True)
+class ClientboundMapItemData(Packet):
+    map_id: int
+    scale: int = 0
+    locked: bool = False
+    icons: tuple[MapIcon, ...] | None = None
+    columns: int = 0
+    rows: int = 0
+    x: int = 0
+    y: int = 0
+    data: bytes = b""
+
+    def write(self, w: PacketWriter) -> None:
+        w.write_varint(self.map_id).write_byte(self.scale).write_bool(self.locked)
+        w.write_bool(self.icons is not None)
+        if self.icons is not None:
+            w.write_varint(len(self.icons))
+            for icon in self.icons:
+                w.write_varint(icon.icon_type).write_byte(icon.x).write_byte(icon.z).write_ubyte(icon.direction & 255)
+                w.write_bool(icon.display_name is not None)
+                if icon.display_name is not None:
+                    w.write_bytes(encode_network_nbt(coerce_text_node(icon.display_name)))
+        w.write_ubyte(self.columns & 255)
+        if self.columns > 0:
+            w.write_ubyte(self.rows & 255).write_ubyte(self.x & 255).write_ubyte(self.y & 255)
+            w.write_byte_array(self.data)

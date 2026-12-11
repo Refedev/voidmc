@@ -11,6 +11,15 @@ from functools import lru_cache
 import math
 
 from ..interaction_data import interaction_data
+from .classic_structures import (
+    DUNGEON_REGION_CHUNKS,
+    OCEAN_REGION_CHUNKS,
+    StructureInfo,
+    _splitmix64,
+    classic_land_structure,
+    dungeon_structure,
+    ocean_structure,
+)
 
 REGION_CHUNKS = 14  # 224x224 blocks per region
 REGION_BLOCKS = REGION_CHUNKS * 16
@@ -21,25 +30,7 @@ _PLAIN, _FOREST, _DESERT, _TAIGA, _SNOW = 0, 1, 2, 3, 4
 _BIRCH, _SAVANNA, _SWAMP = 9, 10, 11
 _FLOWER_FOREST, _MEADOW, _DARK_FOREST = 13, 15, 16
 _VILLAGE_BIOMES = frozenset((_PLAIN, _DESERT, _SAVANNA, _TAIGA, _SNOW, _MEADOW, _FLOWER_FOREST, _BIRCH))
-
-
-@dataclass(frozen=True, slots=True)
-class StructureInfo:
-    kind: str
-    center: tuple[int, int, int]
-    bbox: tuple[int, int, int, int, int, int]
-    blocks: dict[tuple[int, int, int], int]
-    fluids: frozenset[tuple[int, int, int]]
-    spawns: tuple[tuple[int, int, int, str, str | None], ...]
-    chests: tuple[tuple[int, int, int, str], ...]
-    spawners: tuple[tuple[int, int, int, str], ...] = ()
-
-
-def _splitmix64(x: int) -> int:
-    x = (x + 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
-    x = ((x ^ (x >> 30)) * 0xBF58476D1CE4E5B9) & 0xFFFFFFFFFFFFFFFF
-    x = ((x ^ (x >> 27)) * 0x94D049BB133111EB) & 0xFFFFFFFFFFFFFFFF
-    return x ^ (x >> 31)
+_OCEAN_KINDS = frozenset(("ocean_monument", "shipwreck", "ocean_ruin", "buried_treasure"))
 
 
 @lru_cache(maxsize=1)
@@ -724,7 +715,7 @@ def _starter_village_region(seed: int, sea_level: int, col_fn) -> tuple[int, int
     return None
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=16)
 def _region_structure(seed: int, sea_level: int, caves: bool, rx: int, rz: int, gen_fn) -> StructureInfo | None:
     """Return StructureInfo or None for a 14x14 chunk region."""
     if rx == 0 and rz == 0:
@@ -752,20 +743,25 @@ def _region_structure(seed: int, sea_level: int, caves: bool, rx: int, rz: int, 
     if kind == _SWAMP:
         _build_witch_hut(sx, max(h, sea_level), sz, p, gen_fn, out, spawns)
         skind = "witch_hut"
-    elif max(corners) - min(corners) > 2 or min(corners) <= sea_level:
-        return None
-    elif ((h_val >> 40) & 3) == 0 or kind == _SNOW:
-        _build_ruined_portal(sx, h, sz, p, out)
-        skind = "ruined_portal"
-    elif kind == _DESERT:
-        _build_desert_well(sx, h, sz, p, out, fluids)
-        skind = "desert_well"
-    elif kind in (_FOREST, _BIRCH, _TAIGA, _FLOWER_FOREST, _DARK_FOREST):
-        _build_watchtower(sx, h, sz, p, out)
-        skind = "watchtower"
     else:
-        _build_ruined_portal(sx, h, sz, p, out)
-        skind = "ruined_portal"
+        if min(corners) > sea_level and max(corners) - min(corners) <= 5:
+            classic = classic_land_structure(seed, sea_level, rx, rz, sx, h, sz, kind, h_val, gen_fn)
+            if classic is not None:
+                return classic
+        if max(corners) - min(corners) > 2 or min(corners) <= sea_level:
+            return None
+        if ((h_val >> 40) & 3) == 0 or kind == _SNOW:
+            _build_ruined_portal(sx, h, sz, p, out)
+            skind = "ruined_portal"
+        elif kind == _DESERT:
+            _build_desert_well(sx, h, sz, p, out, fluids)
+            skind = "desert_well"
+        elif kind in (_FOREST, _BIRCH, _TAIGA, _FLOWER_FOREST, _DARK_FOREST):
+            _build_watchtower(sx, h, sz, p, out)
+            skind = "watchtower"
+        else:
+            _build_ruined_portal(sx, h, sz, p, out)
+            skind = "ruined_portal"
 
     xs = [k[0] for k in out]
     ys = [k[1] for k in out]
@@ -956,6 +952,8 @@ def _build_stronghold(seed: int, idx: int, sx: int, sy: int, sz: int) -> Structu
 def _overlapping_strongholds(gen, x0: int, z0: int, x1: int, z1: int) -> tuple[StructureInfo, ...]:
     if not getattr(gen, "structures", False):
         return ()
+    if max(abs(x0), abs(x1)) < 1150 and max(abs(z0), abs(z1)) < 1150:
+        return ()
     hits = []
     for bx0, bz0, bx1, bz1, idx, sx, sy, sz in _stronghold_centers(gen.seed):
         if bx1 >= x0 and bx0 <= x1 and bz1 >= z0 and bz0 <= z1:
@@ -963,88 +961,100 @@ def _overlapping_strongholds(gen, x0: int, z0: int, x1: int, z1: int) -> tuple[S
     return tuple(hits)
 
 
+def _get_ocean(gen, rx: int, rz: int) -> StructureInfo | None:
+    return ocean_structure(gen.seed, gen.sea_level, rx, rz, gen._column)
+
+
+def _get_dungeon(gen, rx: int, rz: int) -> StructureInfo | None:
+    return dungeon_structure(gen.seed, gen.sea_level, rx, rz, gen._column)
+
+
+@lru_cache(maxsize=256)
+def _chunk_structures_cached(
+    seed: int, sea_level: int, caves: bool, cx: int, cz: int, gen_fn
+) -> tuple[StructureInfo, ...]:
+    x0, z0 = cx * 16, cz * 16
+    x1, z1 = x0 + 15, z0 + 15
+    hits = []
+    rx, rz = cx // REGION_CHUNKS, cz // REGION_CHUNKS
+    orx, orz = cx // OCEAN_REGION_CHUNKS, cz // OCEAN_REGION_CHUNKS
+    drx, drz = cx // DUNGEON_REGION_CHUNKS, cz // DUNGEON_REGION_CHUNKS
+    for entry in (
+        _region_structure(seed, sea_level, caves, rx, rz, gen_fn),
+        ocean_structure(seed, sea_level, orx, orz, gen_fn),
+        dungeon_structure(seed, sea_level, drx, drz, gen_fn),
+    ):
+        if entry is not None:
+            bx0, _, bz0, bx1, _, bz1 = entry.bbox
+            if bx1 >= x0 and bx0 <= x1 and bz1 >= z0 and bz0 <= z1:
+                hits.append(entry)
+    if max(abs(x0), abs(x1)) >= 1150 or max(abs(z0), abs(z1)) >= 1150:
+        for bx0, bz0, bx1, bz1, idx, sx, sy, sz in _stronghold_centers(seed):
+            if bx1 >= x0 and bx0 <= x1 and bz1 >= z0 and bz0 <= z1:
+                hits.append(_build_stronghold(seed, idx, sx, sy, sz))
+    return tuple(hits)
+
+
+def _structures_for_chunk(gen, cx: int, cz: int) -> tuple[StructureInfo, ...]:
+    if not getattr(gen, "structures", False):
+        return ()
+    return _chunk_structures_cached(gen.seed, gen.sea_level, getattr(gen, "caves", False), cx, cz, gen._column)
+
+
 def block_at(gen, x: int, y: int, z: int) -> int | None:
     """Return exact structure block state (or None if outside any structure)."""
-    for sh in _overlapping_strongholds(gen, x, z, x, z):
-        bx0, by0, bz0, bx1, by1, bz1 = sh.bbox
+    for entry in _structures_for_chunk(gen, x // 16, z // 16):
+        bx0, by0, bz0, bx1, by1, bz1 = entry.bbox
         if bx0 <= x <= bx1 and by0 <= y <= by1 and bz0 <= z <= bz1:
-            hit = sh.blocks.get((x, y, z))
+            hit = entry.blocks.get((x, y, z))
             if hit is not None:
                 return hit
-    rx = (x // 16) // REGION_CHUNKS
-    rz = (z // 16) // REGION_CHUNKS
-    entry = _get(gen, rx, rz)
-    if entry is None:
-        return None
-    bx0, by0, bz0, bx1, by1, bz1 = entry.bbox
-    if not (bx0 <= x <= bx1 and by0 <= y <= by1 and bz0 <= z <= bz1):
-        return None
-    return entry.blocks.get((x, y, z))
+    return None
 
 
 def decorate_chunk(gen, chunk, cx: int, cz: int) -> None:
-    """Stamp any deterministic structure (villages, portals, huts, strongholds) intersecting chunk `(cx, cz)`."""
+    """Stamp any deterministic structure intersecting chunk `(cx, cz)`."""
     x0, z0 = cx * 16, cz * 16
     x1, z1 = x0 + 15, z0 + 15
     low, high = chunk.min_y + 1, chunk.min_y + chunk.height - 1
 
-    def _stamp(entry: StructureInfo) -> None:
-        bx0, _, bz0, bx1, _, bz1 = entry.bbox
-        if bx1 < x0 or bx0 > x1 or bz1 < z0 or bz0 > z1:
-            return
+    for entry in _structures_for_chunk(gen, cx, cz):
         fluids = entry.fluids
         for (wx, wy, wz), state in entry.blocks.items():
             if x0 <= wx <= x1 and z0 <= wz <= z1 and low <= wy <= high:
                 chunk.set_block(wx - x0, wy, wz - z0, state, fluid=(wx, wy, wz) in fluids)
 
-    rx = cx // REGION_CHUNKS
-    rz = cz // REGION_CHUNKS
-    entry = _get(gen, rx, rz)
-    if entry is not None:
-        _stamp(entry)
-    for sh in _overlapping_strongholds(gen, x0, z0, x1, z1):
-        _stamp(sh)
-
 
 def spawns_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str, str | None], ...]:
     """Return initial `(wx, wy, wz, species, profession)` spawns inside `(cx, cz)`."""
-    if not getattr(gen, "structures", False):
-        return ()
     x0, z0 = cx * 16, cz * 16
     x1, z1 = x0 + 15, z0 + 15
     out = []
-    entry = _get(gen, cx // REGION_CHUNKS, cz // REGION_CHUNKS)
-    if entry is not None and entry.spawns:
-        out.extend(row for row in entry.spawns if x0 <= row[0] <= x1 and z0 <= row[2] <= z1)
-    for sh in _overlapping_strongholds(gen, x0, z0, x1, z1):
-        out.extend(row for row in sh.spawns if x0 <= row[0] <= x1 and z0 <= row[2] <= z1)
+    for entry in _structures_for_chunk(gen, cx, cz):
+        if entry.spawns:
+            out.extend(row for row in entry.spawns if x0 <= row[0] <= x1 and z0 <= row[2] <= z1)
     return tuple(out)
 
 
 def chests_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str], ...]:
     """Return structure chest anchors `(wx, wy, wz, loot_table)` inside `(cx, cz)`."""
-    if not getattr(gen, "structures", False):
-        return ()
     x0, z0 = cx * 16, cz * 16
     x1, z1 = x0 + 15, z0 + 15
     out = []
-    entry = _get(gen, cx // REGION_CHUNKS, cz // REGION_CHUNKS)
-    if entry is not None and entry.chests:
-        out.extend(row for row in entry.chests if x0 <= row[0] <= x1 and z0 <= row[2] <= z1)
-    for sh in _overlapping_strongholds(gen, x0, z0, x1, z1):
-        out.extend(row for row in sh.chests if x0 <= row[0] <= x1 and z0 <= row[2] <= z1)
+    for entry in _structures_for_chunk(gen, cx, cz):
+        if entry.chests:
+            out.extend(row for row in entry.chests if x0 <= row[0] <= x1 and z0 <= row[2] <= z1)
     return tuple(out)
 
 
 def spawners_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str], ...]:
     """Return structure spawner positions `(wx, wy, wz, mob_kind)` inside `(cx, cz)`."""
-    if not getattr(gen, "structures", False):
-        return ()
     x0, z0 = cx * 16, cz * 16
     x1, z1 = x0 + 15, z0 + 15
     out = []
-    for sh in _overlapping_strongholds(gen, x0, z0, x1, z1):
-        out.extend(row for row in sh.spawners if x0 <= row[0] <= x1 and z0 <= row[2] <= z1)
+    for entry in _structures_for_chunk(gen, cx, cz):
+        if entry.spawners:
+            out.extend(row for row in entry.spawners if x0 <= row[0] <= x1 and z0 <= row[2] <= z1)
     return tuple(out)
 
 
@@ -1066,21 +1076,39 @@ def nearest_structure(
         if kind == "stronghold":
             return best
 
-    rx0 = (int(x) // 16) // REGION_CHUNKS
-    rz0 = (int(z) // 16) // REGION_CHUNKS
-    for r in range(max_radius_regions + 1):
-        for drx in range(-r, r + 1):
-            for drz in range(-r, r + 1):
-                if r and abs(drx) != r and abs(drz) != r:
-                    continue
-                entry = _get(gen, rx0 + drx, rz0 + drz)
-                if entry is None or (kind is not None and entry.kind != kind):
-                    continue
-                sx, sy, sz = entry.center
-                d2 = (sx - x) ** 2 + (sz - z) ** 2
-                if d2 < best_d2:
-                    best_d2 = d2
-                    best = (entry.kind, sx, sy, sz)
-        if best is not None and r >= 1:
-            break
+    def _scan(grid_chunks: int, getter, radius_cap: int) -> None:
+        nonlocal best, best_d2
+        rx0 = (int(x) // 16) // grid_chunks
+        rz0 = (int(z) // 16) // grid_chunks
+        local_best = None
+        local_d2 = best_d2
+        for r in range(radius_cap + 1):
+            for drx in range(-r, r + 1):
+                for drz in range(-r, r + 1):
+                    if r and abs(drx) != r and abs(drz) != r:
+                        continue
+                    entry = getter(gen, rx0 + drx, rz0 + drz)
+                    if entry is None or (kind is not None and entry.kind != kind):
+                        continue
+                    sx, sy, sz = entry.center
+                    d2 = (sx - x) ** 2 + (sz - z) ** 2
+                    if d2 < local_d2:
+                        local_d2 = d2
+                        local_best = (entry.kind, sx, sy, sz)
+            if local_best is not None and r >= 1:
+                break
+        if local_best is not None and local_d2 < best_d2:
+            best_d2 = local_d2
+            best = local_best
+
+    if kind == "dungeon":
+        _scan(DUNGEON_REGION_CHUNKS, _get_dungeon, max_radius_regions)
+    elif kind in _OCEAN_KINDS:
+        _scan(OCEAN_REGION_CHUNKS, _get_ocean, max_radius_regions)
+    elif kind is not None:
+        _scan(REGION_CHUNKS, _get, max_radius_regions)
+    else:
+        _scan(REGION_CHUNKS, _get, max_radius_regions)
+        _scan(OCEAN_REGION_CHUNKS, _get_ocean, max_radius_regions)
+        _scan(DUNGEON_REGION_CHUNKS, _get_dungeon, max_radius_regions)
     return best

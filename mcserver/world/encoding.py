@@ -70,6 +70,57 @@ class ChunkEncoder:
         self.empty_data = self.empty_section * self.section_count
         self.light_data = self._build_light()
 
+    def to_spec(self) -> tuple:
+        """Return an immutable primitive spec shareable across subinterpreters."""
+        return (
+            self.dimension,
+            self.dimension_type_id,
+            self.coordinate_scale,
+            self._biome_name,
+            self.biome_id,
+            tuple(self.biome_ids.items()),
+            self.world_clock_id,
+            self.min_y,
+            self.height,
+            self.has_skylight,
+        )
+
+    @classmethod
+    def from_spec(cls, spec: tuple) -> "ChunkEncoder":
+        """Reconstruct a ChunkEncoder from ``to_spec()`` without reading JSON registries."""
+        (
+            dimension,
+            dim_type_id,
+            coord_scale,
+            biome_name,
+            biome_id,
+            biome_items,
+            world_clock_id,
+            min_y,
+            height,
+            has_skylight,
+        ) = spec
+        obj = cls.__new__(cls)
+        obj.dimension = dimension
+        obj.dimension_type_id = dim_type_id
+        obj.coordinate_scale = coord_scale
+        obj._biome_name = biome_name
+        obj.biome_id = biome_id
+        obj.biome_ids = dict(biome_items)
+        obj.biome_bits = max(1, (len(obj.biome_ids) - 1).bit_length())
+        obj.world_clock_id = world_clock_id
+        obj.min_y = min_y
+        obj.height = height
+        obj.has_skylight = has_skylight
+        obj.section_count = height // 16
+        w = PacketWriter().write_short(0).write_short(0)
+        w.write_ubyte(0).write_varint(0)
+        obj._write_biomes(w)
+        obj.empty_section = w.getvalue()
+        obj.empty_data = obj.empty_section * obj.section_count
+        obj.light_data = obj._build_light()
+        return obj
+
     def _write_biomes(self, w, biome=None, encoded=None):
         if biome is None:
             w.write_ubyte(0).write_varint(self.biome_id)

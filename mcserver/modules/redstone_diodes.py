@@ -3,7 +3,7 @@ from functools import partial
 from itertools import chain
 
 from ..protocol.packets.signs import BlockEntityData
-from ..world.chests import is_chest, layout, same_storage
+from ..world.chests import is_chest, is_shulker_box, layout, same_storage
 from ..world.redstone import NO_SIGNAL
 from ..world.redstone_diodes import comparison, container_signal, directional_signal, supports_diode
 from .block_interaction import broadcast_block_sound
@@ -132,13 +132,31 @@ class DiodeCircuits:
         if is_chest(name):
             positions = layout(read, position, data.blocks, state) or (position,)
             kind, size = 'container', 27 * len(positions)
-        elif name == 'barrel':
+        elif name == 'barrel' or is_shulker_box(name):
             positions, kind, size = (position,), 'container', 27
         elif name == 'hopper':
             positions, kind, size = (position,), 'hopper', 5
         elif name in FURNACES:
             positions, kind, size = (position,), 'processing', 3
+        elif name in ('decorated_pot', 'chiseled_bookshelf'):
+            decor = getattr(owner.server, '_decor_blocks', None)
+            if decor is not None and decor._active:
+                val = decor.analog_at(world, position, state, name)
+                if val is not None:
+                    return val
+            return 0
+        elif name in ('sculk_sensor', 'calibrated_sculk_sensor'):
+            sculk = getattr(owner.server, '_sculk_conduit', None)
+            if sculk is not None and sculk._active:
+                return sculk.analog_at(world, position, state, name)
+            return 0
         elif name in ('dispenser', 'dropper', 'crafter', 'jukebox', 'lectern', 'detector_rail') or name.endswith('copper_bulb'):
+            if name == 'lectern':
+                decor = getattr(owner.server, '_decor_blocks', None)
+                if decor is not None and decor._active:
+                    val = decor.analog_at(world, position, state, name)
+                    if val is not None:
+                        return val
             mech = getattr(owner.server, '_mechanisms', None)
             if mech is not None and mech._active:
                 return mech.analog_at(world, position, state, name)

@@ -25,6 +25,7 @@ from .modules.creative import CreativeModule
 from .modules.creepers import CreeperLootModule, CreeperModule
 from .modules.crossbows import CrossbowModule
 from .modules.death import PlayerDeathModule
+from .modules.decor_blocks import DecorBlocksModule
 from .modules.effects import StatusEffectsModule
 from .modules.end_portals import EndPortalModule
 from .modules.entities import LivingEntitiesModule
@@ -51,6 +52,7 @@ from .modules.lighting import LightingModule
 from .modules.lightning import LightningModule
 from .modules.living_physics import LivingPhysicsModule
 from .modules.metabolism import MetabolismModule
+from .modules.mob_abilities import MobAbilitiesModule
 from .modules.mob_registry import MobRegistryModule
 from .modules.natural_growth import NaturalGrowthModule
 from .modules.nether_portals import PORTAL_RULES, NetherPortalModule
@@ -63,6 +65,7 @@ from .modules.player_motion import PlayerMotionModule
 from .modules.precipitation import PrecipitationModule
 from .modules.processing import ProcessingModule
 from .modules.redstone import RedstoneModule
+from .modules.sculk_conduit import SculkConduitModule
 from .modules.sheep_grazing import SheepGrazingModule
 from .modules.shields import ShieldModule
 from .modules.signs import SignsModule
@@ -70,6 +73,8 @@ from .modules.skeletons import SkeletonLootModule, SkeletonModule
 from .modules.sleep import SleepModule
 from .modules.spawn_eggs import SpawnEggModule
 from .modules.spawning import ZombieSpawningModule
+from .modules.special_gear import SpecialGearModule
+from .modules.special_items import SpecialItemsModule
 from .modules.statistics import StatisticsModule
 from .modules.sugar_cane import SugarCaneSupportModule
 from .modules.survival import SurvivalModule
@@ -85,6 +90,8 @@ from .modules.vitals import VitalsModule
 from .modules.weather import WeatherModule
 from .modules.welcome import WelcomeModule
 from .modules.wildlife import WildlifeSpawningModule
+from .modules.wildlife_behaviors import WildlifeBehaviorsModule
+from .modules.world_cycle import WorldCycleModule
 from .modules.workstations import WorkstationsModule
 from .modules.workstations_extra import AdvancedWorkstationsModule
 from .modules.mechanisms import MechanismsModule
@@ -94,25 +101,10 @@ from .modules.zombie_loot import ZombieLootModule
 from .toml_config import GameplayOptions, PermissionOptions, WorldOptions
 from .world import EndGenerator, LandscapeGenerator, NetherGenerator, PlatformGenerator
 from .world.end_portal import END_ARRIVAL
-
-_FLOATING_MOBS = frozenset((
-    'blaze', 'ghast', 'happy_ghast', 'phantom', 'bee', 'bat', 'parrot',
-    'vex', 'allay', 'breeze', 'wither', 'ender_dragon', 'squid', 'glow_squid',
-    'guardian', 'elder_guardian',
-    'cod', 'salmon', 'tropical_fish', 'pufferfish', 'tadpole', 'dolphin', 'axolotl',
-))
-
+from .world.living_physics import track_mob_physics
 
 def _track_living_physics(motion, entity) -> None:
-    if not motion._active or motion.tracked(entity):
-        return
-    if not (0 < entity.width <= 4 and 0 < entity.height <= 8):
-        return
-    gravity = 0.04 if entity.kind.name in _FLOATING_MOBS else 0.08
-    try:
-        motion.track(entity, gravity=gravity)
-    except (ValueError, MemoryError):
-        pass
+    track_mob_physics(motion, entity)
 
 
 class MobActivatorRegistry:
@@ -371,7 +363,10 @@ def install_vanilla_preset(
         handles['entity_commands'] = server.install(EntityCommandsModule(entities))
         age = install_service('entity_age', EntityAgeModule(entities))
         if g.entity_physics:
-            motion = install_service('living_physics', LivingPhysicsModule(entities, max_entities=512))
+            motion = install_service(
+                'living_physics',
+                LivingPhysicsModule(entities, max_entities=512, max_steps=128, work_ms=15.0),
+            )
             remove_fallback = mob_activators.register_fallback(
                 lambda e: _track_living_physics(motion, e)
             )
@@ -625,16 +620,77 @@ def install_vanilla_preset(
     if g.natural_growth:
         install_service('natural_growth', NaturalGrowthModule(raining=raining))
 
+    lightning = None
+    if weather is not None:
+        install_service('weather', weather)
+        install_service('precipitation', precipitation)
+        lightning = install_service('lightning', LightningModule(weather=weather, vitals=vitals, entities=entities, fire=fire))
+
+    special_gear = None
+    if inventory is not None and vitals is not None and g.special_gear:
+        special_gear = SpecialGearModule(
+            inventory,
+            vitals,
+            entities=entities,
+            items=items,
+            precipitation=precipitation,
+            lightning=lightning,
+            weather=weather,
+        )
+        handles['special_gear'] = server.install(special_gear)
+    if inventory is not None and g.special_items:
+        handles['special_items'] = server.install(
+            SpecialItemsModule(inventory, entities=entities, items=items, vitals=vitals)
+        )
+    if inventory is not None and g.decor_blocks:
+        handles['decor_blocks'] = server.install(DecorBlocksModule(inventory, items=items))
+    if g.sculk_conduit:
+        handles['sculk_conduit'] = server.install(SculkConduitModule(living_entities=entities, effects=effects))
+    if inventory is not None and g.world_cycle:
+        handles['world_cycle'] = server.install(WorldCycleModule(inventory, items=items, fire=fire))
+    if inventory is not None and entities is not None and g.wildlife_behaviors:
+        handles['wildlife_behaviors'] = server.install(
+            WildlifeBehaviorsModule(
+                inventory,
+                entities,
+                items=items,
+                age=age,
+                activators=mob_activators,
+            )
+        )
+    if entities is not None and g.mob_abilities:
+        handles['mob_abilities'] = server.install(
+            MobAbilitiesModule(
+                entities,
+                motion=motion,
+                vitals=vitals,
+                items=items,
+                effects=effects,
+                arrows=arrows,
+                activators=mob_activators,
+            )
+        )
+
     visibility = None
     if g.visibility:
-        if fire is not None and effects is not None:
-            extra_flags = lambda p: fire.flags(p) | effects.flags(p)
-        elif fire is not None:
-            extra_flags = fire.flags
-        elif effects is not None:
-            extra_flags = effects.flags
-        else:
+        flag_providers = tuple(
+            fn for fn in (
+                fire.flags if fire is not None else None,
+                effects.flags if effects is not None else None,
+                special_gear.flags if special_gear is not None else None,
+            ) if fn is not None
+        )
+        if not flag_providers:
             extra_flags = None
+        elif len(flag_providers) == 1:
+            extra_flags = flag_providers[0]
+        else:
+            def _combined_flags(player, _fns=flag_providers):
+                mask = 0
+                for fn in _fns:
+                    mask |= fn(player)
+                return mask
+            extra_flags = _combined_flags
         visibility = install_service(
             'visibility',
             PlayerVisibilityModule(
@@ -744,10 +800,6 @@ def install_vanilla_preset(
         handles['hud'] = server.install(HudModule())
     if w.border_diameter is not None:
         install_service('world_border', WorldBorderModule(vitals))
-    if weather is not None:
-        install_service('weather', weather)
-        install_service('precipitation', precipitation)
-        install_service('lightning', LightningModule(weather=weather, vitals=vitals, entities=entities, fire=fire))
 
     if persistence is not None:
         persistence.load_all_sync()

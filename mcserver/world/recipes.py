@@ -111,7 +111,7 @@ class RecipeData:
             return False
         if all(visit(i,set()) for i in sorted(range(len(occupied)),key=lambda i:len(edges[i]))):return CraftMatch(recipe,occupied)
         return None
-    def match(self,grid,width):
+    def match(self,grid,width,*,map_zoom_allocator=None):
         if width not in (2,3) or len(grid)!=width*width:raise ValueError('invalid crafting grid')
         candidates=set()
         for item in grid:
@@ -121,10 +121,12 @@ class RecipeData:
         for index in sorted(candidates):
             recipe=self.recipe(index);match=self.match_recipe(recipe,grid,width)
             if match is not None:return match
-        return None
+        from .special_recipes import match_special
+        return match_special(self,grid,width,map_zoom_allocator=map_zoom_allocator)
     def consume(self,grid,match):
-        after=list(grid);overflow=[]
+        after=list(grid);overflow=[];keep=getattr(match,'keep_slots',())
         for slot in match.slots:
+            if slot in keep:continue
             item=after[slot];after[slot]=item.with_count(item.count-1) if item.count>1 else None
             remainder=self.remainders.get(item.item_id)
             if remainder is not None:

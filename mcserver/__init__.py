@@ -1,5 +1,5 @@
 """Small, standard-library-only Minecraft Java framework (26.1)."""
-__version__ = "0.6.0"
+__version__ = "0.9.0"
 
 from .events import AnimalProductEvent
 
@@ -119,6 +119,13 @@ from .modules.crossbows import CrossbowModule
 from .modules.taming import TamingModule
 from .modules.vehicles import VehiclesModule
 from .modules.wildlife import WildlifeSpawningModule
+from .modules.special_gear import SpecialGearModule
+from .modules.special_items import SpecialItemsModule
+from .modules.mob_abilities import MobAbilitiesModule
+from .modules.decor_blocks import DecorBlocksModule
+from .modules.sculk_conduit import SculkConduitModule
+from .modules.wildlife_behaviors import WildlifeBehaviorsModule
+from .modules.world_cycle import WorldCycleModule
 __all__ += [
     "BossBarHandle",
     "BossesModule",
@@ -128,9 +135,14 @@ __all__ += [
     "CommandModule",
     "CommandSpec",
     "CrossbowModule",
+    "DecorBlocksModule",
     "FallingBlocksModule",
     "FirePhysicsModule",
     "HazardsModule",
+    "MobAbilitiesModule",
+    "SculkConduitModule",
+    "SpecialGearModule",
+    "SpecialItemsModule",
     "TamingModule",
     "ThrowablesModule",
     "ToolActionsModule",
@@ -138,6 +150,8 @@ __all__ += [
     "VehiclesModule",
     "VillagePopulationModule",
     "WildlifeSpawningModule",
+    "WildlifeBehaviorsModule",
+    "WorldCycleModule",
     "HudModule",
     "MobDefinition",
     "MobRegistryModule",

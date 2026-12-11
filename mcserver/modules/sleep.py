@@ -363,8 +363,11 @@ class SleepModule:
             if skip and (weather := getattr(world.server, '_weather', None)) is not None:
                 await weather.after_sleep(world)
         finally:
+            taming = getattr(world.server, '_taming', None)
             for record,change in wakes:
                 await self._finish_wake(record,change,move=True)
+                if skip and taming is not None and taming._active:
+                    await taming.on_player_wake_dawn(record.player)
 
     def _on_commits(self,world,changes,reset):
         for record in self._records(world):

@@ -553,6 +553,8 @@ class WildlifeSpawningModule:
         return 1 if self._spawn_now(world, kind, pt) is not None else 0
 
     def _try_wandering_trader(self, player, world, counts: dict[str, int]) -> int:
+        if not world_game_rule(world, "spawn_wandering_traders", True):
+            return 0
         if counts["trader"] >= 1 or world.encoder.dimension not in ("minecraft:overworld", "minecraft:overworld_caves"):
             return 0
         if self.random.randrange(40) != 0:
@@ -568,10 +570,18 @@ class WildlifeSpawningModule:
         pt = (ax + 0.5, float(y), az + 0.5)
         if not self._distance_ok(world, pt, 20.0, 48.0) or not self._clear_space(world, "wandering_trader", pt):
             return 0
-        if self._spawn_now(world, "wandering_trader", pt) is None:
+        trader = self._spawn_now(world, "wandering_trader", pt)
+        if trader is None:
             return 0
-        self._spawn_now(world, "trader_llama", (pt[0] + 1.5, pt[1], pt[2]))
-        return 2
+        llamas = []
+        for dx in (1.5, -1.5):
+            llama = self._spawn_now(world, "trader_llama", (pt[0] + dx, pt[1], pt[2]))
+            if llama is not None:
+                llamas.append(llama)
+        wb = getattr(self.entities.server, "_wildlife_behaviors", None)
+        if wb is not None and getattr(wb, "_active", False):
+            wb.register_trader(trader, llamas)
+        return 1 + len(llamas)
 
     def _despawn_distant(self, world) -> bool:
         changed = False
@@ -645,7 +655,10 @@ class WildlifeSpawningModule:
         for cx, cz in event.confirmed:
             if not self._active or player.instance is not world:
                 break
-            added += self._spawn_nests_in_chunk(world, cx, cz, counts["land"] + added)
+            n_nests = self._spawn_nests_in_chunk(world, cx, cz, counts["land"] + added)
+            if n_nests:
+                counts["land"] += n_nests
+                added += n_nests
             key = (world.name, cx, cz)
             if key not in self._visited_land_chunks:
                 self._visited_land_chunks[key] = None
@@ -653,8 +666,14 @@ class WildlifeSpawningModule:
                     self._visited_land_chunks.popitem(last=False)
                 # Initial chunk wildlife / fish pop on 1 in 4 newly explored chunks
                 if (hash((cx, cz, getattr(world.generator, "seed", 42))) & 3) == 0:
-                    added += self._try_land_pack(player, world, cx * 16 + 8, cz * 16 + 8, counts)
-                    added += self._try_aquatic_pack(player, world, cx * 16 + 8, cz * 16 + 8, counts)
+                    n_land = self._try_land_pack(player, world, cx * 16 + 8, cz * 16 + 8, counts)
+                    if n_land:
+                        counts["land"] += n_land
+                        added += n_land
+                    n_wa = self._try_aquatic_pack(player, world, cx * 16 + 8, cz * 16 + 8, counts)
+                    if n_wa:
+                        counts["wa"] += n_wa
+                        added += n_wa
         if added:
             await self.entities.refresh(instance=world)
 

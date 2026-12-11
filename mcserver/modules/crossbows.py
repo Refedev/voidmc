@@ -109,6 +109,7 @@ class CrossbowModule:
         bd = bow_data()
         self._arrow_item = int(bd["arrow_item"])
         self._ammo_items = bd["ammo_items"]
+        self._firework_id = gd.item_id("firework_rocket")
         self._eye_heights = dict(bd["eye_heights"])
         self._eye_offset = float(bd["eye_offset"])
         for name in ("quick_charge", "multishot", "piercing", "unbreaking"):
@@ -149,9 +150,12 @@ class CrossbowModule:
         return best
 
     def _find_ammo(self, inv) -> tuple[int, ItemStack] | tuple[None, None]:
+        off = inv.slots[45]
+        if off is not None and off.item_id == self._firework_id:
+            return 45, off
         for slot in (45, *range(36, 45), *range(9, 36)):
             item = inv.slots[slot]
-            if item is not None and item.item_id in self._ammo_items:
+            if item is not None and (item.item_id in self._ammo_items or item.item_id == self._firework_id):
                 return slot, item
         return None, None
 
@@ -265,15 +269,21 @@ class CrossbowModule:
         if snapshot(inv) != before:
             return False
         inv.slots[:] = plan.slots
-        inv.bump()
+        projectile_stack = ItemStack(self._arrow_item, 1) if ammo is None else ammo.with_count(1)
         ms = self._enchant_level(charge.item, self._enchs.get("multishot", -1)) > 0
         piercing = self._enchant_level(charge.item, self._enchs.get("piercing", -1))
-        self._loaded[(player, charge.slot)] = _Loaded(item=charge.item, multishot=ms, piercing=piercing)
-        if ammo_slot is not None:
-            if self.inventory.menu_token(player) is not None:
+        loaded_item = charge.item.with_charged_projectiles(
+            (projectile_stack, projectile_stack, projectile_stack) if ms else (projectile_stack,)
+        )
+        inv.slots[charge.slot] = loaded_item
+        inv.bump()
+        self._loaded[(player, charge.slot)] = _Loaded(item=loaded_item, multishot=ms, piercing=piercing)
+        if self.inventory.menu_token(player) is not None:
+            if ammo_slot is not None:
                 await self.inventory.sync_player_slot(player, ammo_slot)
-            else:
-                await self.inventory.refresh_inventory(player)
+            await self.inventory.sync_player_slot(player, charge.slot)
+        else:
+            await self.inventory.refresh_inventory(player)
         await self._sound(player.instance, player.position, "minecraft:item.crossbow.loading_end", 1.0)
         return True
 
@@ -292,8 +302,40 @@ class CrossbowModule:
         pos, rot, pose, movement = self._pose(player)
         eye_h = self._eye_heights.get(pose, 1.62)
         origin = (pos[0], pos[1] + eye_h - self._eye_offset, pos[2])
-        projectile = ItemStack(self._arrow_item, 1)
+        charged = item.charged_projectiles
+        projectile = charged[0] if charged else ItemStack(self._arrow_item, 1)
+        is_firework = projectile.item_id == self._firework_id
         offsets = (-10.0, 0.0, 10.0) if loaded.multishot else (0.0,)
+        unloaded_item = item.with_charged_projectiles(())
+        if is_firework:
+            gear = getattr(self.server, "_special_gear", None)
+            if self.server.events.has(PlayerShootEvent):
+                vel0 = launch_velocity(rot[0], rot[1], 1.0, movement, player.on_ground, self.rng)
+                event = await self.server.events.emit(PlayerShootEvent(player, hand, item, projectile, 1.0, vel0))
+                if event.cancelled:
+                    return False
+            if inv.slots[slot] != item:
+                return False
+            wear = 3
+            after = (
+                unloaded_item
+                if player.game_mode == 1
+                else damage_stack(unloaded_item, wear, self._max_damage, self._enchs.get("unbreaking", -1), self.rng)
+            )
+            inv.slots[slot] = after
+            inv.bump()
+            self._loaded.pop((player, slot), None)
+            if gear is not None and gear._active:
+                for offset in offsets:
+                    raw_vel = launch_velocity(rot[0] + offset, rot[1], 1.0, movement, player.on_ground, self.rng)
+                    vel = tuple(v * (1.6 / 3.0) for v in raw_vel)
+                    await gear.launch_firework(player.instance, origin, vel, projectile, shooter=player, shot_at_angle=True)
+            await self.inventory.refresh_inventory(player)
+            await publish_equipment_damage(self.inventory, player, ((slot, after is None, 48 if hand else 47),))
+            pitch = f32(1.0 / f32(self.rng.random() * 0.4 + 1.2) + 0.5)
+            await self._sound(player.instance, origin, "minecraft:item.crossbow.shoot", pitch)
+            return True
+
         leases = []
         committed = False
         try:
@@ -323,9 +365,9 @@ class CrossbowModule:
                 return False
             wear = 3 if loaded.multishot else 1
             after = (
-                item
+                unloaded_item
                 if player.game_mode == 1
-                else damage_stack(item, wear, self._max_damage, self._enchs.get("unbreaking", -1), self.rng)
+                else damage_stack(unloaded_item, wear, self._max_damage, self._enchs.get("unbreaking", -1), self.rng)
             )
             inv.slots[slot] = after
             inv.bump()
@@ -342,6 +384,7 @@ class CrossbowModule:
         if committed:
             for lease, _ in leases:
                 await lease.publish()
+            await self.inventory.refresh_inventory(player)
             await publish_equipment_damage(self.inventory, player, ((slot, after is None, 48 if hand else 47),))
             pitch = f32(1.0 / f32(self.rng.random() * 0.4 + 1.2) + 0.5)
             await self._sound(player.instance, origin, "minecraft:item.crossbow.shoot", pitch)

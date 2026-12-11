@@ -1,9 +1,11 @@
 """Redstone & interactive mechanisms: Dispenser, Dropper, Crafter, Observer, Copper Bulb, Target, Daylight Detector, Tripwire, Detector Rail, Bell, Note Block, Composter, Jukebox, Respawn Anchor & Rails."""
 from __future__ import annotations
 
+import array
 import asyncio
 from dataclasses import dataclass, field
 import math
+from pathlib import Path
 import random
 import time
 
@@ -34,6 +36,7 @@ from ..protocol.packets.gameplay import (
     ItemStack,
     LevelEvent,
     OpenScreen,
+    PlayerDigging,
     UseItemOn,
 )
 from ..protocol.packets.play import SystemChat
@@ -87,14 +90,43 @@ _NOTE_INSTRUMENTS = {
     "crimson_planks": "bass", "warped_planks": "bass", "mangrove_planks": "bass",
     "cherry_planks": "bass", "pale_oak_planks": "bass", "bamboo_planks": "bass",
     "oak_log": "bass", "chest": "bass", "trapped_chest": "bass", "crafting_table": "bass",
+    "note_block": "bass", "jukebox": "bass", "lectern": "bass", "composter": "bass",
+    "barrel": "bass", "bookshelf": "bass", "chiseled_bookshelf": "bass",
     "sand": "snare", "red_sand": "snare", "gravel": "snare", "concrete_powder": "snare",
+    "suspicious_sand": "snare", "suspicious_gravel": "snare",
     "glass": "hat", "tinted_glass": "hat", "sea_lantern": "hat", "beacon": "hat",
-    "stone": "basedrum", "cobblestone": "basedrum", "obsidian": "basedrum", "netherrack": "basedrum",
-    "bedrock": "basedrum", "deepslate": "basedrum", "blackstone": "basedrum",
+    "stone": "basedrum", "cobblestone": "basedrum", "mossy_cobblestone": "basedrum",
+    "obsidian": "basedrum", "crying_obsidian": "basedrum", "netherrack": "basedrum",
+    "bedrock": "basedrum", "deepslate": "basedrum", "cobbled_deepslate": "basedrum",
+    "blackstone": "basedrum", "basalt": "basedrum", "end_stone": "basedrum",
+    "prismarine": "basedrum", "quartz_block": "basedrum", "terracotta": "basedrum",
     "gold_block": "bell",
     "clay": "flute", "packed_ice": "chime", "white_wool": "guitar",
-    "bone_block": "xylophone", "iron_block": "iron_xylophone", "soul_sand": "cow_bell",
+    "bone_block": "xylophone", "iron_block": "iron_xylophone",
+    "soul_sand": "cow_bell", "soul_soil": "cow_bell",
     "pumpkin": "didgeridoo", "emerald_block": "bit", "hay_block": "banjo", "glowstone": "pling",
+}
+
+_HEAD_INSTRUMENTS = {
+    "skeleton_skull": "skeleton",
+    "skeleton_wall_skull": "skeleton",
+    "wither_skeleton_skull": "wither_skeleton",
+    "wither_skeleton_wall_skull": "wither_skeleton",
+    "zombie_head": "zombie",
+    "zombie_wall_head": "zombie",
+    "creeper_head": "creeper",
+    "creeper_wall_head": "creeper",
+    "dragon_head": "dragon",
+    "dragon_wall_head": "dragon",
+    "piglin_head": "piglin",
+    "piglin_wall_head": "piglin",
+}
+
+_TRUMPET_INSTRUMENTS = {
+    "copper_block": "trumpet",
+    "exposed_copper": "trumpet_exposed",
+    "weathered_copper": "trumpet_weathered",
+    "oxidized_copper": "trumpet_oxidized",
 }
 
 _COMPOST_CHANCES = {
@@ -151,6 +183,117 @@ class _DeviceStorage:
             self._slots[slot] = item
             updated = True
         if updated:
+            self.revision += 1
+            self.owner._notify_storage_change(self.world, self.pos)
+
+
+class _JukeboxStorage:
+    """Hopper adapter for inserting/extracting a single music disc in a jukebox."""
+
+    __slots__ = ("owner", "world", "pos", "block_name", "_slots", "anchor", "revision", "max_slot_stack")
+
+    def __init__(self, owner: "MechanismsModule", world, pos: tuple[int, int, int]) -> None:
+        self.owner = owner
+        self.world = world
+        self.pos = pos
+        self.block_name = "jukebox"
+        self._slots: list = [owner._jukeboxes.get((world, pos))]
+        self.anchor = (world, *pos)
+        self.revision = 0
+        self.max_slot_stack = 1
+
+    def accepts(self, stack: ItemStack) -> bool:
+        return stack.item_id in self.owner._disc_ids and self._slots[0] is None
+
+    def input_slots_for_face(self, face: int):
+        return (0,)
+
+    def _apply_slots(self, changes) -> None:
+        if not changes:
+            return
+        _, item = changes[-1]
+        key = (self.world, self.pos)
+        st = self.world.get_block(*self.pos)
+        blk = self.owner._interactions.block(st)
+        if blk.name != "jukebox":
+            return
+        if item is not None:
+            disc = item.with_count(1)
+            self._slots[0] = disc
+            self.owner._jukeboxes[key] = disc
+            new_st = blk.state(st, has_record=True)
+            if new_st != st:
+                self.world.set_blocks(((*self.pos, new_st, False),), expected={self.pos: st})
+            self.owner._schedule("jukebox_play", self.world, self.pos, 0.0)
+        else:
+            self._slots[0] = None
+            self.owner._jukeboxes.pop(key, None)
+            new_st = blk.state(st, has_record=False)
+            if new_st != st:
+                self.world.set_blocks(((*self.pos, new_st, False),), expected={self.pos: st})
+            self.owner._schedule("jukebox_stop", self.world, self.pos, 0.0)
+        self.revision += 1
+        self.owner._notify_storage_change(self.world, self.pos)
+
+
+class _ComposterStorage:
+    """Hopper adapter: top face accepts compostables; bottom pull extracts bone_meal at level 8."""
+
+    __slots__ = ("owner", "world", "pos", "block_name", "_slots", "anchor", "revision")
+
+    def __init__(self, owner: "MechanismsModule", world, pos: tuple[int, int, int]) -> None:
+        self.owner = owner
+        self.world = world
+        self.pos = pos
+        self.block_name = "composter"
+        self.anchor = (world, *pos)
+        self.revision = 0
+        lvl = self._level()
+        bm = owner._bonemeal_id
+        self._slots: list = [ItemStack(bm, 1) if (lvl == 8 and bm >= 0) else None]
+
+    def _level(self) -> int:
+        st = self.world.get_block(*self.pos)
+        blk = self.owner._interactions.block(st)
+        return blk.properties(st).get("level", 0) if blk.name == "composter" else 0
+
+    def accepts(self, stack: ItemStack) -> bool:
+        return self._level() < 7 and self._slots[0] is None and self.owner._compost_chance(stack) is not None
+
+    def input_slots_for_face(self, face: int):
+        # Hoppers pointing downward from above enter face=1 (TOP) of composter
+        return (0,) if face == 1 and self._level() < 7 else ()
+
+    def _apply_slots(self, changes) -> None:
+        if not changes:
+            return
+        _, item = changes[-1]
+        st = self.world.get_block(*self.pos)
+        blk = self.owner._interactions.block(st)
+        if blk.name != "composter":
+            return
+        lvl = blk.properties(st).get("level", 0)
+        if item is not None:
+            self._slots[0] = None
+            chance = self.owner._compost_chance(item)
+            if chance is None or lvl >= 7:
+                return
+            if self.owner.rng.random() < chance:
+                new_lvl = lvl + 1
+                new_st = blk.state(st, level=new_lvl)
+                self.world.set_blocks(((*self.pos, new_st, False),), expected={self.pos: st})
+                self.owner._schedule("compost_fill_ok", self.world, self.pos, 0.0)
+                if new_lvl == 7:
+                    self.owner._schedule("compost_ready", self.world, self.pos, 0.5)
+            else:
+                self.owner._schedule("compost_fill_miss", self.world, self.pos, 0.0)
+            self.revision += 1
+            self.owner._notify_storage_change(self.world, self.pos)
+        elif lvl == 8:
+            self._slots[0] = None
+            new_st = blk.state(st, level=0)
+            self.world.set_blocks(((*self.pos, new_st, False),), expected={self.pos: st})
+            self.owner._schedule("compost_empty", self.world, self.pos, 0.0)
             self.revision += 1
             self.owner._notify_storage_change(self.world, self.pos)
 
@@ -256,6 +399,7 @@ class MechanismsModule:
         self._egg_map: dict[int, str] = {}
         self._mob_bucket_map: dict[int, str] = {}
         self._disc_ids: frozenset[int] = frozenset()
+        self._jukebox_songs: dict[str, int] = {}
         self._glowstone_id = -1
         self._bonemeal_id = -1
         self._flint_id = -1
@@ -272,6 +416,8 @@ class MechanismsModule:
         self._shears_id = -1
         self._arrow_id = -1
         self._unbreaking = -1
+        self._note_block_id = 0
+        self._bell_block_id = 0
 
     def setup(self, context) -> None:
         server = context.server
@@ -340,6 +486,19 @@ class MechanismsModule:
             elif iname.endswith("_spawn_egg"):
                 self._egg_map[iid] = iname.removesuffix("_spawn_egg")
         self._disc_ids = frozenset(discs)
+        try:
+            self._jukebox_songs = {
+                k.removeprefix("minecraft:"): idx
+                for k, idx in server.registries.indices("minecraft:jukebox_song").items()
+            }
+        except KeyError:
+            self._jukebox_songs = {}
+        sb = array.array("H")
+        sb.frombytes((Path(__file__).resolve().parent.parent / "data" / "state_blocks.bin").read_bytes())
+        nb = self._interactions.by_name.get("note_block")
+        bl = self._interactions.by_name.get("bell")
+        self._note_block_id = int(sb[nb.default]) if nb is not None else 0
+        self._bell_block_id = int(sb[bl.default]) if bl is not None else 0
 
         server._mechanisms = self
         context.provide("mechanisms", self)
@@ -484,6 +643,8 @@ class MechanismsModule:
             if disc is not None:
                 return 1 + (disc.item_id % 15)
             return 1 if self._interactions.block(state).properties(state).get("has_record") else 0
+        if name == "composter":
+            return int(self._interactions.block(state).properties(state).get("level", 0))
         if name == "lectern":
             return 15 if self._interactions.block(state).properties(state).get("has_book") else 0
         if name == "crafter":
@@ -512,6 +673,10 @@ class MechanismsModule:
         return 0
 
     def hopper_storage(self, world, position: tuple[int, int, int], name: str, *, create: bool = False):
+        if name == "jukebox":
+            return _JukeboxStorage(self, world, position)
+        if name == "composter":
+            return _ComposterStorage(self, world, position)
         if name not in ("dispenser", "dropper", "crafter"):
             return None
         key = (world, position)
@@ -522,6 +687,17 @@ class MechanismsModule:
             slots = [None] * 9
             self._dispensers[key] = slots
         return _DeviceStorage(self, world, position, name, slots)
+
+    def _compost_chance(self, item: ItemStack) -> float | None:
+        iname = self.inventory.data.item_name(item.item_id).removeprefix("minecraft:")
+        return _COMPOST_CHANCES.get(iname)
+
+    def _song_index(self, disc: ItemStack | None) -> int:
+        if disc is None:
+            return 0
+        iname = self.inventory.data.item_name(disc.item_id).removeprefix("minecraft:")
+        song = iname.removeprefix("music_disc_")
+        return self._jukebox_songs.get(song, 0)
 
     def _crafter_mask(self, world, pos: tuple[int, int, int], *, create: bool = False) -> list[bool]:
         key = (world, pos)
@@ -758,7 +934,7 @@ class MechanismsModule:
     # ------------------------------------------------------------------ Bell
     async def _ring_bell(self, world, pos: tuple[int, int, int], st: int, dir_idx: int) -> None:
         await broadcast_block_sound(world, pos, ("minecraft:block.bell.use", 8, 2.0, 1.0, 48.0))
-        pkt = BlockAction(pos, 1, max(2, min(5, dir_idx)), st)
+        pkt = BlockAction(pos, 1, max(2, min(5, dir_idx)), self._bell_block_id)
         for peer in tuple(world.players):
             if peer.instance is world and peer.connection.play_joined and not peer.connection.closing:
                 await self._send(peer, pkt)
@@ -766,18 +942,34 @@ class MechanismsModule:
     # ------------------------------------------------------------------ Note Block
     def _note_instrument(self, world, pos: tuple[int, int, int]) -> str:
         x, y, z = pos
+        if y + 1 < world.encoder.min_y + world.encoder.height:
+            above = self._interactions.block(world.get_block(x, y + 1, z)).name
+            if above in _HEAD_INSTRUMENTS:
+                return _HEAD_INSTRUMENTS[above]
         if y - 1 < world.encoder.min_y:
             return "harp"
         below = world.get_block(x, y - 1, z)
         bname = self._interactions.block(below).name
         if bname in _NOTE_INSTRUMENTS:
             return _NOTE_INSTRUMENTS[bname]
-        if bname.endswith(("_planks", "_log", "_wood", "_slab", "_stairs", "_fence", "_fence_gate", "_sign", "_door")):
-            if not any(t in bname for t in ("stone", "brick", "iron", "copper", "cobble")):
+        bare = bname.removeprefix("waxed_")
+        if "copper" in bare and not bare.startswith("raw_"):
+            if "oxidized" in bare:
+                return "trumpet_oxidized"
+            if "weathered" in bare:
+                return "trumpet_weathered"
+            if "exposed" in bare:
+                return "trumpet_exposed"
+            return "trumpet"
+        if bname.endswith(("_planks", "_log", "_wood", "_slab", "_stairs", "_fence", "_fence_gate", "_sign", "_door", "_stem", "_hyphae")):
+            if not any(t in bname for t in ("stone", "brick", "iron", "copper", "cobble", "quartz", "purpur", "prismarine", "deepslate", "tuff", "mud", "sandstone")):
                 return "bass"
+        if any(t in bname for t in ("stone", "brick", "cobble", "deepslate", "blackstone", "tuff", "basalt", "prismarine", "quartz", "terracotta", "andesite", "diorite", "granite", "concrete", "end_stone", "purpur")):
+            if not bname.endswith("_concrete_powder"):
+                return "basedrum"
         if bname.endswith(("_sand", "_concrete_powder")):
             return "snare"
-        if bname.endswith("_glass"):
+        if bname.endswith(("_glass", "_glass_pane")):
             return "hat"
         if bname.endswith("_wool"):
             return "guitar"
@@ -785,10 +977,21 @@ class MechanismsModule:
 
     async def _play_note(self, world, pos: tuple[int, int, int], note: int, inst_name: str) -> None:
         x, y, z = pos
-        if y + 1 < world.encoder.min_y + world.encoder.height and world.get_block(x, y + 1, z) != 0:
-            return
+        if y + 1 < world.encoder.min_y + world.encoder.height:
+            above_st = world.get_block(x, y + 1, z)
+            if above_st != 0 and self._interactions.block(above_st).name not in _HEAD_INSTRUMENTS:
+                return
         pitch = 2.0 ** ((note - 12) / 12.0)
-        await broadcast_block_sound(world, pos, (f"minecraft:block.note_block.{inst_name}", 3, 3.0, pitch, 48.0))
+        if inst_name in _HEAD_INSTRUMENTS.values():
+            sound_name = f"minecraft:block.note_block.imitate.{inst_name}"
+            pitch = 1.0
+        else:
+            sound_name = f"minecraft:block.note_block.{inst_name}"
+        await broadcast_block_sound(world, pos, (sound_name, 3, 3.0, pitch, 48.0))
+        pkt = BlockAction(pos, 0, note, self._note_block_id)
+        for peer in tuple(world.players):
+            if peer.instance is world and peer.connection.play_joined and not peer.connection.closing:
+                await self._send(peer, pkt)
 
     # ------------------------------------------------------------------ Container Push Helper (Dropper & Crafter)
     def _push_target_storage(self, world, pos: tuple[int, int, int], name: str):
@@ -1276,6 +1479,25 @@ class MechanismsModule:
             if blk.properties(st)["level"] == 7:
                 await self._apply_block(world, pos, st, blk.state(st, level=8))
                 await broadcast_block_sound(world, pos, ("minecraft:block.composter.ready", 8, 1.0, 1.0, 16.0))
+        elif kind == "compost_fill_ok":
+            await broadcast_changes(world, {pos: st})
+            await broadcast_block_sound(world, pos, ("minecraft:block.composter.fill_success", 8, 1.0, 1.0, 16.0))
+        elif kind == "compost_fill_miss":
+            await broadcast_block_sound(world, pos, ("minecraft:block.composter.fill", 8, 1.0, 1.0, 16.0))
+        elif kind == "compost_empty":
+            await broadcast_changes(world, {pos: st})
+            await broadcast_block_sound(world, pos, ("minecraft:block.composter.empty", 8, 1.0, 1.0, 16.0))
+        elif kind == "jukebox_play" and bname == "jukebox":
+            await broadcast_changes(world, {pos: st})
+            song_idx = self._song_index(self._jukeboxes.get((world, pos)))
+            for peer in tuple(world.players):
+                if peer.instance is world and peer.connection.play_joined and not peer.connection.closing:
+                    await self._send(peer, LevelEvent(1010, pos, song_idx))
+        elif kind == "jukebox_stop":
+            await broadcast_changes(world, {pos: st})
+            for peer in tuple(world.players):
+                if peer.instance is world and peer.connection.play_joined and not peer.connection.closing:
+                    await self._send(peer, LevelEvent(1011, pos, 0))
         elif kind == "redstone":
             powered = self._is_powered_device(world, pos, bname)
             if bname in ("dispenser", "dropper"):
@@ -1508,6 +1730,24 @@ class MechanismsModule:
         menu = self.inventory.menu_token(player)
         session = self._sessions.get(player)
 
+        if isinstance(packet, PlayerDigging) and packet.status == 0 and player.game_mode == 0:
+            if (
+                self._live(player)
+                and self._inside(player.instance, packet.location)
+                and self.inventory.in_view(player, packet.location)
+                and self.inventory.reachable(player, packet.location)
+            ):
+                pos = packet.location
+                world = player.instance
+                state = world.get_block(*pos)
+                blk = self._interactions.block(state)
+                if blk.name == "note_block":
+                    props = blk.properties(state)
+                    inst_name = self._note_instrument(world, pos)
+                    await self._apply_block(world, pos, state, blk.state(state, instrument=inst_name))
+                    await self._play_note(world, pos, props["note"], inst_name)
+            return
+
         if isinstance(packet, UseItemOn):
             if (
                 inv.sneaking
@@ -1629,9 +1869,10 @@ class MechanismsModule:
                         await self._consume_held(player, inv, slot, held)
                         await self._apply_block(world, pos, state, blk.state(state, has_record=True))
                         self._notify_analog(world, pos)
+                        song_idx = self._song_index(disc)
                         for peer in tuple(world.players):
                             if peer.instance is world and peer.connection.play_joined and not peer.connection.closing:
-                                await self._send(peer, LevelEvent(1010, pos, 0))
+                                await self._send(peer, LevelEvent(1010, pos, song_idx))
                 elif bname == "respawn_anchor":
                     charges = blk.properties(state)["charges"]
                     if held is not None and held.item_id == self._glowstone_id and charges < 4:

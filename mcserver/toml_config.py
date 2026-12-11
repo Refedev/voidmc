@@ -162,6 +162,13 @@ class GameplayOptions:
     vehicles: bool = True
     taming: bool = True
     crossbows: bool = True
+    special_gear: bool = True
+    special_items: bool = True
+    mob_abilities: bool = True
+    decor_blocks: bool = True
+    sculk_conduit: bool = True
+    world_cycle: bool = True
+    wildlife_behaviors: bool = True
 
     def __post_init__(self) -> None:
         for f in fields(self):
@@ -406,6 +413,13 @@ def default_config_toml() -> str:
         "vehicles = true\n"
         "taming = true\n"
         "crossbows = true\n"
+        "special_gear = true\n"
+        "special_items = true\n"
+        "mob_abilities = true\n"
+        "decor_blocks = true\n"
+        "sculk_conduit = true\n"
+        "world_cycle = true\n"
+        "wildlife_behaviors = true\n"
     )
 
 

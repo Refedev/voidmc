@@ -89,6 +89,7 @@ DEFAULT_MOB_DEFINITIONS: tuple[MobDefinition, ...] = (
     MobDefinition("elder_guardian", 80.0, True, False, 8.0, 20.0, 0.24, 1.2, (("prismarine_shard", 0, 2), ("wet_sponge", 1, 1)), 10, floating=True),
     MobDefinition("warden", 500.0, True, False, 30.0, 24.0, 0.30, 1.2, (("sculk_catalyst", 1, 1),), 5),
     MobDefinition("creaking", 1.0, True, False, 3.0, 16.0, 0.28, 1.0, (), 0),
+    MobDefinition("shulker", 30.0, True, False, 0.0, 16.0, 0.0, 2.0, (("shulker_shell", 0, 1),), 5, wanders=False),
 
     # Neutral mobs
     MobDefinition("enderman", 40.0, False, True, 7.0, 24.0, 0.30, 1.0, (("ender_pearl", 0, 1),), 5),
@@ -229,6 +230,8 @@ class MobRegistryModule:
         self._driver_removals: dict[str, object] = {}
         self._activator_removals: dict[str, object] = {}
         self._brains: dict[object, _MobBrain] = {}
+        self._targeted: set[object] = set()
+        self._last_player_wake_check: float = 0.0
         self._order: deque = deque()
         self._loot_handle = None
         self._interactions = None
@@ -296,6 +299,7 @@ class MobRegistryModule:
         self._activator_removals.clear()
         self._definitions.clear()
         self._brains.clear()
+        self._targeted.clear()
         self._order.clear()
         self._context = None
 
@@ -349,7 +353,14 @@ class MobRegistryModule:
             defn = self.register(
                 MobDefinition(name=species, max_health=20.0, hostile=False, neutral=False, attack_damage=0.0, drops=(), xp=0)
             )
-        if entity._max_health != defn.max_health:
+        abilities = getattr(self._context.server, "_mob_abilities", None) if self._context is not None else None
+        keep_slime_hp = (
+            abilities is not None
+            and abilities._active
+            and species in ("slime", "magma_cube")
+            and entity in abilities._states
+        )
+        if not keep_slime_hp and entity._max_health != defn.max_health:
             if entity._health == entity._max_health:
                 entity._health = float(defn.max_health)
             else:
@@ -377,6 +388,7 @@ class MobRegistryModule:
         return True
 
     def forget(self, entity) -> bool:
+        self._targeted.discard(entity)
         if self._brains.pop(entity, None) is None:
             return False
         try:
@@ -395,6 +407,7 @@ class MobRegistryModule:
         brain.provoked_by = player
         if self._eligible(entity, player, brain):
             brain.target = player
+            self._targeted.add(entity)
         self._ensure_worker()
         return True
 
@@ -417,14 +430,24 @@ class MobRegistryModule:
         if not self._active or self.vitals is None:
             return False
         defn = brain.definition
-        if defn.hostile:
+        abilities = getattr(self._context.server, "_mob_abilities", None) if self._context is not None else None
+        if entity.kind.name == "warden" and abilities is not None and abilities._active:
+            if not abilities.should_target_player(entity, player):
+                return False
+        elif defn.hostile:
             if self.vitals.difficulty == 0:
                 return False
         elif defn.neutral:
-            if brain.provoked_by is not player:
-                return False
-            if self.vitals.difficulty == 0 and entity.kind.name != "iron_golem":
-                return False
+            if entity.kind.name == "piglin" and abilities is not None and abilities._active:
+                if self.vitals.difficulty == 0:
+                    return False
+                if brain.provoked_by is not player and not abilities.should_target_player(entity, player):
+                    return False
+            else:
+                if brain.provoked_by is not player:
+                    return False
+                if self.vitals.difficulty == 0 and entity.kind.name != "iron_golem":
+                    return False
         else:
             return False
         return (
@@ -454,6 +477,7 @@ class MobRegistryModule:
         if not brain.definition.hostile and brain.provoked_by is not None:
             if self._eligible(entity, brain.provoked_by, brain):
                 brain.target = brain.provoked_by
+                self._targeted.add(entity)
                 return brain.target
             brain.provoked_by = None
         best = None
@@ -465,6 +489,10 @@ class MobRegistryModule:
             if dist < best_dist:
                 best, best_dist = player, dist
         brain.target = best
+        if best is not None:
+            self._targeted.add(entity)
+        else:
+            self._targeted.discard(entity)
         return best
 
     def on_hit(self, entity, attacker, amount: float) -> None:
@@ -477,9 +505,11 @@ class MobRegistryModule:
                 brain.provoked_by = attacker
                 if self._eligible(entity, attacker, brain):
                     brain.target = attacker
+                    self._targeted.add(entity)
             elif defn.hostile:
                 if self._eligible(entity, attacker, brain):
                     brain.target = attacker
+                    self._targeted.add(entity)
             else:
                 brain.flee_from = attacker
                 brain.panic_until = self._clock() + 4.0
@@ -497,19 +527,27 @@ class MobRegistryModule:
 
     def on_player(self, event) -> None:
         player = event.player
-        for entity, brain in self._brains.items():
-            if brain.target is player and (
-                isinstance(event, PlayerLeaveEvent) or not self._eligible(entity, player, brain)
-            ):
-                brain.target = None
-            if isinstance(event, PlayerLeaveEvent):
+        if isinstance(event, PlayerLeaveEvent):
+            for entity, brain in self._brains.items():
+                if brain.target is player:
+                    brain.target = None
+                    self._targeted.discard(entity)
                 if brain.provoked_by is player:
                     brain.provoked_by = None
                 if brain.flee_from is player:
                     brain.flee_from = None
                     brain.panic_until = 0.0
-        if not isinstance(event, PlayerLeaveEvent):
-            self._ensure_worker(player)
+            return
+        for entity in tuple(self._targeted):
+            brain = self._brains.get(entity)
+            if brain is not None and brain.target is player and not self._eligible(entity, player, brain):
+                brain.target = None
+                self._targeted.discard(entity)
+        if self._worker is None and self._brains:
+            now = self._clock()
+            if now - self._last_player_wake_check >= 0.25:
+                self._last_player_wake_check = now
+                self._ensure_worker(player)
 
     async def attack(self, entity, player, brain: _MobBrain) -> bool:
         if self.vitals is None or not self._eligible(entity, player, brain) or not self._near(entity, player):
@@ -518,12 +556,19 @@ class MobRegistryModule:
         if now < brain.attack_at:
             return False
         defn = brain.definition
-        if defn.attack_damage <= 0:
+        abilities = getattr(self._context.server, "_mob_abilities", None) if self._context is not None else None
+        slime_dmg = abilities.slime_damage(entity) if (abilities is not None and abilities._active) else None
+        base_atk = slime_dmg if slime_dmg is not None else defn.attack_damage
+        if base_atk <= 0:
             return False
+        if abilities is not None and abilities._active:
+            w_bonus = abilities.weapon_bonus(entity)
+            if w_bonus > 0:
+                base_atk = max(base_atk, w_bonus)
         difficulty = self.vitals.difficulty
-        amount = scaled_mob_damage(defn.attack_damage, difficulty)
+        amount = scaled_mob_damage(base_atk, difficulty)
         if amount <= 0 and entity.kind.name == "iron_golem":
-            amount = defn.attack_damage
+            amount = base_atk
         raw_amount = amount
         equipment = tuple(self.equipment(player)) if self.equipment is not None else (None,) * 6
         armor_owner = getattr(self.vitals, "_armor_service", None)
@@ -559,6 +604,8 @@ class MobRegistryModule:
                 fire = getattr(self.vitals, "_fire_service", None) or self._context.server.service("fire")
                 if fire is not None:
                     await fire.ignite(player, defn.sets_fire)
+            if hit and abilities is not None and abilities._active:
+                await abilities.on_melee_hit(entity, player)
             return hit
         finally:
             _ACTION.reset(token)
@@ -628,6 +675,13 @@ class MobRegistryModule:
         if brain is None:
             return
         defn = brain.definition
+        if entity.kind.name == "phantom" and self._context is not None:
+            taming = getattr(self._context.server, "_taming", None)
+            if taming is not None and taming._active:
+                repel = taming.repel_vector(entity)
+                if repel is not None:
+                    self._steer_toward(entity, entity.position[0] + repel[0] * 6.0, entity.position[1] + 1.0, entity.position[2] + repel[1] * 6.0, defn.movement_speed * 1.4, True)
+                    return
         if brain.target is not None and self._eligible(entity, brain.target, brain):
             if self._near(entity, brain.target):
                 dx = brain.target.position[0] - entity.position[0]
@@ -677,7 +731,13 @@ class MobRegistryModule:
                     return
             vx, vy, vz = entity.velocity
             if in_water:
-                entity._velocity = (vx * 0.82, max(-0.15, min(0.15, vy * 0.75 + 0.01)), vz * 0.82)
+                if not self._near_any_player(entity, 48.0):
+                    if abs(vx) < 0.005 and abs(vy) < 0.005 and abs(vz) < 0.005:
+                        entity._velocity = (0.0, 0.0, 0.0)
+                    else:
+                        entity._velocity = (vx * 0.7, vy * 0.7, vz * 0.7)
+                else:
+                    entity._velocity = (vx * 0.82, max(-0.15, min(0.15, vy * 0.75 + 0.01)), vz * 0.82)
             else:
                 entity._velocity = (vx * 0.7, max(-0.5, vy - 0.06), vz * 0.7)
             return
@@ -692,7 +752,13 @@ class MobRegistryModule:
 
         if defn.floating:
             vx, vy, vz = entity.velocity
-            entity._velocity = (vx * 0.85, max(-0.2, min(0.2, vy * 0.75 + 0.04)), vz * 0.85)
+            if not self._near_any_player(entity, 48.0):
+                if abs(vx) < 0.005 and abs(vy) < 0.005 and abs(vz) < 0.005:
+                    entity._velocity = (0.0, 0.0, 0.0)
+                else:
+                    entity._velocity = (vx * 0.7, vy * 0.7, vz * 0.7)
+            else:
+                entity._velocity = (vx * 0.85, max(-0.2, min(0.2, vy * 0.75 + 0.04)), vz * 0.85)
 
     async def tick(self) -> int:
         if not self._active or self._ticking:
@@ -828,6 +894,15 @@ class MobRegistryModule:
         return False
 
     def _has_candidates(self) -> bool:
+        if not self._brains or self._context is None:
+            return False
+        server = self._context.server
+        if not any(
+            p.connection.play_joined and not p.connection.closing
+            for w in server.instances.values()
+            for p in w.players
+        ):
+            return False
         return any(self._near_any_player(entity, 48.0) for entity in self._brains)
 
     def _ensure_worker(self, player=None) -> None:

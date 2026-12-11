@@ -265,7 +265,7 @@ class Instance:
         if cached is not None and cached[1] is not None:
             return cached[1].get_block(lx, y, lz)
         sampler = getattr(self.generator, "get_block", None)
-        if cached is None and sampler is not None:
+        if sampler is not None:
             state = sampler(x, y, z, self.encoder)
             validate_state(state)
             return state

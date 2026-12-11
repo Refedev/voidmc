@@ -20,6 +20,7 @@ from ..world.player_collision import PlayerCollision
 from ..world.landing import supporting_block,landing_damage
 from ..world.knockback import knockback,knockback_data
 from ..world.experience import f32
+from ..world.physics_blocks import is_climbable, is_lava, is_water, stuck_multiplier
 from .player_impulse import PlayerImpulse
 
 _WATER_HEIGHTS=tuple(f32((8-(level&7) if level<8 else 8)/9) for level in range(16))
@@ -66,7 +67,8 @@ class PlayerMotionModule:
         self._landing=landing_data()
         self._knockback=knockback_data()
         self._solvers={name:PlayerCollision(*dimensions,max_cells=self.max_cells,max_boxes=self.max_boxes)
-                       for name,dimensions in self.data['poses'].items() if name in ('standing','crouching','swimming')}
+                       for name,dimensions in self.data['poses'].items()
+                       if name in ('standing','crouching','swimming','fall_flying','spin_attack')}
         if self.vitals is not None:context.add_cleanup(self.vitals._context.add_async_cleanup(context.aclose))
         if self.effects is not None:context.add_cleanup(self.effects._context.add_async_cleanup(context.aclose))
         context.on(PlayerJoinEvent,self.on_join,priority=20)
@@ -250,6 +252,29 @@ class PlayerMotionModule:
                     if by+surface>=bottom:return True
         return False
 
+    def _body_fall_effect(self, player, position, height):
+        instance = player.instance
+        x, y, z = position
+        r = self._solvers['standing'].width / 2
+        data = self._solvers['standing'].data
+        enc = instance.encoder
+        bottom = max(enc.min_y, math.floor(y + .001))
+        top = min(enc.min_y + enc.height - 1, math.floor(y + height - .001))
+        saw_lava = False
+        for by in range(bottom, top + 1):
+            for bz in range(math.floor(z - r + .001), math.floor(z + r - .001) + 1):
+                for bx in range(math.floor(x - r + .001), math.floor(x + r - .001) + 1):
+                    if abs(bx) >= 30000000 or abs(bz) >= 30000000:
+                        continue
+                    st = instance.get_block(bx, by, bz)
+                    if not st:
+                        continue
+                    if is_water(data, st) or is_climbable(data, st) or stuck_multiplier(data, st) is not None:
+                        return 'reset'
+                    if is_lava(data, st):
+                        saw_lava = True
+        return 'halve' if saw_lava else None
+
     def _piston_solver(self, player):
         state = self._ensure(player)
         return self._solvers[state.pose] if state is not None else None
@@ -267,12 +292,40 @@ class PlayerMotionModule:
         else:
             await handler._update_chunks()
 
+    def reset_fall_distance(self,player):
+        state=self._states.get(player)
+        if state is not None:state.fall=0.;state.revision+=1
+
+    def _wearing_leather_boots(self,player):
+        if self.equipment is None:return False
+        boots=self.equipment(player)[2]
+        if boots is None:return False
+        try:return boots.item_id==self._fluid.item_id('leather_boots')
+        except ValueError:return False
+
+    def _on_powder_snow_top(self,player,position):
+        x,y,z=position;r=self._solvers['standing'].width/2;enc=player.instance.encoder
+        by=math.floor(y-0.01)
+        if not enc.min_y<=by<enc.min_y+enc.height:return False
+        if abs(y-(by+1.0))>0.125:return False
+        data=self._solvers['standing'].data
+        for bz in range(math.floor(z-r+.001),math.floor(z+r-.001)+1):
+            for bx in range(math.floor(x-r+.001),math.floor(x+r-.001)+1):
+                if abs(bx)>=30000000 or abs(bz)>=30000000:continue
+                st=player.instance.get_block(bx,by,bz)
+                if st and data.block(st).name=='powder_snow':return True
+        return False
+
     def on_motion(self,event):
         if event.cancelled:return
         player=event.player;state=self._ensure(player)
         if state is None:event.cancelled=True;return
         if player.game_mode==3:return
         max_dist=self.max_distance
+        sg=getattr(self.server,'_special_gear',None)
+        gliding=sg is not None and sg._active and sg.is_fall_flying(player)
+        spinning=sg is not None and sg._active and sg.is_spin_attacking(player)
+        if gliding or spinning:max_dist=max(max_dist,32.)
         if self.effects is not None and self.effects._active:
             speed_lvl=self.effects.level(player,'speed')
             if speed_lvl>0:max_dist=min(40.,max_dist*(1.+.2*speed_lvl))
@@ -287,8 +340,9 @@ class PlayerMotionModule:
                     self.rejections+=1;event.cancelled=True;return
         cache={}
         try:
-            pose='crouching' if state.crouching else 'standing'
-            if state.sprinting and self._water(player,(event.previous[0],event.previous[1]+1.5,event.previous[2]),.1):pose='swimming'
+            pose='fall_flying' if gliding else 'spin_attack' if spinning else ('crouching' if state.crouching else 'standing')
+            probe_y=event.previous[1]+(.4 if state.pose=='swimming' else 1.5)
+            if not (gliding or spinning) and state.sprinting and self._water(player,(event.previous[0],probe_y,event.previous[2]),.1):pose='swimming'
             # A low ceiling may keep a previously crouched/crawling body small.
             solver=self._solvers[pose]
             if not solver.clear(player.instance,solver.body(event.previous),cache):
@@ -297,6 +351,8 @@ class PlayerMotionModule:
                     if candidate.clear(player.instance,candidate.body(event.previous),cache):solver=candidate;pose=fallback;break
             valid,ground,_=solver.check(player.instance,event.previous,event.position,cache)
             if not valid:self.rejections+=1;event.cancelled=True;return
+            if not ground and self._wearing_leather_boots(player) and self._on_powder_snow_top(player,event.position):
+                ground=True
             state.pose=pose;event.on_ground=ground
         finally:cache.clear()
 
@@ -312,11 +368,17 @@ class PlayerMotionModule:
             state.received_movement=True
         if player.game_mode==3 or state.flying:
             state.fall=0.;return
+        sg=getattr(self.server,'_special_gear',None)
+        if sg is not None and sg._active and sg.is_fall_flying(player):
+            if player.position[1]-old[1]>-0.5:
+                state.fall=0.;return
         if self.effects is not None and self.effects._active:
             if self.effects.level(player,'slow_falling')>0 or self.effects.level(player,'levitation')>0:
                 state.fall=0.;return
         solver=self._solvers[state.pose]
-        if self._water(player,player.position,solver.height):state.fall=0.;return
+        fall_eff=self._body_fall_effect(player,player.position,solver.height)
+        if fall_eff=='reset':state.fall=0.;return
+        if fall_eff=='halve':state.fall*=.5
         dy=player.position[1]-old[1]
         if dy<0:state.fall-=struct.unpack('>f',struct.pack('>f',dy))[0]
         if not player.on_ground:return

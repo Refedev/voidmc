@@ -143,6 +143,12 @@ class PlayerVisibilityModule:
             if type(extra) is not int or not 0<=extra<=255:raise ValueError('extra flags must be a byte')
             flags|=extra
         pose = 5 if participant.crouching and not participant.flying else 0
+        sg = getattr(self.server, '_special_gear', None)
+        if sg is not None and getattr(sg, '_active', False):
+            if sg.is_fall_flying(player):
+                pose = 1
+            elif sg.is_spin_attacking(player):
+                pose = 4
         override = self._pose_source(player) if self._pose_source is not None else None
         if self.health_provider is not None:
             health,dead=self.health_provider(player)

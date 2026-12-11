@@ -113,6 +113,9 @@ class ArrowsModule(EntityReplication):
         if self.entities is not None and (not self.entities._active or self.entities.server is not context.server):raise ValueError('install matching living entities first')
         if getattr(self.inventory,'_arrow_service',None) is not None:raise ValueError('arrow provider already installed')
         self._data=bow_data();self.collision=ArrowCollision();self.basic=game_data()
+        self._tipped_item=self.basic.item_id('tipped_arrow')
+        self._spectral_item=self.basic.item_id('spectral_arrow')
+        self._valid_arrow_items=frozenset((self._data['arrow_item'],self._tipped_item,self._spectral_item))
         self._actor_radius=max((v.width/2 for v in living_entity_types().values()),default=.3) if self.entities is not None else .3
         self._active=True;self._context=context;self.server=context.server;self._epoch+=1;self.inventory._arrow_service=self
         context.add_async_cleanup(self.close);context.add_cleanup(self._clear)
@@ -151,7 +154,7 @@ class ArrowsModule(EntityReplication):
         fire=self.fire_service() if flame else None
         if flame and fire is None:raise ValueError('flaming arrows require a fire provider')
         stack=self.inventory.item('arrow') if stack is None else stack
-        if stack.item_id!=self._data['arrow_item'] or stack.count!=1 or not self.inventory.data.valid_item(stack):raise ValueError('one canonical ordinary arrow required')
+        if stack.item_id not in self._valid_arrow_items or stack.count!=1 or not self.inventory.data.valid_item(stack):raise ValueError('one canonical arrow required')
         if owner is not None and not self.vitals._valid_attacker(owner,instance):raise ValueError('invalid arrow owner')
         if len(self._items)+self._reserved>=self.max_items:raise MemoryError('arrow capacity reached')
         if sum(len(w.players) for w in self.server.instances.values())>self.max_players:raise MemoryError('arrow player-index capacity reached')
@@ -215,7 +218,8 @@ class ArrowsModule(EntityReplication):
         self._retire(arrow);await self.refresh(instance=arrow.instance);return True
     def _spawn_packet(self,arrow,exact,velocity):
         owner=self.owner(arrow);yaw,pitch=arrow.rotation
-        return SpawnEntity(arrow.entity_id,arrow.uuid,self._data['entity_type'],*exact,angle_byte(yaw),angle_byte(pitch),
+        etype = 123 if arrow.stack.item_id == self._spectral_item else self._data['entity_type']
+        return SpawnEntity(arrow.entity_id,arrow.uuid,etype,*exact,angle_byte(yaw),angle_byte(pitch),
                            velocity,owner.entity_id if owner is not None else 0)
     def _absolute_packet(self,arrow,exact,velocity,on_ground):
         return EntityPositionSync(arrow.entity_id,*exact,*arrow.rotation,on_ground,*velocity)
@@ -275,6 +279,10 @@ class ArrowsModule(EntityReplication):
             reflected=tuple(v*-.2 for v in velocity)
             self._position(arrow,point,reflected)
             return False
+        if living and (abilities:=getattr(self.server,'_mob_abilities',None)) is not None and abilities._active and await abilities.arrow_evaded(target,arrow):
+            self._retire(arrow)
+            await self.refresh(instance=arrow.instance)
+            return False
         motion=target._owner._motion if living else None
         source=self.owner(arrow) or arrow;committed=False;successful=False;fresh=False
         scaling=self.vitals.difficulty if not living and isinstance(source,LivingEntity) else None
@@ -310,7 +318,25 @@ class ArrowsModule(EntityReplication):
                 damage=scaled_mob_damage(damage,scaling)
             options={'before_health_change':plan.commit} if living and plan is not None else {}
             result=await provider.damage(target,damage,damage_type='minecraft:arrow',attacker=source,direct=arrow,guard=guard,on_commit=commit,**options)
-            if result:return True
+            if result:
+                effects=getattr(self.server,'_effects',None) or self.server.service('effects')
+                if arrow.stack.item_id==self._spectral_item:
+                    if not living and effects is not None and effects._active:
+                        await effects.apply(target,23,0,200)
+                elif arrow.stack.item_id==self._tipped_item:
+                    pot=arrow.stack._component(51)
+                    if pot is not None:
+                        from ..potions import potion_effects
+                        for eid,amp,dur,_flags in potion_effects(pot):
+                            if eid==5 and not living and self.vitals.can_act(target):
+                                await self.vitals.heal(target,4*(1<<amp) if dur<=1 else 1)
+                            elif eid==6:
+                                await provider.damage(target,6*(1<<amp),damage_type='minecraft:indirect_magic',attacker=source)
+                            elif not living and effects is not None and effects._active:
+                                await effects.apply(target,eid,amp,max(1,dur//8))
+                            elif living and (abilities:=getattr(self.server,'_mob_abilities',None)) is not None:
+                                await abilities.apply_mob_effect(target,eid,amp,max(1,dur//8))
+                return True
             if not self.contains(arrow):return False
             if not guard():
                 arrow.x,arrow.y,arrow.z=before[0];arrow.vx,arrow.vy,arrow.vz=before[1];return None

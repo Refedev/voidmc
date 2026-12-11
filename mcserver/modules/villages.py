@@ -77,6 +77,120 @@ _LIBRARY_BOOKS = (
     ("minecraft:mending", 1),
 )
 
+_DESERT_PYRAMID_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("diamond", 1, 3, 20),
+    ("iron_ingot", 1, 5, 50),
+    ("gold_ingot", 2, 7, 50),
+    ("emerald", 1, 3, 30),
+    ("saddle", 1, 1, 25),
+    ("golden_apple", 1, 1, 18),
+    ("gunpowder", 1, 8, 55),
+    ("bone", 2, 8, 65),
+    ("rotten_flesh", 3, 7, 65),
+    ("spider_eye", 1, 3, 45),
+    ("sand", 4, 8, 45),
+)
+
+_JUNGLE_TEMPLE_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("diamond", 1, 3, 25),
+    ("emerald", 1, 3, 35),
+    ("iron_ingot", 1, 5, 55),
+    ("gold_ingot", 2, 7, 50),
+    ("bamboo", 1, 3, 45),
+    ("saddle", 1, 1, 20),
+    ("bone", 4, 6, 70),
+    ("rotten_flesh", 3, 7, 65),
+)
+
+_WOODLAND_MANSION_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("diamond", 1, 2, 25),
+    ("emerald", 1, 3, 40),
+    ("totem_of_undying", 1, 1, 15),
+    ("name_tag", 1, 1, 35),
+    ("redstone", 1, 4, 55),
+    ("bone", 1, 8, 60),
+    ("gunpowder", 1, 8, 55),
+    ("golden_apple", 1, 1, 15),
+    ("iron_ingot", 1, 4, 45),
+)
+
+_PILLAGER_OUTPOST_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("dark_oak_log", 2, 5, 65),
+    ("iron_ingot", 1, 3, 40),
+    ("carrot", 3, 5, 60),
+    ("potato", 2, 5, 60),
+    ("wheat", 3, 5, 60),
+    ("arrow", 4, 12, 70),
+    ("experience_bottle", 1, 2, 35),
+    ("tripwire_hook", 1, 3, 30),
+)
+
+_SHIPWRECK_MAP_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("paper", 2, 10, 80),
+    ("feather", 1, 5, 50),
+    ("clock", 1, 1, 25),
+)
+
+_SHIPWRECK_SUPPLY_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("paper", 1, 12, 70),
+    ("wheat", 8, 21, 70),
+    ("potato", 2, 6, 65),
+    ("coal", 2, 8, 65),
+    ("rotten_flesh", 5, 16, 60),
+    ("moss_block", 1, 4, 30),
+)
+
+_SHIPWRECK_TREASURE_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("iron_ingot", 2, 6, 75),
+    ("gold_ingot", 1, 5, 60),
+    ("emerald", 1, 5, 45),
+    ("diamond", 1, 2, 20),
+    ("lapis_lazuli", 1, 10, 50),
+    ("experience_bottle", 1, 2, 25),
+)
+
+_OCEAN_RUIN_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("coal", 1, 4, 65),
+    ("wheat", 2, 3, 55),
+    ("gold_nugget", 1, 3, 45),
+    ("emerald", 1, 2, 25),
+    ("fishing_rod", 1, 1, 30),
+    ("trident", 1, 1, 8),
+)
+
+_BURIED_TREASURE_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("iron_ingot", 2, 6, 80),
+    ("gold_ingot", 2, 5, 70),
+    ("emerald", 4, 8, 65),
+    ("diamond", 1, 2, 45),
+    ("prismarine_crystals", 1, 5, 45),
+    ("tnt", 1, 2, 35),
+    ("cooked_cod", 2, 4, 65),
+)
+
+_IGLOO_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("gold_nugget", 1, 3, 60),
+    ("coal", 1, 4, 65),
+    ("apple", 1, 3, 65),
+    ("emerald", 1, 1, 25),
+    ("wheat", 2, 3, 50),
+)
+
+_DUNGEON_LOOT: tuple[tuple[str, int, int, int], ...] = (
+    ("saddle", 1, 1, 28),
+    ("name_tag", 1, 1, 28),
+    ("golden_apple", 1, 1, 18),
+    ("iron_ingot", 1, 4, 55),
+    ("gold_ingot", 1, 4, 35),
+    ("redstone", 1, 4, 50),
+    ("bread", 1, 2, 60),
+    ("gunpowder", 1, 8, 55),
+    ("string", 1, 8, 55),
+    ("bucket", 1, 1, 30),
+    ("music_disc_13", 1, 1, 12),
+    ("music_disc_cat", 1, 1, 12),
+)
+
 
 class VillagePopulationModule:
     """Zero-idle-task spawner populating confirmed Villages, Strongholds, Witch Huts & Nether Fortresses."""
@@ -275,6 +389,17 @@ class VillagePopulationModule:
             "stronghold_library": _STRONGHOLD_LIBRARY_LOOT,
             "stronghold_corridor": _STRONGHOLD_CORRIDOR_LOOT,
             "fortress": _FORTRESS_LOOT,
+            "desert_pyramid": _DESERT_PYRAMID_LOOT,
+            "jungle_temple": _JUNGLE_TEMPLE_LOOT,
+            "woodland_mansion": _WOODLAND_MANSION_LOOT,
+            "pillager_outpost": _PILLAGER_OUTPOST_LOOT,
+            "shipwreck_map": _SHIPWRECK_MAP_LOOT,
+            "shipwreck_supply": _SHIPWRECK_SUPPLY_LOOT,
+            "shipwreck_treasure": _SHIPWRECK_TREASURE_LOOT,
+            "ocean_ruin": _OCEAN_RUIN_LOOT,
+            "buried_treasure": _BURIED_TREASURE_LOOT,
+            "igloo_chest": _IGLOO_LOOT,
+            "simple_dungeon": _DUNGEON_LOOT,
         }
         table = tables.get(loot_kind, _HOUSE_LOOT)
         gdata = containers.inventory.data
@@ -284,8 +409,48 @@ class VillagePopulationModule:
         local_rng.shuffle(slots)
         changes = []
         slot_cursor = 0
+
+        def _put_special(stack: ItemStack) -> None:
+            nonlocal slot_cursor
+            if slot_cursor < 27:
+                changes.append((slots[slot_cursor], stack))
+                slot_cursor += 1
+
+        if loot_kind == "buried_treasure":
+            try:
+                _put_special(ItemStack(gdata.item_id("heart_of_the_sea"), 1))
+                _put_special(ItemStack(gdata.item_id("potion"), 1).with_potion("water_breathing"))
+            except ValueError:
+                pass
+        elif loot_kind == "igloo_chest":
+            try:
+                _put_special(ItemStack(gdata.item_id("golden_apple"), 1))
+                _put_special(ItemStack(gdata.item_id("splash_potion"), 1).with_potion("weakness"))
+            except ValueError:
+                pass
+        elif loot_kind == "shipwreck_map":
+            try:
+                si = getattr(world.server, "_special_items", None)
+                if si is not None and getattr(si, "_active", False):
+                    mid = si.allocate_map(world, x, z, scale=1)
+                else:
+                    mid = (abs(seed) % 900) + 1
+                _put_special(ItemStack(gdata.item_id("filled_map"), 1).with_map_id(mid))
+                _put_special(ItemStack(gdata.item_id("compass"), 1))
+            except ValueError:
+                pass
+        elif loot_kind == "pillager_outpost":
+            try:
+                _put_special(ItemStack(gdata.item_id("crossbow"), 1))
+                if local_rng.randrange(100) < 35:
+                    _put_special(ItemStack(gdata.item_id("goat_horn"), 1).with_instrument(local_rng.randrange(8)))
+                if local_rng.randrange(100) < 35:
+                    _put_special(ItemStack(gdata.item_id("ominous_bottle"), 1).with_ominous_amplifier(local_rng.randrange(5)))
+            except ValueError:
+                pass
+
         for item_name, lo, hi, pct in table:
-            if slot_cursor >= 10:
+            if slot_cursor >= 12:
                 break
             if local_rng.randrange(100) >= pct:
                 continue
@@ -296,13 +461,14 @@ class VillagePopulationModule:
             cnt = local_rng.randint(lo, hi)
             changes.append((slots[slot_cursor], ItemStack(iid, cnt)))
             slot_cursor += 1
-        if loot_kind == "stronghold_library" and slot_cursor < 26:
-            try:
-                book_id = gdata.item_id("enchanted_book")
-                ench_name, ench_lvl = local_rng.choice(_LIBRARY_BOOKS)
-                changes.append((slots[slot_cursor], ItemStack(book_id, 1).with_stored_enchantments({ench_name: ench_lvl})))
-            except (ValueError, KeyError):
-                pass
+        if loot_kind in ("stronghold_library", "desert_pyramid", "woodland_mansion") and slot_cursor < 26:
+            if loot_kind == "stronghold_library" or local_rng.randrange(100) < 30:
+                try:
+                    book_id = gdata.item_id("enchanted_book")
+                    ench_name, ench_lvl = local_rng.choice(_LIBRARY_BOOKS)
+                    changes.append((slots[slot_cursor], ItemStack(book_id, 1).with_stored_enchantments({ench_name: ench_lvl})))
+                except (ValueError, KeyError):
+                    pass
         if changes:
             menu._apply_slots(changes)
 
@@ -324,6 +490,19 @@ class VillagePopulationModule:
         mod = structures if isinstance(gen, LandscapeGenerator) else nether_fortress
         for x, y, z, loot_kind in mod.chests_in_chunk(gen, cx, cz):
             self._populate_chest(world, x, y, z, loot_kind)
+            if loot_kind == "jungle_temple":
+                mech = getattr(world.server, "_mechanisms", None)
+                if mech is not None and mech._active:
+                    try:
+                        arrow_id = mech.inventory.data.item_id("arrow")
+                    except ValueError:
+                        arrow_id = -1
+                    if arrow_id >= 0:
+                        disp_pos = (x + 1, y, z - 4)
+                        if interaction_data().block(world.get_block(*disp_pos)).name == "dispenser":
+                            st = mech.hopper_storage(world, disp_pos, "dispenser", create=True)
+                            if st is not None and not any(st._slots):
+                                st._apply_slots(((0, ItemStack(arrow_id, 16)),))
 
         for sx, sy, sz, species in mod.spawners_in_chunk(gen, cx, cz):
             skey = (world.name, sx, sy, sz)
@@ -340,7 +519,11 @@ class VillagePopulationModule:
 
         spawned = 0
         trading = self.trading or (self._context.server.service("trading") if self._context is not None else None)
-        hp_table = {"iron_golem": 100.0, "camel": 32.0, "witch": 26.0, "cat": 10.0, "cow": 10.0, "pig": 10.0, "sheep": 8.0, "silverfish": 8.0}
+        hp_table = {
+            "iron_golem": 100.0, "elder_guardian": 80.0, "camel": 32.0, "guardian": 30.0,
+            "witch": 26.0, "evoker": 24.0, "vindicator": 24.0, "pillager": 24.0,
+            "cat": 10.0, "cow": 10.0, "pig": 10.0, "sheep": 8.0, "silverfish": 8.0,
+        }
         for wx, wy, wz, kind, profession in rows:
             if len(self.entities._entities) >= self.entities.max_entities:
                 break

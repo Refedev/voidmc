@@ -97,7 +97,99 @@ class CropRules:
             if age==7 and light>=9 and name in self.stems:
                 self._fruit(ctx,position,name,rng)
         else:
-            return None
+            from .trees import SAPLING_BLOCKS, grow_tree_changes
+            if name in SAPLING_BLOCKS:
+                props = plant.properties(state)
+                if 'stage' in props and props['stage'] == 0:
+                    if rng.randrange(100) < 45:
+                        ctx.put(position, plant.state(state, stage=1))
+                elif rng.randrange(100) < 45:
+                    enc = instance.encoder
+                    changes = grow_tree_changes(
+                        ctx.read, position, name, rng,
+                        min_y=enc.min_y, max_y=enc.min_y + enc.height - 1, max_changes=64,
+                    )
+                    if not changes:
+                        return None
+                    for cp, cst in changes.items():
+                        ctx.put(cp, cst)
+                    return rules.finish(CropItemPlan(ctx, 'fertilize', (position,), particles=self.meal_event))
+            elif name == 'sweet_berry_bush':
+                age = plant.properties(state)['age']
+                if age >= 3:
+                    return None
+                ctx.put(position, plant.state(state, age=age + 1))
+            elif name == 'bamboo_sapling':
+                above = relative(position, 'up')
+                if not ctx.inside(above) or ctx.read(above) not in AIR_STATES:
+                    return None
+                ctx.put(position, self.data.by_name['bamboo'].state(age=0, leaves='small', stage=0))
+                ctx.put(above, self.data.by_name['bamboo'].state(age=0, leaves='small', stage=0))
+            elif name == 'bamboo':
+                bx, by, bz = position
+                top_y = by
+                while top_y - by < 16 and self.data.block(ctx.read((bx, top_y + 1, bz))).name == 'bamboo':
+                    top_y += 1
+                target = (bx, top_y + 1, bz)
+                if top_y - by >= 15 or not ctx.inside(target) or ctx.read(target) not in AIR_STATES:
+                    return None
+                ctx.put(target, self.data.by_name['bamboo'].state(age=1, leaves='large', stage=1))
+            elif name in ('cave_vines', 'cave_vines_plant'):
+                if plant.properties(state).get('berries'):
+                    return None
+                ctx.put(position, plant.state(state, berries=True))
+            elif name == 'grass_block':
+                above = relative(position, 'up')
+                if not ctx.inside(above) or ctx.read(above) not in AIR_STATES:
+                    return None
+                short_grass = self.data.by_name['short_grass'].default
+                poppy = self.data.by_name['poppy'].default
+                dandelion = self.data.by_name['dandelion'].default
+                grass_st = self.data.by_name['grass_block'].default
+                placed = False
+                for _ in range(16):
+                    tx = position[0] + rng.randint(-3, 3)
+                    tz = position[2] + rng.randint(-3, 3)
+                    for dy in range(-2, 3):
+                        gp = (tx, position[1] + dy, tz)
+                        ap = (tx, position[1] + dy + 1, tz)
+                        if ctx.inside(ap) and ctx.read(gp) == grass_st and ctx.read(ap) in AIR_STATES:
+                            roll = rng.randrange(10)
+                            ctx.put(ap, poppy if roll == 0 else (dandelion if roll == 1 else short_grass))
+                            placed = True
+                            break
+                if not placed:
+                    return None
+            elif name == 'moss_block':
+                above = relative(position, 'up')
+                if not ctx.inside(above) or ctx.read(above) not in AIR_STATES:
+                    return None
+                moss = self.data.by_name['moss_block'].default
+                carpet = self.data.by_name['moss_carpet'].default
+                az = self.data.by_name['azalea'].default
+                grass_top = frozenset(('grass_block', 'dirt', 'rooted_dirt', 'podzol', 'mycelium', 'stone', 'deepslate', 'andesite', 'diorite', 'granite', 'tuff'))
+                placed = False
+                for dx in range(-2, 3):
+                    for dz in range(-2, 3):
+                        if abs(dx) == 2 and abs(dz) == 2:
+                            continue
+                        for dy in range(-2, 3):
+                            gp = (position[0] + dx, position[1] + dy, position[2] + dz)
+                            ap = (gp[0], gp[1] + 1, gp[2])
+                            if ctx.inside(ap) and self.data.block(ctx.read(gp)).name in grass_top and ctx.read(ap) in AIR_STATES:
+                                if rng.randrange(3) != 0:
+                                    ctx.put(gp, moss)
+                                    r = rng.randrange(6)
+                                    if r == 0:
+                                        ctx.put(ap, az)
+                                    elif r <= 2:
+                                        ctx.put(ap, carpet)
+                                    placed = True
+                                break
+                if not placed:
+                    return None
+            else:
+                return None
         return rules.finish(CropItemPlan(ctx,'fertilize',(position,),particles=self.meal_event))
 
     def growth_speed(self, read, position, name):

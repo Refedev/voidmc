@@ -94,7 +94,8 @@ class EntityCommandsModule:
                 else:
                     if ai is not None:ai.track(entity)
                     elif motion is not None and motion._active:
-                        motion.track(entity, gravity=0.04 if name in _FLOATING_MOBS else 0.08)
+                        from ..world.living_physics import track_mob_physics
+                        track_mob_physics(motion, entity)
                     if name=='sheep' and grazing is not None:grazing.track(entity)
             except (ValueError,MemoryError):
                 await self.entities.remove(entity);raise

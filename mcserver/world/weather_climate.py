@@ -4,7 +4,9 @@ from functools import lru_cache
 import json
 import math
 from pathlib import Path
+import struct
 
+from ..protocol.buffer import PacketReader
 from .experience import f32
 from .light_data import light_data
 
@@ -64,9 +66,42 @@ def adjusted_temperature(noise, base, frozen, position, sea_level):
     return base
 
 
+def _lit_heightmap_value(lit, min_y: int, height: int, lx: int, lz: int, kind: int) -> int | None:
+    if kind not in (WORLD_SURFACE, MOTION_BLOCKING):
+        return None
+    target_pos = 0 if kind == WORLD_SURFACE else 1
+    raw = lit.heightmaps
+    r = PacketReader(raw)
+    count = r.read_varint()
+    if count <= target_pos:
+        return None
+    bits = height.bit_length()
+    per_word = 64 // bits
+    expected_longs = (256 + per_word - 1) // per_word
+    for idx in range(count):
+        r.read_varint()  # heightmap type id
+        n_longs = r.read_varint()
+        if idx == target_pos:
+            if n_longs != expected_longs:
+                return None
+            word_idx, slot = divmod(lz * 16 + lx, per_word)
+            word = struct.unpack_from(">Q", raw, r.pos + word_idx * 8)[0]
+            val = (word >> (slot * bits)) & ((1 << bits) - 1)
+            return min_y + val
+        r.pos += n_longs * 8
+    return None
+
+
 def column_height(world, x, z, kind=MOTION_BLOCKING):
     """Return the first block above the selected heightmap surface."""
-    return chunk_column_height(world._read_blocks(x // 16, z // 16), x & 15, z & 15, kind)
+    cx, cz = x // 16, z // 16
+    if (cx, cz) not in world._modified and world.lighting is not None:
+        lit = world.lighting.cached(world, cx, cz)
+        if lit is not None:
+            cached_h = _lit_heightmap_value(lit, world.encoder.min_y, world.encoder.height, x & 15, z & 15, kind)
+            if cached_h is not None:
+                return cached_h
+    return chunk_column_height(world._read_blocks(cx, cz), x & 15, z & 15, kind)
 
 
 def chunk_column_height(blocks, x, z, kind=MOTION_BLOCKING):

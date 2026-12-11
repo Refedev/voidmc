@@ -7,6 +7,32 @@ from ..packet import Packet, register
 from ..state import State, Direction
 
 CUSTOM_NAME_COMPONENT = 6
+DYED_COLOR_COMPONENT = 44
+MAP_ID_COMPONENT = 46
+CHARGED_PROJECTILES_COMPONENT = 49
+BUNDLE_CONTENTS_COMPONENT = 50
+WRITABLE_BOOK_COMPONENT = 54
+WRITTEN_BOOK_COMPONENT = 55
+INSTRUMENT_COMPONENT = 61
+LODESTONE_TRACKER_COMPONENT = 67
+FIREWORK_EXPLOSION_COMPONENT = 68
+FIREWORKS_COMPONENT = 69
+BANNER_PATTERNS_COMPONENT = 72
+BASE_COLOR_COMPONENT = 73
+POT_DECORATIONS_COMPONENT = 74
+CONTAINER_COMPONENT = 75
+PAINTING_VARIANT_COMPONENT = 102
+AXOLOTL_VARIANT_COMPONENT = 104
+
+_VALID_COMPONENT_IDS = frozenset((
+    3, 4, CUSTOM_NAME_COMPONENT, 13, 42,
+    DYED_COLOR_COMPONENT, MAP_ID_COMPONENT, CHARGED_PROJECTILES_COMPONENT,
+    BUNDLE_CONTENTS_COMPONENT, 51, 53, WRITABLE_BOOK_COMPONENT,
+    WRITTEN_BOOK_COMPONENT, INSTRUMENT_COMPONENT, 63,
+    LODESTONE_TRACKER_COMPONENT, FIREWORK_EXPLOSION_COMPONENT, FIREWORKS_COMPONENT,
+    BANNER_PATTERNS_COMPONENT, BASE_COLOR_COMPONENT, POT_DECORATIONS_COMPONENT,
+    CONTAINER_COMPONENT, 76, PAINTING_VARIANT_COMPONENT, AXOLOTL_VARIANT_COMPONENT,
+))
 
 
 def _decode_nbt_text(payload: bytes) -> str | None:
@@ -179,7 +205,392 @@ class ItemStack:
             if not isinstance(key,str) or not isinstance(value,str) or len(key)>64 or len(value)>128:raise ValueError('invalid item block-state property')
             w.write_string(key).write_string(value)
         return self._with_component(76,w.getvalue() if properties else None)
+    @property
+    def unbreakable(self):
+        return self._component(4) is not None
+    def with_unbreakable(self,value=True):
+        return self._with_component(4,b'' if value else None)
+    @property
+    def dyed_color(self):
+        payload=self._component(DYED_COLOR_COMPONENT)
+        return struct.unpack('>i',payload)[0] if payload is not None and len(payload)==4 else None
+    def with_dyed_color(self,rgb):
+        if rgb is None:return self._with_component(DYED_COLOR_COMPONENT,None)
+        if type(rgb) is not int or not -0x80000000<=rgb<=0xffffffff:raise ValueError('invalid dyed_color rgb')
+        signed=rgb-0x100000000 if rgb>=0x80000000 else rgb
+        return self._with_component(DYED_COLOR_COMPONENT,struct.pack('>i',signed))
+    @property
+    def map_id(self):
+        payload=self._component(MAP_ID_COMPONENT)
+        return PacketReader(payload).read_varint() if payload is not None else None
+    def with_map_id(self,value):
+        if value is None:return self._with_component(MAP_ID_COMPONENT,None)
+        if type(value) is not int or not 0<=value<=0x7fffffff:raise ValueError('invalid map_id')
+        return self._with_component(MAP_ID_COMPONENT,PacketWriter().write_varint(value).getvalue())
+    @property
+    def charged_projectiles(self):
+        payload=self._component(CHARGED_PROJECTILES_COMPONENT)
+        if payload is None:return ()
+        return _read_template_list(PacketReader(payload),3)
+    def with_charged_projectiles(self,items):
+        if not items:return self._with_component(CHARGED_PROJECTILES_COMPONENT,None)
+        if len(items)>3:raise ValueError('charged_projectiles limit exceeded')
+        return self._with_component(CHARGED_PROJECTILES_COMPONENT,_write_template_list(items))
+    @property
+    def bundle_contents(self):
+        payload=self._component(BUNDLE_CONTENTS_COMPONENT)
+        if payload is None:return ()
+        return _read_template_list(PacketReader(payload),64)
+    def with_bundle_contents(self,items):
+        if not items:return self._with_component(BUNDLE_CONTENTS_COMPONENT,None)
+        if len(items)>64:raise ValueError('bundle_contents limit exceeded')
+        return self._with_component(BUNDLE_CONTENTS_COMPONENT,_write_template_list(items))
+    @property
+    def container_items(self):
+        payload=self._component(CONTAINER_COMPONENT)
+        if payload is None:return ()
+        return _read_opt_template_list(PacketReader(payload),54)
+    def with_container_items(self,items):
+        if not items or not any(item is not None for item in items):
+            return self._with_component(CONTAINER_COMPONENT,None)
+        if len(items)>54:raise ValueError('container component limit exceeded')
+        last=max(i for i,it in enumerate(items) if it is not None)
+        trimmed=items[:last+1]
+        return self._with_component(CONTAINER_COMPONENT,_write_opt_template_list(trimmed))
+    @property
+    def writable_book_pages(self):
+        payload=self._component(WRITABLE_BOOK_COMPONENT)
+        if payload is None:return ()
+        r=PacketReader(payload);n=limited_count(r,200)
+        pages=[]
+        for _ in range(n):
+            text=r.read_string(1024)
+            if r.read_bool():r.read_string(1024)
+            pages.append(text)
+        return tuple(pages)
+    def with_writable_book_pages(self,pages):
+        if not pages:return self._with_component(WRITABLE_BOOK_COMPONENT,None)
+        if len(pages)>200:raise ValueError('writable book page limit exceeded')
+        w=PacketWriter().write_varint(len(pages))
+        for p in pages:
+            if not isinstance(p,str) or len(p)>1024:raise ValueError('invalid writable book page')
+            w.write_string(p).write_bool(False)
+        return self._with_component(WRITABLE_BOOK_COMPONENT,w.getvalue())
+    @property
+    def written_book(self):
+        payload=self._component(WRITTEN_BOOK_COMPONENT)
+        if payload is None:return None
+        r=PacketReader(payload)
+        title=r.read_string(128)
+        if r.read_bool():r.read_string(128)
+        author=r.read_string(64)
+        gen=r.read_varint()
+        n=limited_count(r,200)
+        pages=[]
+        for _ in range(n):
+            raw=_read_anon_nbt_bytes(r)
+            if r.read_bool():_read_anon_nbt_bytes(r)
+            txt=_decode_nbt_text(raw)
+            pages.append('' if txt is None else txt)
+        resolved=r.read_bool()
+        return (title,author,tuple(pages),gen,resolved)
+    def with_written_book(self,title,author,pages,*,generation=0,resolved=True):
+        if title is None:return self._with_component(WRITTEN_BOOK_COMPONENT,None)
+        if not isinstance(title,str) or len(title)>128 or not isinstance(author,str) or len(author)>64:
+            raise ValueError('invalid written book header')
+        if type(generation) is not int or not 0<=generation<=3 or len(pages)>200:
+            raise ValueError('invalid written book generation/pages')
+        from .. import nbt
+        w=PacketWriter().write_string(title).write_bool(False).write_string(author).write_varint(generation).write_varint(len(pages))
+        for p in pages:
+            if not isinstance(p,str) or len(p)>1024:raise ValueError('invalid written book page')
+            w.write_bytes(nbt.encode_network_nbt(nbt.text_component(p))).write_bool(False)
+        w.write_bool(bool(resolved))
+        return self._with_component(WRITTEN_BOOK_COMPONENT,w.getvalue())
+    @property
+    def instrument(self):
+        payload=self._component(INSTRUMENT_COMPONENT)
+        if payload is None:return None
+        r=PacketReader(payload)
+        if r.read_bool():return r.read_varint()-1
+        return r.read_string(128)
+    def with_instrument(self,value):
+        if value is None:return self._with_component(INSTRUMENT_COMPONENT,None)
+        w=PacketWriter()
+        if isinstance(value,int):
+            if not 0<=value<256:raise ValueError('invalid instrument ID')
+            w.write_bool(True).write_varint(value+1)
+        elif isinstance(value,str):
+            w.write_bool(False).write_string(value)
+        else:raise ValueError('invalid instrument value')
+        return self._with_component(INSTRUMENT_COMPONENT,w.getvalue())
+    @property
+    def lodestone_tracker(self):
+        payload=self._component(LODESTONE_TRACKER_COMPONENT)
+        if payload is None:return None
+        r=PacketReader(payload)
+        target=(r.read_string(128),read_position(r)) if r.read_bool() else None
+        return (target,r.read_bool())
+    def with_lodestone_tracker(self,dimension,pos,*,tracked=True):
+        if dimension is None or pos is None:
+            if not tracked:return self._with_component(LODESTONE_TRACKER_COMPONENT,None)
+            w=PacketWriter().write_bool(False).write_bool(bool(tracked))
+            return self._with_component(LODESTONE_TRACKER_COMPONENT,w.getvalue())
+        w=PacketWriter().write_bool(True).write_string(dimension)
+        write_position(w,pos);w.write_bool(bool(tracked))
+        return self._with_component(LODESTONE_TRACKER_COMPONENT,w.getvalue())
+    @property
+    def firework_explosion(self):
+        payload=self._component(FIREWORK_EXPLOSION_COMPONENT)
+        return _read_firework_explosion(PacketReader(payload)) if payload is not None else None
+    def with_firework_explosion(self,explosion):
+        if explosion is None:return self._with_component(FIREWORK_EXPLOSION_COMPONENT,None)
+        return self._with_component(FIREWORK_EXPLOSION_COMPONENT,_write_firework_explosion(PacketWriter(),explosion).getvalue())
+    @property
+    def fireworks(self):
+        payload=self._component(FIREWORKS_COMPONENT)
+        if payload is None:return None
+        r=PacketReader(payload);duration=r.read_varint()
+        n=limited_count(r,256)
+        return (duration,tuple(_read_firework_explosion(r) for _ in range(n)))
+    def with_fireworks(self,flight_duration=1,explosions=()):
+        if type(flight_duration) is not int or not 0<=flight_duration<=255 or len(explosions)>256:
+            raise ValueError('invalid fireworks component')
+        w=PacketWriter().write_varint(flight_duration).write_varint(len(explosions))
+        for exp in explosions:_write_firework_explosion(w,exp)
+        return self._with_component(FIREWORKS_COMPONENT,w.getvalue())
+    @property
+    def banner_patterns(self):
+        payload=self._component(BANNER_PATTERNS_COMPONENT)
+        if payload is None:return ()
+        r=PacketReader(payload);n=limited_count(r,64)
+        return tuple((r.read_varint()-1,r.read_varint()) for _ in range(n))
+    def with_banner_patterns(self,layers):
+        if not layers:return self._with_component(BANNER_PATTERNS_COMPONENT,None)
+        if len(layers)>64:raise ValueError('banner pattern limit exceeded')
+        w=PacketWriter().write_varint(len(layers))
+        for pid,color in layers:
+            if type(pid) is not int or pid<0 or type(color) is not int or not 0<=color<16:raise ValueError('invalid banner layer')
+            w.write_varint(pid+1).write_varint(color)
+        return self._with_component(BANNER_PATTERNS_COMPONENT,w.getvalue())
+    @property
+    def painting_variant(self):
+        payload=self._component(PAINTING_VARIANT_COMPONENT)
+        return PacketReader(payload).read_varint()-1 if payload is not None else None
+    def with_painting_variant(self,variant_id):
+        if variant_id is None:return self._with_component(PAINTING_VARIANT_COMPONENT,None)
+        if type(variant_id) is not int or not 0<=variant_id<256:raise ValueError('invalid painting_variant')
+        return self._with_component(PAINTING_VARIANT_COMPONENT,PacketWriter().write_varint(variant_id+1).getvalue())
+    @property
+    def axolotl_variant(self):
+        payload=self._component(AXOLOTL_VARIANT_COMPONENT)
+        return PacketReader(payload).read_varint() if payload is not None else None
+    def with_axolotl_variant(self,variant_id):
+        if variant_id is None:return self._with_component(AXOLOTL_VARIANT_COMPONENT,None)
+        if type(variant_id) is not int or not 0<=variant_id<5:raise ValueError('invalid axolotl_variant')
+        return self._with_component(AXOLOTL_VARIANT_COMPONENT,PacketWriter().write_varint(variant_id).getvalue())
 
+
+def _read_anon_nbt_bytes(r):
+    tag=r.read_ubyte();out=bytearray((tag,))
+    if tag==0:return bytes(out)
+    _skip_nbt_payload(tag,r,out,0);return bytes(out)
+
+def _skip_nbt_payload(tag,r,out,depth):
+    if depth>8:raise ProtocolError('nbt nesting exceeded')
+    if tag==1:out.extend(r.read_bytes(1))
+    elif tag==2:out.extend(r.read_bytes(2))
+    elif tag in (3,5):out.extend(r.read_bytes(4))
+    elif tag in (4,6):out.extend(r.read_bytes(8))
+    elif tag==7:
+        n=r.read_int();
+        if not 0<=n<=4096:raise ProtocolError('nbt byte array limit')
+        out.extend(struct.pack('>i',n));out.extend(r.read_bytes(n))
+    elif tag==8:
+        n=r.read_ushort()
+        if n>4096:raise ProtocolError('nbt string limit')
+        out.extend(struct.pack('>H',n));out.extend(r.read_bytes(n))
+    elif tag==9:
+        et=r.read_ubyte();n=r.read_int()
+        if not 0<=n<=256:raise ProtocolError('nbt list limit')
+        out.append(et);out.extend(struct.pack('>i',n))
+        for _ in range(n):_skip_nbt_payload(et,r,out,depth+1)
+    elif tag==10:
+        while True:
+            kind=r.read_ubyte();out.append(kind)
+            if kind==0:break
+            nlen=r.read_ushort()
+            if nlen>256:raise ProtocolError('nbt key limit')
+            out.extend(struct.pack('>H',nlen));out.extend(r.read_bytes(nlen))
+            _skip_nbt_payload(kind,r,out,depth+1)
+    elif tag==11:
+        n=r.read_int()
+        if not 0<=n<=1024:raise ProtocolError('nbt int array limit')
+        out.extend(struct.pack('>i',n));out.extend(r.read_bytes(n*4))
+    elif tag==12:
+        n=r.read_int()
+        if not 0<=n<=1024:raise ProtocolError('nbt long array limit')
+        out.extend(struct.pack('>i',n));out.extend(r.read_bytes(n*8))
+    else:raise ProtocolError('unsupported nbt tag')
+
+def _read_firework_explosion(r):
+    shape=r.read_varint()
+    if not 0<=shape<=4:raise ProtocolError('invalid firework shape')
+    colors=tuple(struct.unpack('>i',r.read_bytes(4))[0] for _ in range(limited_count(r,32)))
+    fades=tuple(struct.unpack('>i',r.read_bytes(4))[0] for _ in range(limited_count(r,32)))
+    return (shape,colors,fades,r.read_bool(),r.read_bool())
+
+def _write_firework_explosion(w,exp):
+    shape,colors,fades,trail,twinkle=exp
+    if type(shape) is not int or not 0<=shape<=4 or len(colors)>32 or len(fades)>32:
+        raise ValueError('invalid firework explosion')
+    w.write_varint(shape).write_varint(len(colors))
+    for c in colors:w.write_bytes(struct.pack('>i',int(c)))
+    w.write_varint(len(fades))
+    for c in fades:w.write_bytes(struct.pack('>i',int(c)))
+    w.write_bool(bool(trail)).write_bool(bool(twinkle))
+    return w
+
+def write_item_template(w,item):
+    """26.1 ItemStackTemplate: itemId first, then itemCount."""
+    w.write_varint(item.item_id).write_varint(item.count).write_varint(len(item.components)).write_varint(0)
+    for kind,payload in item.components:w.write_varint(kind).write_bytes(payload)
+
+def _write_template_list(items):
+    w=PacketWriter().write_varint(len(items))
+    for item in items:write_item_template(w,item)
+    return w.getvalue()
+
+def _write_opt_template_list(items):
+    w=PacketWriter().write_varint(len(items))
+    for item in items:
+        w.write_bool(item is not None)
+        if item is not None:write_item_template(w,item)
+    return w.getvalue()
+
+def _read_component_into_stack(stack,kind,source,depth):
+    if kind==3:return stack.with_damage(limited_count(source,0x7fffffff))
+    if kind==4:return stack.with_unbreakable(True)
+    if kind==CUSTOM_NAME_COMPONENT:
+        raw=_read_anon_nbt_bytes(source)
+        if not 1<=len(raw)<=1024 or raw[0] not in (8,10):raise ProtocolError('invalid custom_name component')
+        return stack._with_component(CUSTOM_NAME_COMPONENT,raw)
+    if kind in (13,42):
+        from ...enchantments import read_enchantments,enchantments_payload
+        entries=read_enchantments(source.read_rest()) if depth==0 else None
+        if entries is None:
+            n=limited_count(source,43);entries=tuple((source.read_varint(),source.read_varint()) for _ in range(n))
+        return stack._with_enchantment_map(kind,entries)
+    if kind==DYED_COLOR_COMPONENT:
+        return stack.with_dyed_color(struct.unpack('>i',source.read_bytes(4))[0])
+    if kind==MAP_ID_COMPONENT:
+        return stack.with_map_id(limited_count(source,0x7fffffff))
+    if kind in (CHARGED_PROJECTILES_COMPONENT,BUNDLE_CONTENTS_COMPONENT):
+        if depth>=2:raise ProtocolError('nested item container depth exceeded')
+        items=_read_template_list(source,64 if kind==BUNDLE_CONTENTS_COMPONENT else 3,depth+1)
+        return stack.with_charged_projectiles(items) if kind==CHARGED_PROJECTILES_COMPONENT else stack.with_bundle_contents(items)
+    if kind==51:
+        from ...potions import canonical_potion_payload
+        if depth==0:return stack._with_component(kind,canonical_potion_payload(source.read_rest()))
+        start=source.pos
+        has_b=source.read_bool()
+        if has_b:source.read_varint()
+        if source.read_bool():source.read_bytes(4)
+        for _ in range(limited_count(source,32)):
+            source.read_varint();source.read_varint();source.read_varint()
+            source.read_bool();source.read_bool();source.read_bool();source.read_bool()
+        if source.read_bool():source.read_string(128)
+        return stack._with_component(kind,source.data[start:source.pos])
+    if kind==53:
+        try:return stack.with_stew_effects(tuple((source.read_varint(),source.read_varint()) for _ in range(limited_count(source,32))))
+        except ValueError:raise ProtocolError('invalid stew effect') from None
+    if kind==WRITABLE_BOOK_COMPONENT:
+        pages=[]
+        for _ in range(limited_count(source,200)):
+            txt=source.read_string(1024)
+            if source.read_bool():source.read_string(1024)
+            pages.append(txt)
+        return stack.with_writable_book_pages(tuple(pages))
+    if kind==WRITTEN_BOOK_COMPONENT:
+        title=source.read_string(128)
+        if source.read_bool():source.read_string(128)
+        author=source.read_string(64)
+        gen=limited_count(source,3)
+        pages=[]
+        for _ in range(limited_count(source,200)):
+            raw=_read_anon_nbt_bytes(source)
+            if source.read_bool():_read_anon_nbt_bytes(source)
+            t=_decode_nbt_text(raw);pages.append('' if t is None else t)
+        resolved=source.read_bool()
+        return stack.with_written_book(title,author,tuple(pages),generation=gen,resolved=resolved)
+    if kind==INSTRUMENT_COMPONENT:
+        val=(source.read_varint()-1) if source.read_bool() else source.read_string(128)
+        try:return stack.with_instrument(val)
+        except ValueError:raise ProtocolError('invalid instrument') from None
+    if kind==63:
+        try:return stack.with_ominous_amplifier(source.read_varint())
+        except ValueError:raise ProtocolError('invalid ominous amplifier') from None
+    if kind==LODESTONE_TRACKER_COMPONENT:
+        target=(source.read_string(128),read_position(source)) if source.read_bool() else None
+        tracked=source.read_bool()
+        return stack.with_lodestone_tracker(*(target if target is not None else (None,None)),tracked=tracked)
+    if kind==FIREWORK_EXPLOSION_COMPONENT:
+        return stack.with_firework_explosion(_read_firework_explosion(source))
+    if kind==FIREWORKS_COMPONENT:
+        dur=limited_count(source,255);exps=tuple(_read_firework_explosion(source) for _ in range(limited_count(source,256)))
+        return stack.with_fireworks(dur,exps)
+    if kind==BANNER_PATTERNS_COMPONENT:
+        layers=tuple((source.read_varint()-1,limited_count(source,15)) for _ in range(limited_count(source,64)))
+        try:return stack.with_banner_patterns(layers)
+        except ValueError:raise ProtocolError('invalid banner_patterns') from None
+    if kind==BASE_COLOR_COMPONENT:
+        color=limited_count(source,15)
+        return stack._with_component(BASE_COLOR_COMPONENT,PacketWriter().write_varint(color).getvalue())
+    if kind==POT_DECORATIONS_COMPONENT:
+        decs=tuple(source.read_varint() for _ in range(limited_count(source,4)))
+        w=PacketWriter().write_varint(len(decs))
+        for d in decs:w.write_varint(d)
+        return stack._with_component(POT_DECORATIONS_COMPONENT,w.getvalue())
+    if kind==CONTAINER_COMPONENT:
+        if depth>=2:raise ProtocolError('nested container component depth exceeded')
+        return stack.with_container_items(_read_opt_template_list(source,54,depth+1))
+    if kind==76:
+        properties={}
+        for _ in range(limited_count(source,16)):
+            name=source.read_string(64);value=source.read_string(128)
+            if name in properties:raise ProtocolError('duplicate item block-state property')
+            properties[name]=value
+        return stack.with_block_state(properties)
+    if kind==PAINTING_VARIANT_COMPONENT:
+        val=source.read_varint()-1
+        try:return stack.with_painting_variant(val)
+        except ValueError:raise ProtocolError('invalid painting_variant') from None
+    if kind==AXOLOTL_VARIANT_COMPONENT:
+        val=source.read_varint()
+        try:return stack.with_axolotl_variant(val)
+        except ValueError:raise ProtocolError('invalid axolotl_variant') from None
+    raise ProtocolError('unsupported nested component')
+
+def read_item_template(r,depth=0):
+    if depth>2:raise ProtocolError('item template nesting exceeded')
+    item=r.read_varint();count=limited_count(r,99)
+    added,removed=limited_count(r,110),limited_count(r,110)
+    stack=ItemStack(item,count);seen=set()
+    for _ in range(added):
+        kind=limited_count(r,109)
+        if kind in seen:raise ProtocolError('duplicate template component')
+        seen.add(kind)
+        if kind in _VALID_COMPONENT_IDS:
+            stack=_read_component_into_stack(stack,kind,r,depth)
+        else:raise ProtocolError('unsupported template component')
+    for _ in range(removed):limited_count(r,109)
+    return stack
+
+def _read_template_list(r,maximum,depth=0):
+    return tuple(read_item_template(r,depth) for _ in range(limited_count(r,maximum)))
+
+def _read_opt_template_list(r,maximum,depth=0):
+    return tuple(read_item_template(r,depth) if r.read_bool() else None for _ in range(limited_count(r,maximum)))
 
 def write_slot(w,item):
     if item is None: w.write_varint(0)
@@ -197,46 +608,17 @@ def read_untrusted_slot(r):
     if count==0: return None
     item=r.read_varint()
     added,removed=limited_count(r,110),limited_count(r,110)
-    # UntrustedSlot components are length-prefixed in 26.1. Preserve only the
-    # validated damage/enchantment/potion/stew/ominous/block-state subset.
     stack=ItemStack(item,count);seen=set()
     for _ in range(added):
         kind=limited_count(r,109)
-        size=limited_count(r,16384)
+        size=limited_count(r,32768)
         payload=r.read_bytes(size)
         if kind in seen:raise ProtocolError('duplicate item component')
         seen.add(kind)
-        if kind==3:
-            source=PacketReader(payload);value=limited_count(source,0x7fffffff)
-            if source.remaining():raise ProtocolError('damage component trailing bytes')
-            stack=stack.with_damage(value)
-        elif kind==CUSTOM_NAME_COMPONENT:
-            if not 1<=len(payload)<=1024 or payload[0] not in (8,10):raise ProtocolError('invalid custom_name component')
-            stack=stack._with_component(CUSTOM_NAME_COMPONENT,payload)
-        elif kind in (13,42):
-            from ...enchantments import read_enchantments
-            stack=stack._with_enchantment_map(kind,read_enchantments(payload))
-        elif kind==51:
-            from ...potions import canonical_potion_payload
-            stack=stack._with_component(kind,canonical_potion_payload(payload))
-        elif kind==53:
+        if kind in _VALID_COMPONENT_IDS:
             source=PacketReader(payload)
-            try:stack=stack.with_stew_effects(tuple((source.read_varint(),source.read_varint()) for _ in range(limited_count(source,32))))
-            except ValueError:raise ProtocolError('invalid stew effect') from None
-            if source.remaining():raise ProtocolError('stew component trailing bytes')
-        elif kind==63:
-            source=PacketReader(payload)
-            try:stack=stack.with_ominous_amplifier(source.read_varint())
-            except ValueError:raise ProtocolError('invalid ominous amplifier') from None
-            if source.remaining():raise ProtocolError('ominous component trailing bytes')
-        elif kind==76:
-            source=PacketReader(payload);properties={}
-            for _ in range(limited_count(source,16)):
-                name=source.read_string(64);value=source.read_string(128)
-                if name in properties:raise ProtocolError('duplicate item block-state property')
-                properties[name]=value
-            if source.remaining():raise ProtocolError('block-state component trailing bytes')
-            stack=stack.with_block_state(properties)
+            stack=_read_component_into_stack(stack,kind,source,0)
+            if source.remaining():raise ProtocolError('item component trailing bytes')
     for _ in range(removed): limited_count(r,109)
     return stack
 
@@ -354,6 +736,10 @@ class PlayerAction(Packet):
     STOP_SLEEPING=0
     START_SPRINTING=1
     STOP_SPRINTING=2
+    START_RIDING_JUMP=3
+    STOP_RIDING_JUMP=4
+    OPEN_INVENTORY=5
+    START_FALL_FLYING=6
     entity_id:int
     action:int
     jump_boost:int

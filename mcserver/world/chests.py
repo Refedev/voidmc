@@ -32,6 +32,23 @@ def is_chest(name):
     return name in ('chest', 'trapped_chest') or _copper(name)
 
 
+def is_shulker_box(name):
+    if not isinstance(name, str):
+        return False
+    name = name.removeprefix('minecraft:')
+    return name == 'shulker_box' or name.endswith('_shulker_box')
+
+
+@lru_cache(maxsize=1)
+def shulker_block_ids():
+    from ..interaction_data import interaction_data
+    return {
+        name: index
+        for index, name in enumerate(interaction_data().by_name)
+        if is_shulker_box(name)
+    }
+
+
 def same_storage(first, second):
     return first == second or (_copper(first) and _copper(second))
 

@@ -191,7 +191,7 @@ class CactusModule:
             except (MemoryError, RuntimeError, ValueError):
                 pass
 
-    def _touches_cactus(self, instance, x: float, y: float, z: float, width: float, height: float) -> bool:
+    def _touches_cactus(self, instance, x: float, y: float, z: float, width: float, height: float, cache=None) -> bool:
         e = instance.encoder
         half = width / 2.0
         h = max(0.1, height)
@@ -205,7 +205,16 @@ class CactusModule:
             for bx in range(min_x, max_x + 1):
                 for bz in range(min_z, max_z + 1):
                     if abs(bx) < 30_000_000 and abs(bz) < 30_000_000:
-                        if self._is_cactus(instance.get_block(bx, by, bz)):
+                        if cache is not None:
+                            key = (instance, bx, by, bz)
+                            st = cache.get(key)
+                            if st is None:
+                                st = instance.get_block(bx, by, bz)
+                                if len(cache) < 8192:
+                                    cache[key] = st
+                        else:
+                            st = instance.get_block(bx, by, bz)
+                        if self._is_cactus(st):
                             if (
                                 x + half > bx + 0.05
                                 and x - half < bx + 0.95
@@ -223,11 +232,11 @@ class CactusModule:
         x, y, z = player.position
         return self._touches_cactus(player.instance, x, y, z, 0.6, 1.8)
 
-    def _entity_touches_cactus(self, entity) -> bool:
+    def _entity_touches_cactus(self, entity, cache=None) -> bool:
         if entity.instance is None:
             return False
         x, y, z = entity.position
-        return self._touches_cactus(entity.instance, x, y, z, entity.width, entity.height)
+        return self._touches_cactus(entity.instance, x, y, z, entity.width, entity.height, cache=cache)
 
     async def _on_player_moved(self, event) -> None:
         if not self._active or self.vitals is None or not self.vitals._active:
@@ -245,13 +254,13 @@ class CactusModule:
         else:
             self.damage_queue.discard(("player", player))
 
-    def notify_entity_moved(self, entity) -> None:
+    def notify_entity_moved(self, entity, *, cache=None) -> None:
         if not self._active or self.entities is None or not self.entities._active:
             return
         if entity.dead or not self.entities.contains(entity):
             self.damage_queue.discard(("entity", entity))
             return
-        if self._entity_touches_cactus(entity):
+        if self._entity_touches_cactus(entity, cache=cache):
             key = ("entity", entity)
             if key not in self.damage_queue.pending:
                 try:

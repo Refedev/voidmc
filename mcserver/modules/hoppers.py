@@ -8,7 +8,7 @@ from ..protocol import nbt
 from ..protocol.packets.gameplay import BlockAck, UseItemOn
 from ..protocol.packets.signs import BlockEntityData
 from ..statistics import award_stat
-from ..world.chests import is_chest
+from ..world.chests import is_chest, is_shulker_box
 from .block_rules import DIRECTION, FACES, offset
 from .containers import Container, ContainerModule
 from .processing import Furnace
@@ -304,21 +304,35 @@ class HopperModule(ContainerModule):
             if service is not None and service._active:
                 return service._machine_at(world, position, name, create=create)
             return None
-        if (name == 'barrel' or is_chest(name)) and (service := getattr(self.server, '_chest_containers', None)):
+        if (name == 'barrel' or is_chest(name) or is_shulker_box(name)) and (service := getattr(self.server, '_chest_containers', None)):
             if not service._active or service.inventory is not self.inventory:
                 return None
-            positions = (position,) if name == 'barrel' else service._chest_positions(world, position)
+            positions = ((position,) if (name == 'barrel' or is_shulker_box(name))
+                         else service._chest_positions(world, position))
             if positions is not None and (create or any((world, *pos) in service._blocks for pos in positions)):
                 return service._anchored_menu(world, positions)
-        if name in ('dispenser', 'dropper', 'crafter') and (mech := getattr(self.server, '_mechanisms', None)):
+        if name in ('dispenser', 'dropper', 'crafter', 'composter', 'jukebox') and (mech := getattr(self.server, '_mechanisms', None)):
             if mech._active and mech.inventory is self.inventory:
                 return mech.hopper_storage(world, position, name, create=create)
+        if name in ('decorated_pot', 'chiseled_bookshelf') and (decor := getattr(self.server, '_decor_blocks', None)):
+            if decor._active and decor.inventory is self.inventory:
+                return decor.hopper_storage(world, position, name, create=create)
+        if (veh := getattr(self.server, '_vehicles', None)) is not None:
+            storage = veh.vehicle_storage_at(world, position)
+            if storage is not None:
+                return storage
         return None
 
     def _insert(self, container, stack, slots):
         """Plan insertion in slot order, preserving the complete item payload."""
+        block_name = getattr(container, 'block_name', '')
+        if is_shulker_box(block_name) and is_shulker_box(self.inventory.data.item_name(stack.item_id)):
+            return [], stack.count
+        accepts = getattr(container, 'accepts', None)
+        if accepts is not None and not accepts(stack):
+            return [], stack.count
         changes, left = [], stack.count
-        maximum = self.inventory.data.item_stacks[stack.item_id]
+        maximum = getattr(container, 'max_slot_stack', None) or self.inventory.data.item_stacks[stack.item_id]
         for slot in slots:
             existing = container._slots[slot]
             if existing is not None and not existing.same_item(stack):
@@ -334,6 +348,8 @@ class HopperModule(ContainerModule):
         return changes, left
 
     def _input_slots(self, container, stack, face):
+        if hasattr(container, 'input_slots_for_face'):
+            return container.input_slots_for_face(face)
         if hasattr(container, 'input_slots'):
             return container.input_slots()
         if not isinstance(container, Furnace):

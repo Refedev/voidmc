@@ -43,19 +43,29 @@ def _is_gil_enabled() -> bool:
 
 def _interp_context(spec: tuple):
     """Return (encoder, generator) cached for the current worker thread/interpreter."""
-    kind, data_dir, dimension, biome, *params = spec
-    enc_key = (data_dir, dimension, biome)
-    encoder = _ENCODERS.get(enc_key)
-    if encoder is None:
-        with _DATA_LOCK:
-            encoder = _ENCODERS.get(enc_key)
-            if encoder is None:
-                reg = _REGISTRIES.get(data_dir)
-                if reg is None:
-                    from .registry import RegistryManager
-                    reg = _REGISTRIES[data_dir] = RegistryManager(Path(data_dir))
-                from .world.encoding import ChunkEncoder
-                encoder = _ENCODERS[enc_key] = ChunkEncoder(reg, dimension, biome)
+    kind, enc_spec_or_dir, dimension, biome, *params = spec
+    if isinstance(enc_spec_or_dir, tuple):
+        enc_key = (enc_spec_or_dir[0], enc_spec_or_dir[3])
+        encoder = _ENCODERS.get(enc_key)
+        if encoder is None:
+            with _DATA_LOCK:
+                encoder = _ENCODERS.get(enc_key)
+                if encoder is None:
+                    from .world.encoding import ChunkEncoder
+                    encoder = _ENCODERS[enc_key] = ChunkEncoder.from_spec(enc_spec_or_dir)
+    else:
+        enc_key = (enc_spec_or_dir, dimension, biome)
+        encoder = _ENCODERS.get(enc_key)
+        if encoder is None:
+            with _DATA_LOCK:
+                encoder = _ENCODERS.get(enc_key)
+                if encoder is None:
+                    reg = _REGISTRIES.get(enc_spec_or_dir)
+                    if reg is None:
+                        from .registry import RegistryManager
+                        reg = _REGISTRIES[enc_spec_or_dir] = RegistryManager(Path(enc_spec_or_dir))
+                    from .world.encoding import ChunkEncoder
+                    encoder = _ENCODERS[enc_key] = ChunkEncoder(reg, dimension, biome)
 
     generators = getattr(_TLS, "generators", None)
     if generators is None:
@@ -119,7 +129,7 @@ def _interp_light(max_cells: int):
     prep_cache = getattr(_TLS, "prepared", None)
     if prep_cache is None:
         from .cache import ByteCache
-        prep_cache = _TLS.prepared = ByteCache(16 * 1024 * 1024, 512)
+        prep_cache = _TLS.prepared = ByteCache(3 * 1024 * 1024, 96)
     return _LIGHT_DATA, engine, prep_cache
 
 
@@ -206,7 +216,7 @@ def generator_spec(instance) -> tuple | None:
 
     gen = instance.generator
     enc = instance.encoder
-    data_dir = str(instance.server.cfg.data_dir)
+    enc_spec = enc.to_spec() if hasattr(enc, "to_spec") else str(instance.server.cfg.data_dir)
     biome = getattr(enc, "_biome_name", None)
     if biome is None:
         target = enc.biome_id
@@ -220,7 +230,7 @@ def generator_spec(instance) -> tuple | None:
     if gtype is LandscapeGenerator:
         return (
             "landscape",
-            data_dir,
+            enc_spec,
             enc.dimension,
             biome,
             int(gen.seed),
@@ -230,13 +240,13 @@ def generator_spec(instance) -> tuple | None:
             bool(gen.structures),
         )
     if gtype is NetherGenerator:
-        return ("nether", data_dir, enc.dimension, biome, int(gen.seed), bool(gen.structures))
+        return ("nether", enc_spec, enc.dimension, biome, int(gen.seed), bool(gen.structures))
     if gtype is EndGenerator:
-        return ("end", data_dir, enc.dimension, biome, int(gen.seed))
+        return ("end", enc_spec, enc.dimension, biome, int(gen.seed))
     if gtype is PlatformGenerator:
-        return ("platform", data_dir, enc.dimension, biome, int(gen.radius), int(gen.y), int(gen.state))
+        return ("platform", enc_spec, enc.dimension, biome, int(gen.radius), int(gen.y), int(gen.state))
     if gtype is EmptyGenerator:
-        return ("empty", data_dir, enc.dimension, biome)
+        return ("empty", enc_spec, enc.dimension, biome)
     return None
 
 
@@ -324,6 +334,8 @@ def resolve_worker_layout(cfg) -> WorkerLayout:
         backend = "threads-nogil"
     elif _HAS_INTERP_POOL:
         backend = "subinterpreters"
+        if cfg.chunk_workers == 0:
+            chunk_w = min(4, chunk_w)
     else:
         backend = "threads"
 

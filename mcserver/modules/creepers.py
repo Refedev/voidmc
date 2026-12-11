@@ -7,8 +7,10 @@ import math
 import random
 import time
 
-from ..events import (PlayerJoinEvent, PlayerLeaveEvent, PlayerPositionEvent, PlayerViewEvent,
+from ..events import (EntityDeathEvent, PlayerJoinEvent, PlayerLeaveEvent, PlayerPositionEvent, PlayerViewEvent,
                       PlayerWorldResetEvent, PlayerVitalsEvent)
+from ..game_data import game_data
+from ..protocol.packets.gameplay import ItemStack
 from ..log import get_logger
 from ..protocol.packets.effects import NamedSound
 from ..world.block_ray import BlockRay
@@ -77,6 +79,8 @@ class CreeperModule:
         self._context = self._worker = None
         self.worker_error = None
         self._tick = 0
+        self._charged_killer = None
+        self._charged_head_dropped = False
 
     def setup(self, context):
         if (self._context is not None or not self.motion._active or self.motion._context.server is not context.server
@@ -104,6 +108,7 @@ class CreeperModule:
             context.add_cleanup(parent.add_async_cleanup(context.aclose))
         for kind in (PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,PlayerViewEvent,PlayerWorldResetEvent,PlayerVitalsEvent):
             context.on(kind,self._on_player)
+        context.on(EntityDeathEvent,self._on_entity_death,priority=15)
 
     def _clear(self):
         self._active = False
@@ -260,7 +265,17 @@ class CreeperModule:
 
     def drive(self, actor):
         brain = self._brains.get(actor)
-        if brain is None or brain.target is None or brain.fuse.direction>0 or not self._eligible(actor,brain.target):
+        if brain is None:
+            return
+        taming = getattr(self._context.server, '_taming', None) if self._context is not None else None
+        if taming is not None and taming._active and brain.fuse.direction <= 0:
+            repel = taming.repel_vector(actor)
+            if repel is not None:
+                dx, dz = repel
+                vx, vy, vz = actor.velocity
+                actor._velocity = (vx + dx * 0.14, vy, vz + dz * 0.14)
+                return
+        if brain.target is None or brain.fuse.direction>0 or not self._eligible(actor,brain.target):
             return
         x,y,z = actor.position
         while brain.index<len(brain.path):
@@ -296,11 +311,34 @@ class CreeperModule:
         for start in range(0,len(players),16):
             await asyncio.gather(*(self.vitals._send(player,packet) for player in players[start:start+16]))
 
+    async def _on_entity_death(self, event):
+        if self._charged_killer is None or self._charged_head_dropped or event.attacker is not self._charged_killer:
+            return
+        head_name = {
+            'zombie': 'zombie_head',
+            'skeleton': 'skeleton_skull',
+            'creeper': 'creeper_head',
+            'piglin': 'piglin_head',
+            'wither_skeleton': 'wither_skeleton_skull',
+        }.get(event.entity.kind.name)
+        items = getattr(self.explosions, 'items', None)
+        if head_name is None or items is None or not items._active:
+            return
+        try:
+            hid = game_data().item_id(head_name)
+        except ValueError:
+            return
+        self._charged_head_dropped = True
+        await items.spawn(event.entity.instance, ItemStack(hid, 1), event.entity.position, (0., .1, 0.))
+
     async def _detonate(self, actor, brain):
         committed = False
         def commit():
             nonlocal committed
             committed = True
+        prev_killer, prev_flag = self._charged_killer, self._charged_head_dropped
+        if brain.fuse.charged:
+            self._charged_killer, self._charged_head_dropped = actor, False
         try:
             if self._active and self.entities.contains(actor) and not actor.dead:
                 await self.explosions.explode(actor.instance,actor.position,self.data['radius']*(2 if brain.fuse.charged else 1),
@@ -308,6 +346,7 @@ class CreeperModule:
         except MemoryError:
             pass
         finally:
+            self._charged_killer, self._charged_head_dropped = prev_killer, prev_flag
             if committed:
                 self.entities._retire(actor)
             else:

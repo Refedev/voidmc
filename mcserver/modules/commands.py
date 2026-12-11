@@ -1431,9 +1431,8 @@ class CommandModule:
         if activators is not None:
             activators.activate(entity)
         else:
-            motion = entity._owner._motion
-            if motion is not None and motion._active and 0 < entity.width <= 4 and 0 < entity.height <= 8:
-                motion.track(entity, gravity=0.04 if name in _FLOATING_MOBS else 0.08)
+            from ..world.living_physics import track_mob_physics
+            track_mob_physics(entity._owner._motion, entity)
 
     async def _cmd_summon(self, ctx: CommandContext) -> None:
         entities = ctx.server.service("entities")
@@ -1977,7 +1976,9 @@ class CommandModule:
     async def _cmd_locate(self, ctx: CommandContext) -> None:
         if len(ctx.args) != 1:
             await ctx.error(
-                "Usage: /locate <village|ruined_portal|watchtower|desert_well|witch_hut|stronghold|fortress|exit_portal|end_gateway|cave>"
+                "Usage: /locate <village|desert_pyramid|jungle_temple|woodland_mansion|pillager_outpost|"
+                "igloo|trail_ruins|ocean_monument|shipwreck|ocean_ruin|buried_treasure|dungeon|"
+                "ruined_portal|watchtower|desert_well|witch_hut|stronghold|fortress|exit_portal|end_gateway|cave>"
             )
             return
         target = ctx.args[0].lower().removeprefix("minecraft:")
@@ -2029,7 +2030,11 @@ class CommandModule:
             dist = round(math.hypot(tx - px, tz - pz))
             await ctx.reply(f"The nearest cave entrance is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
             return
-        valid_kinds = ("village", "ruined_portal", "watchtower", "desert_well", "witch_hut", "stronghold")
+        valid_kinds = (
+            "village", "desert_pyramid", "jungle_temple", "woodland_mansion", "pillager_outpost",
+            "igloo", "trail_ruins", "ocean_monument", "shipwreck", "ocean_ruin", "buried_treasure",
+            "dungeon", "ruined_portal", "watchtower", "desert_well", "witch_hut", "stronghold",
+        )
         if target not in valid_kinds:
             await ctx.error("Unknown structure. Choose one of: " + ", ".join((*valid_kinds, "cave")))
             return

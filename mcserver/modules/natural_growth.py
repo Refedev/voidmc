@@ -9,6 +9,7 @@ from ..events import BlocksChangedEvent, ChunkPreparedEvent, GameRulesChangedEve
 from ..gamerules import world_game_rule
 from ..log import get_logger
 from ..protocol.buffer import ProtocolError
+from ..world.copper import is_oxidizable, next_oxidation, oxidation_stage
 from ..world.growth import BEETROOT, CROP, FARMLAND, STEM, growth_rules, mask_position, section_masks
 from ..world.lighting import CooperativeWork
 from .block_interaction import broadcast_changes
@@ -55,6 +56,7 @@ class NaturalGrowthModule:
         self._context = None
         self._chunks = {}
         self._waiting = {}
+        self._copper_blocks = {}
         self._wait_count = self.section_count = self.skipped = 0
 
     def setup(self, context):
@@ -276,11 +278,24 @@ class NaturalGrowthModule:
         if changes is None:
             if reset is None:
                 self._clear_world(world)
+                for key in [k for k in self._copper_blocks if k[0] is world]:
+                    self._copper_blocks.pop(key, None)
+                    self.queue.discard(("copper", *key))
             elif (chunk := self._chunks.get((world, *reset))) is not None:
                 self._drop(chunk)
+                cx, cz = reset
+                for key in [k for k in self._copper_blocks if k[0] is world and (k[1][0] // 16, k[1][2] // 16) == (cx, cz)]:
+                    self._copper_blocks.pop(key, None)
+                    self.queue.discard(("copper", *key))
             return
         dirty = set()
         for x,y,z,state in changes:
+            pos = (x, y, z)
+            if is_oxidizable(state):
+                self._schedule_copper(world, pos)
+            elif (world, pos) in self._copper_blocks:
+                self._copper_blocks.pop((world, pos), None)
+                self.queue.discard(("copper", world, pos))
             key = world, x//16, z//16
             group = self.rules.flags[state]
             chunk = self._chunks.get(key)
@@ -320,6 +335,67 @@ class NaturalGrowthModule:
     def _tick_speed(self, world):
         return min(64, world_game_rule(world, 'random_tick_speed', self.speed)) if self._world_speed else self.speed
 
+    def _schedule_copper(self, world, pos):
+        speed = self._tick_speed(world)
+        if not speed or not self._live(world) or not self._watched((world, pos[0] // 16, pos[2] // 16), simulate=True):
+            return
+        key = (world, pos)
+        if key not in self._copper_blocks and len(self._copper_blocks) >= self.max_sections:
+            return
+        self._copper_blocks[key] = True
+        draw_delay = max(0.05, (4096.0 / (20.0 * max(1, speed))) * max(0.25, -math.log1p(-self.rng.random() * 0.99)))
+        self.queue.set(("copper", world, pos), self.clock() + draw_delay)
+
+    async def _tick_copper(self, world, pos):
+        key = (world, pos)
+        if not self._live(world) or not self._watched((world, pos[0] // 16, pos[2] // 16), simulate=True):
+            self._copper_blocks.pop(key, None)
+            return
+        old = world.get_block(*pos)
+        nxt = next_oxidation(old)
+        if nxt is None:
+            self._copper_blocks.pop(key, None)
+            return
+        my_stage = oxidation_stage(old)
+        if self.rng.random() < 0.05688889:
+            lower = higher = same = 0
+            x0, y0, z0 = pos
+            for dx in range(-4, 5):
+                rem = 4 - abs(dx)
+                for dy in range(-rem, rem + 1):
+                    rem2 = rem - abs(dy)
+                    for dz in range(-rem2, rem2 + 1):
+                        if dx == 0 and dy == 0 and dz == 0:
+                            continue
+                        st = world.get_block(x0 + dx, y0 + dy, z0 + dz)
+                        ost = oxidation_stage(st)
+                        if ost is None:
+                            continue
+                        if ost < my_stage:
+                            lower += 1
+                            break
+                        if ost > my_stage:
+                            higher += 1
+                        else:
+                            same += 1
+                    if lower:
+                        break
+                if lower:
+                    break
+            if lower == 0:
+                total = higher + same
+                chance = (0.75 if my_stage == 0 else 1.0) * (higher + 1) / (total + 1)
+                if self.rng.random() < chance:
+                    if world.set_blocks(((pos[0], pos[1], pos[2], nxt, False),), expected={pos: old}):
+                        events = self.server.events
+                        if events.has(BlocksChangedEvent):
+                            await events.emit(BlocksChangedEvent(world, ((pos, old, nxt),)))
+                        await broadcast_changes(world, {pos: nxt}, previous={pos: old})
+                        if next_oxidation(nxt) is None:
+                            self._copper_blocks.pop(key, None)
+                            return
+        self._schedule_copper(world, pos)
+
     def _current(self, section):
         chunk = self._chunks.get(section.key)
         return (chunk is not None and chunk.sections.get(section.index) is section
@@ -327,6 +403,9 @@ class NaturalGrowthModule:
                 and self._watched(section.key, simulate=True))
 
     async def _tick_section(self, section):
+        if isinstance(section, tuple) and len(section) == 3 and section[0] == "copper":
+            await self._tick_copper(section[1], section[2])
+            return
         if not self._current(section):
             return
         draw = section.draw
@@ -393,5 +472,6 @@ class NaturalGrowthModule:
         await self.queue.close()
         self._chunks.clear()
         self._waiting.clear()
+        self._copper_blocks.clear()
         self.instances.clear()
         self._wait_count = self.section_count = 0

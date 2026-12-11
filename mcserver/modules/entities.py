@@ -12,8 +12,10 @@ from pathlib import Path
 import time
 import uuid
 
+from ..connection import Connection
 from ..events import (PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,PlayerViewEvent,
     PlayerWorldResetEvent,EntityDamageEvent,EntityDeathEvent)
+_ORIG_CONN_SEND = Connection.send
 from ..protocol.packets.entities import (SpawnEntity, RemoveEntities, EntityPositionSync, EntityMetadata,
                                         EntityEquipment, EntityHeadLook, angle_byte)
 from ..protocol.packets.vitals import EntityAttributes,DamageEvent,HurtAnimation,EntityStatus
@@ -320,6 +322,24 @@ class LivingEntitiesModule:
         except (ConnectionError,OSError,asyncio.TimeoutError):
             await player.connection.close();return False
 
+    async def _send_batch(self,player,packets):
+        if not packets:return True
+        conn=player.connection
+        if len(packets)==1 or not hasattr(conn,'send_packets') or (isinstance(conn,Connection) and type(conn).send is not _ORIG_CONN_SEND):
+            for packet in packets:
+                if not await self._send(player,packet):return False
+            return True
+        if not self._live(player):return False
+        async def send():
+            task=asyncio.current_task();self._sending[task]=player
+            try:await conn.send_packets(packets)
+            finally:self._sending.pop(task,None)
+        try:
+            await asyncio.wait_for(send(),self.write_timeout)
+            return self._live(player)
+        except (ConnectionError,OSError,asyncio.TimeoutError):
+            await conn.close();return False
+
     def _metadata(self,entity,health,kind=None,fields=()):
         # Common keys and types come from exact 26.1 metadata + existing vitals
         # fixtures. No per-type metadata is inferred from ordinal inheritance.
@@ -413,6 +433,9 @@ class LivingEntitiesModule:
 
     async def _sync(self,player,viewer):
         chosen={e.entity_id:e for e in self._selection(player)}
+        batch=[]
+        pending_removals=[]
+        remove_ids=[]
         for identity,seen in tuple(viewer.seen.items()):
             if identity not in chosen or seen.uncertain:
                 entity = seen.entity
@@ -421,16 +444,19 @@ class LivingEntitiesModule:
                     # LivingEntity.tickDeath broadcasts event 60 before removing
                     # the body. Serialize both frames under this viewer's lock.
                     seen.uncertain = True
-                    if not await self._send(player,EntityStatus(identity,60)):return
-                    if self._viewers.get(player) is not viewer:return
-                if not await self._send(player,RemoveEntities((identity,))):return
-                if self._viewers.get(player) is not viewer:return
-                if viewer.seen.get(identity) is seen:viewer.seen.pop(identity,None)
+                    batch.append(EntityStatus(identity,60))
+                else:
+                    seen.uncertain = True
+                remove_ids.append(identity)
+                pending_removals.append((identity,seen))
+        if remove_ids:
+            batch.append(RemoveEntities(tuple(remove_ids)))
+        removed_set=set(remove_ids)
+
+        commits=[]
         for entity in chosen.values():
             if self._viewers.get(player) is not viewer:return
             if not self._eligible(player,entity):continue
-            # Snapshot *before* the first await; a queued refresh sends any new
-            # state rather than marking unsent changes as already delivered.
             revision,position,rotation,health=entity._revision,entity.position,entity.rotation,entity.health
             velocity,grounded=entity.velocity,entity.on_ground
             kind=entity.kind
@@ -444,7 +470,7 @@ class LivingEntitiesModule:
                 if pose is not None:
                     fields=pose(entity)
                     if type(fields) is not tuple or len(fields)>16:raise ValueError('bounded equipment metadata required')
-            seen=viewer.seen.get(entity.entity_id)
+            seen=None if entity.entity_id in removed_set else viewer.seen.get(entity.entity_id)
             old=seen.health if seen is not None else None
             old_health=old.health if isinstance(old,_Equipped) else old
             old_equipment=old.equipment if isinstance(old,_Equipped) else ()
@@ -453,32 +479,42 @@ class LivingEntitiesModule:
             if seen is None:
                 seen=viewer.seen[entity.entity_id]=_Seen(entity)
                 yaw,pitch=map(angle_byte,rotation)
-                if not await self._send(player,SpawnEntity(entity.entity_id,entity.uuid,entity.kind.id,*position,yaw,pitch,velocity)):return
-                if self._viewers.get(player) is not viewer or not self._eligible(player,entity):continue
-                if not await self._send(player,EntityAttributes(entity.entity_id,((self._data['attributes']['generic.max_health'],entity.max_health,()),))):return
+                batch.append(SpawnEntity(entity.entity_id,entity.uuid,entity.kind.id,*position,yaw,pitch,velocity))
+                batch.append(EntityAttributes(entity.entity_id,((self._data['attributes']['generic.max_health'],entity.max_health,()),)))
             elif (seen.position,seen.rotation,seen.velocity,seen.grounded)!=(position,rotation,velocity,grounded):
                 seen.uncertain=True
-                if not await self._send(player,EntityPositionSync(entity.entity_id,*position,*rotation,grounded,*velocity)):return
-                if self._viewers.get(player) is not viewer or not self._eligible(player,entity):continue
+                batch.append(EntityPositionSync(entity.entity_id,*position,*rotation,grounded,*velocity))
                 if angle_byte(seen.rotation[0])!=angle_byte(rotation[0]):
-                    if not await self._send(player,EntityHeadLook(entity.entity_id,angle_byte(rotation[0]))):return
-            if self._viewers.get(player) is not viewer or not self._eligible(player,entity):continue
+                    batch.append(EntityHeadLook(entity.entity_id,angle_byte(rotation[0])))
             metadata_changed=old_health!=metadata_state or old_fields!=fields
             if metadata_changed:
                 published_fields=fields if loadout is not None or not isinstance(old,_Equipped) else old.defaults
                 seen.uncertain=True
-                if not await self._send(player,self._metadata(entity,health,kind,published_fields)):return
-            if self._viewers.get(player) is not viewer or not self._eligible(player,entity):continue
+                batch.append(self._metadata(entity,health,kind,published_fields))
             if old_equipment!=equipment:
                 entries=tuple(sorted((dict.fromkeys(slot for slot,_ in old_equipment) | dict(equipment)).items()))
                 seen.uncertain=True
-                if not await self._send(player,EntityEquipment(entity.entity_id,entries)):return
-            if self._viewers.get(player) is not viewer:return
+                batch.append(EntityEquipment(entity.entity_id,entries))
+            if health==0:
+                seen.uncertain=True
+                batch.append(EntityStatus(entity.entity_id,self._data['death_status']))
+            commits.append((entity.entity_id,seen,revision,position,rotation,velocity,grounded,metadata_changed,old_equipment!=equipment,equipment,fields,defaults,metadata_state))
+
+        if not batch:
+            return
+        if not await self._send_batch(player,batch):
+            return
+        if self._viewers.get(player) is not viewer:
+            return
+        for identity,seen in pending_removals:
+            if viewer.seen.get(identity) is seen:
+                viewer.seen.pop(identity,None)
+        for identity,seen,revision,position,rotation,velocity,grounded,meta_ch,eq_ch,equipment,fields,defaults,metadata_state in commits:
+            viewer.seen[identity]=seen
             seen.revision=revision;seen.position=position;seen.rotation=rotation;seen.uncertain=False
             seen.velocity,seen.grounded=velocity,grounded
-            if metadata_changed or old_equipment!=equipment:
+            if meta_ch or eq_ch:
                 seen.health=_Equipped(metadata_state,equipment,fields,defaults) if equipment or fields else metadata_state
-            if health==0 and not await self._send(player,EntityStatus(entity.entity_id,self._data['death_status'])):return
 
     async def _refresh_viewer(self,player):
         viewer=self._viewers.get(player)

@@ -212,6 +212,8 @@ class EntityMetadata(Packet):
     entries: tuple
 
     def write(self, w):
+        from .. import nbt
+        from .hud import coerce_text_node
         w.write_varint(self.entity_id)
         for key, kind, value in self.entries:
             if not 0 <= key < 255:
@@ -221,6 +223,13 @@ class EntityMetadata(Packet):
                 w.write_ubyte(value & 255)
             elif kind == 3:
                 w.write_float(value)
+            elif kind == 6:  # optional_component
+                w.write_bool(value is not None)
+                if value is not None:
+                    if isinstance(value, (bytes, bytearray, memoryview)):
+                        w.write_bytes(value)
+                    else:
+                        w.write_bytes(nbt.encode_network_nbt(coerce_text_node(value)))
             elif kind == 7:  # canonical Slot
                 write_slot(w, value)
             elif kind == 8:
@@ -235,14 +244,30 @@ class EntityMetadata(Packet):
                 if type(value) is not int or not 0 <= value < 6:
                     raise ValueError('invalid entity direction')
                 w.write_varint(value)
-            elif kind == 14:  # target 26.1 block-state registry ID
-                if type(value) is not int or not 0<=value<=32767:
+            elif kind == 13:  # optional UUID
+                w.write_bool(value is not None)
+                if value is not None:
+                    w.write_uuid(value)
+            elif kind in (14, 15):  # block_state, optional_block_state
+                state_id = 0 if value is None else value
+                if type(state_id) is not int or not 0 <= state_id <= 32767:
                     raise ValueError('invalid entity block state')
-                w.write_varint(value)
+                w.write_varint(state_id)
+            elif kind == 19:  # optional_unsigned_int / optvarint
+                if value is None:
+                    w.write_varint(0)
+                else:
+                    if type(value) is not int or not 0 <= value <= 0x7ffffffe:
+                        raise ValueError('invalid optional varint')
+                    w.write_varint(value + 1)
             elif kind in FARM_VARIANT_SERIALIZERS:
                 if type(value) is not int or not 0 <= value <= 0x7fffffff:
                     raise ValueError('invalid farm variant registry index')
                 w.write_varint(value)
+            elif kind == 34:  # painting_variant Holder ID (inline offset +1)
+                if type(value) is not int or not 0 <= value <= 0x7ffffffe:
+                    raise ValueError('invalid painting variant registry index')
+                w.write_varint(value + 1)
             else:
                 raise ValueError('unsupported metadata type for this helper')
         w.write_ubyte(255)

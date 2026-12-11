@@ -17,27 +17,59 @@ from ..events import (
     PlayerWorldResetEvent,
 )
 from ..interaction_data import interaction_data
-from ..protocol.packets.entities import EntityPositionSync, RemoveEntities, SpawnEntity, angle_byte
-from ..protocol.packets.gameplay import BlockAck, EntityInteract, ItemStack, PlayerInput, UseItem, UseItemOn
+from ..protocol import nbt
+from ..protocol.packets.effects import NamedSound
+from ..protocol.packets.entities import EntityMetadata, EntityPositionSync, RemoveEntities, SpawnEntity, angle_byte
+from ..protocol.packets.gameplay import (
+    BlockAck, CloseContainer, CloseScreen, ContainerClick, ContainerContent,
+    EntityInteract, ItemStack, OpenScreen, PlayerAction, PlayerInput, UseItem, UseItemOn,
+)
 from ..protocol.packets.protocol_extra import ClientboundVehicleMove, ServerboundVehicleMove, SetPassengers, SteerBoat
 from ..protocol.packets.vitals import Attack
 from ..protocol.state import State
 from .block_interaction import broadcast_block_sound
+from .inventory import InventoryClicks
 
 _BOAT_TYPES: dict[str, int] = {
     "acacia_boat": 0,
+    "acacia_chest_boat": 1,
     "bamboo_raft": 9,
+    "bamboo_chest_raft": 8,
     "birch_boat": 12,
+    "birch_chest_boat": 13,
+    "chest_minecart": 25,
     "cherry_boat": 23,
+    "cherry_chest_boat": 24,
     "dark_oak_boat": 33,
+    "dark_oak_chest_boat": 34,
+    "furnace_minecart": 56,
+    "hopper_minecart": 65,
     "jungle_boat": 74,
+    "jungle_chest_boat": 75,
     "mangrove_boat": 81,
+    "mangrove_chest_boat": 82,
     "minecart": 85,
     "oak_boat": 89,
+    "oak_chest_boat": 90,
     "pale_oak_boat": 94,
+    "pale_oak_chest_boat": 95,
     "spruce_boat": 125,
+    "spruce_chest_boat": 126,
+    "tnt_minecart": 133,
 }
 MINECART_TYPE = 85
+_RIDEABLE_VEHICLES = frozenset((
+    "acacia_boat", "bamboo_raft", "birch_boat", "cherry_boat", "dark_oak_boat",
+    "jungle_boat", "mangrove_boat", "oak_boat", "pale_oak_boat", "spruce_boat",
+    "acacia_chest_boat", "bamboo_chest_raft", "birch_chest_boat", "cherry_chest_boat",
+    "dark_oak_chest_boat", "jungle_chest_boat", "mangrove_chest_boat",
+    "oak_chest_boat", "pale_oak_chest_boat", "spruce_chest_boat", "minecart",
+))
+_CHEST_VEHICLES = frozenset((
+    "acacia_chest_boat", "bamboo_chest_raft", "birch_chest_boat", "cherry_chest_boat",
+    "dark_oak_chest_boat", "jungle_chest_boat", "mangrove_chest_boat",
+    "oak_chest_boat", "pale_oak_chest_boat", "spruce_chest_boat", "chest_minecart",
+))
 
 _RAIL_NAMES = frozenset(("rail", "powered_rail", "detector_rail", "activator_rail"))
 _RAIL_VECTORS: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {
@@ -75,6 +107,11 @@ class _Vehicle:
     passengers: list = field(default_factory=list)
     viewers: set = field(default_factory=set)
     paddles: tuple[bool, bool] = (False, False)
+    storage: list | None = None
+    container_obj: object = None
+    fuel_ticks: int = 0
+    tnt_fuse: int = -1
+    hopper_cooldown: int = 0
 
     @property
     def position(self) -> tuple[float, float, float]:
@@ -83,6 +120,42 @@ class _Vehicle:
     @property
     def is_vehicle(self) -> bool:
         return True
+
+
+@dataclass(slots=True)
+class _VehicleStorageSession:
+    player: object
+    inventory: object
+    vehicle: _Vehicle
+    window: int
+    menu_type: int
+    state: int = 0
+    drag: int = -1
+    drag_slots: int = 0
+
+
+class _VehicleStoragePlan(InventoryClicks):
+    __slots__ = ("slots", "cursor", "state", "drag", "drag_slots", "size")
+
+    def __init__(self, session: _VehicleStorageSession) -> None:
+        self.size = len(session.vehicle.storage)
+        inv = session.inventory
+        self.slots = [*session.vehicle.storage, *inv.slots[9:45]]
+        self.cursor = inv.cursor
+        self.state = session.state
+        self.drag, self.drag_slots = session.drag, session.drag_slots
+
+    def bump(self) -> None:
+        self.state = (self.state + 1) & 0x7FFFFFFF
+
+    def slot_range(self):
+        return range(len(self.slots))
+
+    def quick_move_targets(self, slot: int):
+        return range(self.size + 35, self.size - 1, -1) if slot < self.size else range(self.size)
+
+    def hotbar_slot(self, button: int) -> int:
+        return self.size + 27 + button
 
 
 class VehiclesModule:
@@ -120,7 +193,13 @@ class VehiclesModule:
         self._vehicles: dict[int, _Vehicle] = {}
         self._riders: dict[object, tuple[str, object]] = {}
         self._living_riders: dict[object, list] = {}
+        self._camel_dash_cd: dict[object, float] = {}
+        self._storage_sessions: dict[object, _VehicleStorageSession] = {}
         self._worker = None
+        self._coal_id = -1
+        self._charcoal_id = -1
+        self._flint_id = -1
+        self._fire_charge_id = -1
 
     def setup(self, context) -> None:
         server = context.server
@@ -145,6 +224,17 @@ class VehiclesModule:
             self._item_map[iid] = (name, etype)
             self._name_to_item[name] = iid
 
+        def _try(n: str) -> int:
+            try:
+                return gdata.item_id(n)
+            except ValueError:
+                return -1
+
+        self._coal_id = _try("coal")
+        self._charcoal_id = _try("charcoal")
+        self._flint_id = _try("flint_and_steel")
+        self._fire_charge_id = _try("fire_charge")
+
         server._vehicles = self
         context.provide("vehicles", self)
         context.add_cleanup(self._clear)
@@ -152,6 +242,7 @@ class VehiclesModule:
         context.add_cleanup(parent.add_async_cleanup(context.aclose))
         context.add_cleanup(server.observe_instance_removals(self._remove_instance))
 
+        context.on(InventoryPacketEvent, self.on_storage_packet, priority=-62)
         context.on(InventoryPacketEvent, self.on_inventory_packet, priority=-20)
         context.on(PacketReceiveEvent, self.on_raw_packet, priority=-53)
         context.on(PlayerViewEvent, self.on_view, priority=15)
@@ -167,6 +258,8 @@ class VehiclesModule:
         self._vehicles.clear()
         self._riders.clear()
         self._living_riders.clear()
+        self._camel_dash_cd.clear()
+        self._storage_sessions.clear()
         self.server = None
         self._context = None
 
@@ -183,6 +276,7 @@ class VehiclesModule:
                 for rider in tuple(riders):
                     self._riders.pop(rider, None)
                 self._living_riders.pop(ent, None)
+                self._camel_dash_cd.pop(ent, None)
 
     async def _send_to(self, player, pkt) -> bool:
         if player.connection.closing or not player.connection.play_joined:
@@ -227,6 +321,11 @@ class VehiclesModule:
         if etype is None:
             raise ValueError(f"unknown vehicle kind: {kind!r}")
         eid = self.server.next_entity_id()
+        storage = None
+        if kind in _CHEST_VEHICLES:
+            storage = [None] * 27
+        elif kind == "hopper_minecart":
+            storage = [None] * 5
         v = _Vehicle(
             entity_id=eid,
             uuid=uuid_lib.uuid4(),
@@ -237,7 +336,8 @@ class VehiclesModule:
             y=float(pos[1]),
             z=float(pos[2]),
             yaw=float(yaw),
-            is_boat=(kind != "minecart"),
+            is_boat=(not kind.endswith("minecart")),
+            storage=storage,
         )
         self._vehicles[eid] = v
         pkt = SpawnEntity(eid, v.uuid, etype, v.x, v.y, v.z, angle_byte(v.yaw), 0, object_data=0)
@@ -249,8 +349,80 @@ class VehiclesModule:
         self._ensure_worker()
         return v
 
+    def vehicle_storage_at(self, world, pos: tuple[int, int, int]) -> list | None:
+        """Return mutable storage list for chest/hopper minecart at or right inside block pos."""
+        bx, by, bz = pos
+        for v in self._vehicles.values():
+            if v.alive and v.instance is world and v.storage is not None and not v.is_boat:
+                if abs(v.x - (bx + 0.5)) <= 0.75 and abs(v.z - (bz + 0.5)) <= 0.75 and abs(v.y - by) <= 0.8:
+                    return v.storage
+        return None
+
+    async def open_vehicle_storage(self, player, vehicle: _Vehicle) -> bool:
+        if not self._active or not vehicle.alive or vehicle.storage is None or player in self._storage_sessions:
+            return False
+        inv = self.inventory.inventories.get(player)
+        if inv is None or player.instance is not vehicle.instance:
+            return False
+        window = await self.inventory.open_menu(player, self)
+        if window is None:
+            return False
+        is_hopper = vehicle.kind == "hopper_minecart"
+        menu_id = 16 if is_hopper else 2
+        title = nbt.translated_component("entity.minecraft.hopper_minecart" if is_hopper else ("entity.minecraft.chest_minecart" if not vehicle.is_boat else "container.chest"))
+        sess = _VehicleStorageSession(player, inv, vehicle, window, menu_id)
+        self._storage_sessions[player] = sess
+        try:
+            await self._send_to(player, OpenScreen(window, menu_id, title))
+            await self._send_to(player, ContainerContent(sess.state, tuple(vehicle.storage) + tuple(inv.slots[9:45]), inv.cursor, window))
+        except Exception:
+            await self.close_vehicle_storage(player, send=False)
+            return False
+        return True
+
+    async def close_vehicle_storage(self, player, *, send: bool = True) -> None:
+        sess = self._storage_sessions.pop(player, None)
+        if sess is None:
+            return
+        self.inventory.release_menu(player, self, sess.window)
+        if send and not player.connection.closing:
+            await self._send_to(player, CloseScreen(sess.window))
+            await self.inventory.refresh_inventory(player)
+
+    async def on_storage_packet(self, event: InventoryPacketEvent) -> None:
+        if event.handled or not self._active:
+            return
+        player, inv, pkt = event.player, event.inventory, event.packet
+        sess = self._storage_sessions.get(player)
+        if sess is None:
+            return
+        if isinstance(pkt, CloseContainer) and pkt.window == sess.window:
+            event.handled = True
+            await self.close_vehicle_storage(player, send=False)
+            return
+        if isinstance(pkt, ContainerClick) and pkt.window == sess.window:
+            event.handled = True
+            if pkt.state != sess.state or not sess.vehicle.alive:
+                if not sess.vehicle.alive:
+                    await self.close_vehicle_storage(player)
+                else:
+                    await self._send_to(player, ContainerContent(sess.state, tuple(sess.vehicle.storage) + tuple(inv.slots[9:45]), inv.cursor, sess.window))
+                return
+            plan = _VehicleStoragePlan(sess)
+            if plan.click(pkt.slot, pkt.button, pkt.mode, self.inventory.data):
+                sz = plan.size
+                sess.vehicle.storage[:] = plan.slots[:sz]
+                inv.slots[9:45] = plan.slots[sz:sz + 36]
+                inv.cursor = plan.cursor
+                sess.state = (sess.state + 1) & 0x7FFFFFFF
+                sess.drag, sess.drag_slots = plan.drag, plan.drag_slots
+                inv.bump()
+                await self._send_to(player, ContainerContent(sess.state, tuple(plan.slots), inv.cursor, sess.window))
+
     async def mount_vehicle(self, player, vehicle: _Vehicle) -> bool:
         if not self._active or not vehicle.alive or player.instance is not vehicle.instance:
+            return False
+        if vehicle.kind not in _RIDEABLE_VEHICLES:
             return False
         cap = 2 if vehicle.is_boat else 1
         if len(vehicle.passengers) >= cap or player in vehicle.passengers:
@@ -267,13 +439,14 @@ class VehiclesModule:
         return True
 
     async def mount_living(self, player, entity) -> bool:
-        """Mount a player on a saddled living entity (horse/donkey/mule)."""
+        """Mount a player on a saddled living entity (horse/donkey/mule/camel)."""
         if not self._active or entity.dead or player.instance is not entity.instance:
             return False
         if player in self._riders:
             await self.dismount(player)
         riders = self._living_riders.setdefault(entity, [])
-        if len(riders) >= 1 or player in riders:
+        cap = 2 if entity.kind.name == "camel" else 1
+        if len(riders) >= cap or player in riders:
             return False
         riders.append(player)
         self._riders[player] = ("living", entity)
@@ -306,6 +479,39 @@ class VehiclesModule:
                     await self._send_to(p, pkt)
             if not riders:
                 self._living_riders.pop(obj, None)
+                self._camel_dash_cd.pop(obj, None)
+        return True
+
+    async def camel_dash(self, player, boost: int = 100) -> bool:
+        """Trigger Camel forward dash with 2.75s cooldown when driven by front rider."""
+        if not self._active:
+            return False
+        entry = self._riders.get(player)
+        if entry is None or entry[0] != "living":
+            return False
+        entity = entry[1]
+        if entity.dead or entity.kind.name != "camel" or entity.instance is not player.instance:
+            return False
+        riders = self._living_riders.get(entity)
+        if not riders or riders[0] is not player:
+            return False
+        now = self.clock()
+        if now < self._camel_dash_cd.get(entity, 0.0):
+            return False
+        self._camel_dash_cd[entity] = now + 2.75
+        scale = max(0.3, min(1.0, (boost if boost > 0 else 100) / 100.0))
+        yr = math.radians(player.rotation[0])
+        impulse = (-math.sin(yr) * 1.42 * scale, 0.42, math.cos(yr) * 1.42 * scale)
+        motion = self.server.service("living_physics") if self.server is not None else None
+        if motion is not None and motion.tracked(entity):
+            motion.push(entity, impulse)
+        else:
+            vx, vy, vz = entity.velocity
+            entity._velocity = (vx + impulse[0], vy + impulse[1], vz + impulse[2])
+        pkt = NamedSound("minecraft:entity.camel.dash", 7, entity.position, 1.0, 1.0)
+        for peer in tuple(entity.instance.players):
+            if peer.instance is entity.instance and peer.connection.play_joined and not peer.connection.closing:
+                await self._send_to(peer, pkt)
         return True
 
     async def destroy_vehicle(self, vehicle: _Vehicle, *, drop_item: bool = True) -> None:
@@ -313,6 +519,9 @@ class VehiclesModule:
             return
         vehicle.alive = False
         self._vehicles.pop(vehicle.entity_id, None)
+        for p, s in tuple(self._storage_sessions.items()):
+            if s.vehicle is vehicle:
+                await self.close_vehicle_storage(p)
         for rider in tuple(vehicle.passengers):
             await self.dismount(rider)
         rm = RemoveEntities((vehicle.entity_id,))
@@ -326,6 +535,13 @@ class VehiclesModule:
                     await self.items.spawn(vehicle.instance, ItemStack(iid, 1), (vehicle.x, vehicle.y + 0.2, vehicle.z), (0.0, 0.1, 0.0))
                 except MemoryError:
                     pass
+            if vehicle.storage:
+                for st in vehicle.storage:
+                    if st is not None:
+                        try:
+                            await self.items.spawn(vehicle.instance, st, (vehicle.x, vehicle.y + 0.2, vehicle.z), (0.0, 0.1, 0.0))
+                        except MemoryError:
+                            break
 
     # ------------------------------------------------------------------ Events & Packets
     async def on_view(self, event: PlayerViewEvent) -> None:
@@ -347,6 +563,7 @@ class VehiclesModule:
                         await self._send_to(player, SetPassengers(v.entity_id, tuple(p.entity_id for p in v.passengers)))
 
     async def _on_rider_gone(self, event) -> None:
+        await self.close_vehicle_storage(event.player, send=False)
         await self.dismount(event.player)
         for v in self._vehicles.values():
             v.viewers.discard(event.player)
@@ -363,6 +580,16 @@ class VehiclesModule:
         play = getattr(event.connection, "play", None)
         player = getattr(play, "player", None)
         if player is None or player.instance is None:
+            return
+
+        if isinstance(pkt, PlayerAction) and pkt.action == PlayerAction.OPEN_INVENTORY:
+            entry = self._riders.get(player)
+            if entry is not None and entry[0] == "vehicle" and entry[1].storage is not None:
+                await self.open_vehicle_storage(player, entry[1])
+            return
+
+        if isinstance(pkt, PlayerAction) and pkt.action == PlayerAction.START_RIDING_JUMP:
+            await self.camel_dash(player, pkt.jump_boost)
             return
 
         if isinstance(pkt, PlayerInput):
@@ -444,8 +671,28 @@ class VehiclesModule:
             v = self._vehicles.get(pkt.entity_id)
             if v is not None and v.instance is player.instance:
                 event.handled = True
-                if math.dist(player.position, (v.x, v.y, v.z)) <= 6.0 and not inv.sneaking:
-                    await self.mount_vehicle(player, v)
+                if math.dist(player.position, (v.x, v.y, v.z)) <= 6.0:
+                    slot = 45 if pkt.hand else 36 + inv.selected
+                    item = inv.slots[slot]
+                    if v.kind == "furnace_minecart" and item is not None and item.item_id in (self._coal_id, self._charcoal_id):
+                        if player.game_mode == 0:
+                            inv.slots[slot] = item.with_count(item.count - 1) if item.count > 1 else None
+                            inv.bump()
+                            await self.inventory.sync_player_slot(player, slot)
+                        v.fuel_ticks = min(32000, v.fuel_ticks + 3600)
+                        dx, dz = v.x - player.position[0], v.z - player.position[2]
+                        hd = max(0.1, math.hypot(dx, dz))
+                        v.vx, v.vz = dx / hd * 0.2, dz / hd * 0.2
+                        meta = EntityMetadata(v.entity_id, ((13, 8, True),))
+                        for viewer in tuple(v.viewers):
+                            await self._send_to(viewer, meta)
+                    elif v.kind == "tnt_minecart" and item is not None and item.item_id in (self._flint_id, self._fire_charge_id):
+                        if v.tnt_fuse < 0:
+                            v.tnt_fuse = 80
+                    elif v.storage is not None and (inv.sneaking or v.kind not in _RIDEABLE_VEHICLES):
+                        await self.open_vehicle_storage(player, v)
+                    elif not inv.sneaking:
+                        await self.mount_vehicle(player, v)
             return
 
         if isinstance(pkt, UseItem) and pkt.hand in (0, 1):
@@ -489,7 +736,7 @@ class VehiclesModule:
             pos = pkt.location
             st = world.get_block(*pos)
             bname = self._interactions.block(st).name
-            if kind == "minecart":
+            if kind.endswith("minecart"):
                 if bname not in _RAIL_NAMES:
                     return
                 spos = (pos[0] + 0.5, pos[1] + 0.0625, pos[2] + 0.5)
@@ -585,6 +832,21 @@ class VehiclesModule:
                 elif blk.name == "activator_rail" and props.get("powered"):
                     for rider in tuple(v.passengers):
                         await self.dismount(rider)
+                    if v.kind == "tnt_minecart" and v.tnt_fuse < 0:
+                        v.tnt_fuse = 80
+
+                # Furnace minecart fuel propulsion
+                if v.kind == "furnace_minecart" and v.fuel_ticks > 0:
+                    v.fuel_ticks -= 1
+                    spd = math.hypot(v.vx, v.vz)
+                    if spd < 0.2 and (v.vx or v.vz):
+                        sc = 0.2 / spd
+                        v.vx *= sc
+                        v.vz *= sc
+                    if v.fuel_ticks == 0:
+                        meta = EntityMetadata(eid, ((13, 8, False),))
+                        for viewer in tuple(v.viewers):
+                            await self._send_to(viewer, meta)
 
                 # Project velocity onto rail segment and clamp vertical y to rail track
                 d0, d1 = dirs
@@ -593,7 +855,7 @@ class VehiclesModule:
                 dot1 = v.vx * d1[0] + v.vz * d1[2]
                 chosen = d0 if dot0 > dot1 else d1
                 horiz_len = max(1e-4, math.hypot(chosen[0], chosen[2]))
-                speed = math.hypot(v.vx, v.vz) * 0.96
+                speed = math.hypot(v.vx, v.vz) * (0.98 if v.kind == "furnace_minecart" and v.fuel_ticks > 0 else 0.96)
                 if chosen[1] > 0:
                     speed = max(0.0, speed - 0.015)
                 v.vx = chosen[0] / horiz_len * speed
@@ -606,6 +868,8 @@ class VehiclesModule:
                     v.y = by + 0.0625
                 v.on_ground = True
             else:
+                if v.kind == "tnt_minecart" and math.hypot(v.vx, v.vz) > 0.4 and v.tnt_fuse < 0:
+                    v.tnt_fuse = 80
                 v.vy = max(-0.8, v.vy - 0.04) if world.get_block(bx, math.floor(v.y - 0.05), bz) == 0 else 0.0
                 v.vx *= 0.85
                 v.vz *= 0.85
@@ -613,6 +877,49 @@ class VehiclesModule:
                 v.y += v.vy
                 v.z += v.vz
                 v.on_ground = v.vy == 0.0
+
+            # Hopper minecart item entity suction (blocked on powered activator rail)
+            if v.kind == "hopper_minecart" and not (blk.name == "activator_rail" and blk.properties(st).get("powered")):
+                if v.hopper_cooldown > 0:
+                    v.hopper_cooldown -= 1
+                if self.items is not None and self.items._active and v.storage is not None:
+                    for it in tuple(getattr(self.items, "_items", {}).values()):
+                        if it.instance is world and math.dist(it.position, (v.x, v.y, v.z)) <= 1.25:
+                            stack = it.stack
+                            placed = False
+                            max_st = max(1, int(self.inventory.data.item_stacks[stack.item_id]))
+                            for idx, cur in enumerate(v.storage):
+                                if cur is not None and cur.same_item(stack) and cur.count < max_st:
+                                    add = min(stack.count, max_st - cur.count)
+                                    v.storage[idx] = cur.with_count(cur.count + add)
+                                    rem = None if add >= stack.count else stack.with_count(stack.count - add)
+                                    self.items._automation_take(it, rem)
+                                    await self.items.refresh(instance=world)
+                                    placed = True
+                                    break
+                            if not placed:
+                                for idx, cur in enumerate(v.storage):
+                                    if cur is None:
+                                        v.storage[idx] = stack
+                                        self.items._automation_take(it, None)
+                                        await self.items.refresh(instance=world)
+                                        break
+
+            # TNT minecart fuse & detonation
+            if v.kind == "tnt_minecart":
+                if v.tnt_fuse < 0 and blk.name in ("fire", "soul_fire", "lava"):
+                    v.tnt_fuse = 80
+                if v.tnt_fuse > 0:
+                    v.tnt_fuse -= 1
+                elif v.tnt_fuse == 0:
+                    v.tnt_fuse = -1
+                    speed = math.hypot(v.vx, v.vz)
+                    pos = (v.x, v.y, v.z)
+                    await self.destroy_vehicle(v, drop_item=False)
+                    exp = getattr(self.server, "_explosions", None) or self.server.service("explosions")
+                    if exp is not None and exp._active:
+                        await exp.explode(world, pos, min(6.0, 4.0 + speed * 2.0))
+                    continue
 
             if abs(v.vx) > 1e-4 or abs(v.vy) > 1e-4 or abs(v.vz) > 1e-4 or v.passengers:
                 for p in v.passengers:

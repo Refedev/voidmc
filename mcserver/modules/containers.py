@@ -14,11 +14,12 @@ from uuid import UUID
 
 from ..events import (InventoryPacketEvent, InventoryChangeEvent, BlocksChangedEvent,
     ContainerOpenEvent, ContainerClickEvent, BlockBreakEvent, BlockPlaceEvent, BlockInteractEvent,
-    PlayerLeaveEvent, PlayerPositionEvent, PlayerViewEvent,PlayerWorldResetEvent,PlayerDeathEvent,InventoryScreenEvent)
+    BlockLootEvent, PlayerLeaveEvent, PlayerPositionEvent, PlayerViewEvent, PlayerWorldResetEvent,
+    PlayerDeathEvent, InventoryScreenEvent)
 from ..interaction_data import interaction_data
 from ..statistics import award_drops, award_stat
 from ..world.chests import (chest_data, chest_entity_kinds, ender_chest_data, is_chest,
-                            layout as chest_layout, same_storage)
+                            is_shulker_box, layout as chest_layout, same_storage, shulker_block_ids)
 from ..world.redstone import conductor_flags
 from ..protocol import nbt
 from ..protocol.packets.block_events import BlockAction
@@ -32,6 +33,13 @@ from .block_interaction import broadcast_changes, broadcast_block_sound
 
 _ENDER_CHEST = 'ender_chest'
 _EMPTY_ENDER = (None,) * 27
+_SHULKER_MENU = 20
+_SHULKER_SOUNDS = ('minecraft:block.shulker_box.close', 'minecraft:block.shulker_box.open')
+_FACING_OFFSETS = {
+    'down': (0, -1, 0), 'up': (0, 1, 0),
+    'north': (0, 0, -1), 'south': (0, 0, 1),
+    'west': (-1, 0, 0), 'east': (1, 0, 0),
+}
 
 
 class Container:
@@ -204,6 +212,58 @@ class _ContainerDrop:
     async def publish(self):await self.batch.publish()
 
 
+class _ShulkerClear:
+    __slots__ = ('module', 'container', 'before', 'revision', 'empty')
+
+    def __init__(self, module, container):
+        self.module, self.container = module, container
+        self.before = container.items
+        self.revision = container.revision
+        self.empty = (None,) * len(self.before)
+
+    def valid(self):
+        return (self.module._active and self.container in self.module._containers
+                and self.container.revision == self.revision and self.container.items == self.before)
+
+    def commit(self):
+        self.container._slots[:] = self.empty
+        self.container.revision += 1
+
+    def abort(self):
+        pass
+
+    async def publish(self):
+        pass
+
+
+class _ShulkerPopulate:
+    __slots__ = ('module', 'world', 'position', 'block_name', 'items')
+
+    def __init__(self, module, world, position, block_name, items):
+        self.module, self.world, self.position = module, world, position
+        self.block_name, self.items = block_name, items
+
+    def valid(self):
+        return self.module._active
+
+    def commit(self):
+        container = self.module._anchored_menu(self.world, (self.position,))
+        if container is None:
+            return
+        names = self.module.inventory.data
+        slots = [None] * 27
+        for i, item in enumerate(self.items[:27]):
+            if item is not None and not is_shulker_box(names.item_name(item.item_id)):
+                slots[i] = item
+        container._apply_slots((i, item) for i, item in enumerate(slots) if item is not None)
+
+    def abort(self):
+        pass
+
+    async def publish(self):
+        pass
+
+
 class ContainerModule:
     """Install with an existing CreativeModule inventory provider.
 
@@ -239,6 +299,7 @@ class ContainerModule:
         self._ender_profiles, self._ender_spots = {}, {}
         self._ender_bytes = 0
         self._ender_commit_watch = None
+        self._awaiting_shulker_place = set()
 
     def setup(self,context):
         provider=self.inventory._context
@@ -298,9 +359,11 @@ class ContainerModule:
                 desired.update({PlayerPositionEvent:self.on_view,PlayerViewEvent:self.on_view})
             if self._blocks or self._ender_spots:
                 desired[BlocksChangedEvent] = self.on_blocks
-            if self._blocks:
+            if self._blocks or self._awaiting_shulker_place:
                 desired.update({BlockBreakEvent:self.protect_break,
-                                BlockPlaceEvent:self.protect_place,BlockInteractEvent:self.prepare_block_drops})
+                                BlockPlaceEvent:self.protect_place,
+                                BlockInteractEvent:self.prepare_block_drops,
+                                BlockLootEvent:self.on_block_loot})
         for kind in tuple(self._watchers):
             if kind not in desired:self._watchers.pop(kind)()
         for kind,callback in desired.items():
@@ -319,6 +382,7 @@ class ContainerModule:
         self._ender_profiles.clear()
         self._ender_spots.clear()
         self._ender_bytes = 0
+        self._awaiting_shulker_place.clear()
         for container in self._containers:
             container._pair = None
         self.server=None
@@ -399,9 +463,23 @@ class ContainerModule:
                     and all(self.inventory.in_view(player, position) for position in positions)
                     and self._layout_matches(instance, positions, parts)
                     and not any(self._obstructed(instance, position) for position in positions))
+        if is_shulker_box(container.block_name):
+            return (self.inventory.reachable(player, (x, y, z))
+                    and self.inventory.in_view(player, (x, y, z))
+                    and self.data.block(instance.get_block(x, y, z)).name == container.block_name
+                    and not self._shulker_obstructed(instance, (x, y, z), instance.get_block(x, y, z)))
         if not self.inventory.reachable(player,(x,y,z)):return False
         state=instance.get_block(x,y,z);block=self.data.block(state)
         return block.name == container.block_name
+
+    def _shulker_obstructed(self, world, position, state):
+        facing = self.data.block(state).properties(state).get('facing', 'up')
+        dx, dy, dz = _FACING_OFFSETS.get(facing, (0, 1, 0))
+        tx, ty, tz = position[0] + dx, position[1] + dy, position[2] + dz
+        if not (world.encoder.min_y <= ty < world.encoder.min_y + world.encoder.height):
+            return False
+        neighbor = world.get_block(tx, ty, tz)
+        return bool(conductor_flags()[neighbor >> 3] & (1 << (neighbor & 7)))
 
     def _chest_positions(self, world, position):
         state = world.get_block(*position)
@@ -551,8 +629,15 @@ class ContainerModule:
             raise
         return self._sessions.get(player) is session
 
-    def _menu_id(self,container):return self._menus[str(container.rows)]
-    def _menu_title(self, container):return nbt.text_component(container.title)
+    def _menu_id(self, container):
+        if is_shulker_box(container.block_name):
+            return _SHULKER_MENU
+        return self._menus[str(container.rows)]
+
+    def _menu_title(self, container):
+        if is_shulker_box(container.block_name):
+            return nbt.translated_component('container.shulkerBox')
+        return nbt.text_component(container.title)
     def _make_session(self,player,inventory,container,window):return _Session(player,inventory,container,window)
     def _make_plan(self,session):return _ClickPlan(session)
     def _click_ready(self,session):return True
@@ -638,7 +723,7 @@ class ContainerModule:
         await broadcast_changes(instance,{(x,y,z):changed},previous={(x,y,z):state})
 
     def _change_lids(self, container):
-        if container.anchor is None or not is_chest(container.block_name):
+        if container.anchor is None or not (is_chest(container.block_name) or is_shulker_box(container.block_name)):
             return None
         world = container.anchor[0]
         parts = container.parts if isinstance(container, _DoubleChest) else (container,)
@@ -741,6 +826,11 @@ class ContainerModule:
             if block.name == _ENDER_CHEST:
                 ender = ender_chest_data()
                 return BlockAction(pos, ender['lid_event'], min(count, 255), ender['ender_block_id'])
+            if is_shulker_box(block.name):
+                shulker_id = shulker_block_ids().get(block.name)
+                if shulker_id is not None:
+                    return BlockAction(pos, native['block_event'], min(count, 255), shulker_id)
+                return None
             if traits is not None:
                 return BlockAction(pos, native['block_event'], min(count, 255), traits['id'])
             return None
@@ -764,6 +854,7 @@ class ContainerModule:
         if not same_storage(kind, block.name):
             return
         sounds = (ender_chest_data()['sounds'] if kind == _ENDER_CHEST
+                  else _SHULKER_SOUNDS if is_shulker_box(kind)
                   else chest_data()['blocks'][block.name]['sounds'])
         name = sounds[int(sound)]
         center = first
@@ -782,7 +873,10 @@ class ContainerModule:
         parts = []
         for container, anchor, name in zip(existing, anchors, names):
             if container is None:
-                container = self.create(3, 'Barrel' if name == 'barrel' else 'Chest')
+                title = ('Barrel' if name == 'barrel'
+                         else 'Shulker Box' if is_shulker_box(name)
+                         else 'Chest')
+                container = self.create(3, title)
                 container.anchor, container.block_name = anchor, name
                 self._blocks[anchor] = container
             parts.append(container)
@@ -810,6 +904,14 @@ class ContainerModule:
         drops=[]
         response=plan.click(packet.slot,packet.button,packet.mode,self.inventory.data,drops=drops)
         changes=tuple((i,old,new) for i,(old,new) in enumerate(zip(before,plan.slots)) if old!=new)
+        size = plan.size
+        if is_shulker_box(container.block_name):
+            names = self.inventory.data
+            if any(new is not None and is_shulker_box(names.item_name(new.item_id)) for i, _, new in changes if i < size):
+                session.drag = -1
+                session.drag_slots = 0
+                await self._sync(session, force=True)
+                return
         if self.server.events.has(ContainerClickEvent):
             event=await self.server.events.emit(ContainerClickEvent(player,container,packet.slot,packet.button,packet.mode,changes,cursor,plan.cursor))
             if event.cancelled:
@@ -891,7 +993,12 @@ class ContainerModule:
             if hasattr(p,'sequence') and p.sequence>=0:await player.connection.send(BlockAck(p.sequence))
             return
         if not self.block_access or not isinstance(p,UseItemOn):return
-        if event.inventory.sneaking and (event.inventory.held is not None or event.inventory.slots[45] is not None):
+        inv = event.inventory
+        if any(it is not None and it.container_items and is_shulker_box(self.inventory.data.item_name(it.item_id))
+               for it in (inv.slots[36 + inv.selected], inv.slots[45])):
+            self._awaiting_shulker_place.add(player)
+            self._refresh_watchers()
+        if inv.sneaking and (inv.held is not None or inv.slots[45] is not None):
             return
         if (p.sequence<0 or p.hand not in (0,1) or not 0<=p.face<6 or p.border_hit or
             not all(math.isfinite(v) and 0<=v<=1 for v in p.cursor) or not self.inventory.reachable(player,p.location)):return
@@ -899,8 +1006,9 @@ class ContainerModule:
         state = world.get_block(*p.location)
         block = self.data.block(state)
         chest = is_chest(block.name)
+        shulker = is_shulker_box(block.name)
         ender = block.name == _ENDER_CHEST
-        if not chest and not ender and block.name != 'barrel':
+        if not chest and not shulker and not ender and block.name != 'barrel':
             return
         event.handled=True
         try:
@@ -913,6 +1021,8 @@ class ContainerModule:
             if positions is None or not all(self.inventory.in_view(player, pos) for pos in positions):
                 return
             if chest and any(self._obstructed(world, pos) for pos in positions):
+                return
+            if shulker and self._shulker_obstructed(world, p.location, state):
                 return
             container = self._anchored_menu(world, positions)
             if container is not None:
@@ -936,6 +1046,7 @@ class ContainerModule:
                         await self._send_lid(event.player, world, pos, open_only=True)
 
     async def on_leave(self,event):
+        self._awaiting_shulker_place.discard(event.player)
         await self.close_player(event.player,send=False)
         self._windows.pop(event.player,None)
 
@@ -949,14 +1060,72 @@ class ContainerModule:
         if self._active and container is not None and any(container._slots) and not same_storage(container.block_name, self.data.block(event.state).name) and getattr(self.inventory,'_item_service',None) is None:
             event.cancelled=True
 
+    async def on_block_loot(self, event):
+        if event.cancelled or not self._active:
+            return
+        block = self.data.block(event.state)
+        if not is_shulker_box(block.name):
+            return
+        container = self._blocks.get((event.player.instance, *event.position))
+        if container is None or not any(container._slots):
+            return
+        item_id = self.inventory.data.item_id(block.name)
+        stacks = []
+        updated = False
+        for stack in event.stacks:
+            if not updated and stack.item_id == item_id:
+                stacks.append(stack.with_container_items(tuple(container._slots)))
+                updated = True
+            else:
+                stacks.append(stack)
+        if not updated:
+            stacks.append(ItemStack(item_id, 1).with_container_items(tuple(container._slots)))
+        event.stacks = tuple(stacks)
+
     async def prepare_block_drops(self,event):
         if event.cancelled or not self._active:return
         player=event.player
+        if player in self._awaiting_shulker_place:
+            self._awaiting_shulker_place.discard(player)
+            self._refresh_watchers()
         inv=self.inventory.inventories.get(player)
         if inv is None:return
         for position,old,new in event.changes:
+            new_name = self.data.block(new).name
+            if event.action == 'place' and is_shulker_box(new_name):
+                held = inv.slots[36 + inv.selected]
+                off = inv.slots[45]
+                chosen = None
+                for candidate in (held, off):
+                    if candidate is None:
+                        continue
+                    placed_state = self.inventory.data.block_for_item(candidate.item_id)
+                    if placed_state is not None and self.data.block(placed_state).name == new_name:
+                        chosen = candidate
+                        break
+                if chosen is not None and chosen.container_items:
+                    event.add_effect(_ShulkerPopulate(self, player.instance, position, new_name, chosen.container_items))
             container=self._blocks.get((player.instance,*position))
-            if container is None or same_storage(container.block_name, self.data.block(new).name) or not any(container._slots):continue
+            if container is None or same_storage(container.block_name, new_name) or not any(container._slots):continue
+            if is_shulker_box(container.block_name) and event.action == 'break':
+                if player.game_mode == 0:
+                    event.add_effect(_ShulkerClear(self, container))
+                    continue
+                if player.game_mode == 1:
+                    before, revision = container.items, container.revision
+                    x, y, z = position
+                    box_item = ItemStack(self.inventory.data.item_id(container.block_name), 1).with_container_items(before)
+                    batch = await prepare_drops(player, inv, (box_item,), 'container_break',
+                                                origin=(x+.5, y+.5, z+.5), velocity=(0., .1, 0.))
+                    if batch is None:
+                        event.cancelled = True; return
+                    if not self._active or container.items != before or container.revision != revision:
+                        batch.abort(); event.cancelled = True; return
+                    try:
+                        event.add_effect(_ContainerDrop(self, container, batch))
+                    except BaseException:
+                        batch.abort(); raise
+                    continue
             before,revision=container.items,container.revision
             x,y,z=position
             batch=await prepare_drops(player,inv,tuple(s for s in before if s),'container_break',

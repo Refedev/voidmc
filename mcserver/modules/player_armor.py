@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import random
 
+from .attack_context import current_breach
 from .combat import equipment_armor
 from .item_damage import publish_equipment_damage
 from ..world.durability import damage_stack
@@ -27,11 +28,13 @@ def armor_data():
     return data,(root/'armor_flags.bin').read_bytes()
 
 
-def armor_absorb(amount,armor,toughness):
-    """CombatRules float arithmetic for ordinary armor (no weapon piercing)."""
+def armor_absorb(amount,armor,toughness,*,breach=0):
+    """CombatRules float arithmetic for armor, optionally reduced by Breach."""
     divisor=f32(2+f32(f32(toughness)/4))
     reduction=min(20.,max(f32(f32(armor)*f32(.2)),f32(f32(armor)-f32(f32(amount)/divisor))))
-    return f32(f32(amount)*f32(1-f32(reduction/25)))
+    frac=f32(reduction/25)
+    if breach>0:frac=f32(max(0.,frac*max(0.,1.-.15*breach)))
+    return f32(f32(amount)*f32(1-frac))
 
 
 class _ArmorHit:
@@ -63,7 +66,7 @@ class _ArmorHit:
         if raw and kind not in module.data['bypasses_armor']:
             for slot in (8,7,6,5):hurt(slot,raw)
             armor,toughness=equipment_armor((None,None,*reversed(self.before)))
-            raw=armor_absorb(raw,armor,toughness)
+            raw=armor_absorb(raw,armor,toughness,breach=current_breach())
         self.amount=raw;self.after=tuple(after);self.committed=False
 
     def valid(self):

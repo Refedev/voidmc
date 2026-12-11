@@ -60,7 +60,7 @@ Behavior statuses are declared scope; only the corresponding tests establish the
 | play | serverbound | 0x00 | teleport_confirm | ConfirmTeleportation | transport | Play position/rotation, view, teleport and keep-alive transport; Movement physics/anti-cheat are not implemented |
 | play | serverbound | 0x01 | attack | Attack | partial | Optional player/application living-entity melee, charge, critical/sprint/sweep, common enchantments and armor/shield guards; optional zombie and default farm-animal death loot with bounded item/XP delivery; Full mob equipment, species-specific defenses, smash/special weapons and general native living simulation remain open |
 | play | serverbound | 0x02 | query_block_nbt | QueryBlockNbt | implemented | OP-gated block NBT query answered by PlayHandler with NbtQueryResponse; Returns block ID and integer coordinates; full container/custom NBT tags open |
-| play | serverbound | 0x03 | select_bundle_item | SelectBundleItem | codec_only | Decoded in PlayHandler and forwarded to PacketReceiveEvent; Bundle inventory item selection policy open |
+| play | serverbound | 0x03 | select_bundle_item | SelectBundleItem | implemented | Decoded in PlayHandler and handled by SpecialItemsModule for bundle item selection |
 | play | serverbound | 0x04 | set_difficulty | SetDifficulty | implemented | OP-gated difficulty switch updating VitalsModule and broadcasting ServerDifficulty |
 | play | serverbound | 0x05 | change_gamemode | ChangeGameMode | partial | Decoded serverbound game mode switch request; Authorization and mode changes are handled by optional command/permission modules |
 | play | serverbound | 0x06 | message_acknowledgement | MessageAcknowledgement | ignored | Signed chat offset acknowledgement decoded cleanly without warnings |
@@ -81,7 +81,7 @@ Behavior statuses are declared scope; only the corresponding tests establish the
 | play | serverbound | 0x15 | cookie_response | PlayCookieResponse | implemented | Play cookie response decoded and dispatched via CookieResponseEvent |
 | play | serverbound | 0x16 | custom_payload | PlayPluginMessage | ignored | Raw payload decoded; no channel implementation |
 | play | serverbound | 0x17 | debug_subscription_request | — | unimplemented |  |
-| play | serverbound | 0x18 | edit_book | EditBook | codec_only | Book page/title edit decoded with length validation and forwarded to PacketReceiveEvent; Book persistence policy open |
+| play | serverbound | 0x18 | edit_book | EditBook | implemented | Book page/title edit and signing handled by SpecialItemsModule |
 | play | serverbound | 0x19 | query_entity_nbt | QueryEntityNbt | implemented | OP-gated entity/player NBT query answered by PlayHandler with NbtQueryResponse |
 | play | serverbound | 0x1a | use_entity | EntityInteract | partial | Optional living-entity right-click event with hand, native lpVec3 point and sneaking. Spawn-egg offspring and breeding can inherit farm models and sheep wool color. Other policies cover feeding, cow milk, default mooshroom stew, sheep shearing and two-handed dyeing; Other creature-specific feeding, taming, trading and mount actions remain open |
 | play | serverbound | 0x1b | generate_structure | — | unimplemented |  |
@@ -167,7 +167,7 @@ Behavior statuses are declared scope; only the corresponding tests establish the
 | play | clientbound | 0x26 | game_state_change | GameEvent | partial | Play and chunk bootstrap, first End exit credits, missing respawn bed notification, and optional per-instance rain toggles and rain/thunder levels; Other game event policies remain open |
 | play | clientbound | 0x27 | game_rule_values | GameRuleValues | implemented | Native editor values for exposed per-instance rules. |
 | play | clientbound | 0x28 | game_test_highlight_pos | — | unimplemented |  |
-| play | clientbound | 0x29 | open_horse_window | — | unimplemented |  |
+| play | clientbound | 0x29 | open_horse_window | OpenHorseWindow | implemented | Mount saddle/armor/chest inventory screen opened by TamingModule |
 | play | clientbound | 0x2a | hurt_animation | HurtAnimation | implemented | Directional HurtAnimation yaw toward damage source for both players and living entities |
 | play | clientbound | 0x2b | initialize_world_border | InitializeWorldBorder | implemented | Initialize the configured instance border on join, respawn and reset. Moving borders send the sampled size and remaining ticks; Requires WorldBorderModule to configure the instance |
 | play | clientbound | 0x2c | keep_alive | KeepAlive | transport | Play session, chunk and message transport; No automatic vanilla simulation or physical light calculation |
@@ -177,14 +177,14 @@ Behavior statuses are declared scope; only the corresponding tests establish the
 | play | clientbound | 0x30 | update_light | LightUpdate | partial | LightingModule: state dampening/emission, native face occlusion, coalesced updates to ACK-visible chunks; Bounded finite-halo recomputation; no native incremental light/ticket scheduler; new GUI validation pending |
 | play | clientbound | 0x31 | login | JoinGame | transport | Play session, registered instance keys, chunk and message transport; No automatic vanilla simulation or physical light calculation |
 | play | clientbound | 0x32 | low_disk_space_warning | — | unimplemented |  |
-| play | clientbound | 0x33 | map | — | unimplemented |  |
+| play | clientbound | 0x33 | map | ClientboundMapItemData | implemented | Map 128x128 pixel raster and player icon markers sent by SpecialItemsModule |
 | play | clientbound | 0x34 | trade_list | TradeList | implemented | Villager/Wandering Trader trade offer sync via TradingModule |
 | play | clientbound | 0x35 | rel_entity_move | EntityMove | partial | Optional ACK-view/instance player replication and bounded item entities; item stack/no-gravity metadata, relative/absolute motion and cleanup; No generic mob behavior, online skins or every metadata type; item physics is bounded and approximate |
 | play | clientbound | 0x36 | entity_move_look | EntityMoveLook | partial | PlayerVisibilityModule replication, Tab, pose/equipment/animation; Player entity subset; no generic mob simulation, online skins or every metadata type |
 | play | clientbound | 0x37 | move_minecart | — | unimplemented |  |
 | play | clientbound | 0x38 | entity_look | EntityLook | partial | PlayerVisibilityModule replication, Tab, pose/equipment/animation; Player entity subset; no generic mob simulation, online skins or every metadata type |
 | play | clientbound | 0x39 | vehicle_move | ClientboundVehicleMove | implemented | Server-authoritative vehicle position/rotation broadcast via VehiclesModule |
-| play | clientbound | 0x3a | open_book | OpenBook | codec_only | Written book screen trigger codec |
+| play | clientbound | 0x3a | open_book | OpenBook | implemented | Book reading UI trigger sent by SpecialItemsModule |
 | play | clientbound | 0x3b | open_window | OpenScreen | implemented | OpenScreen menus for chest/double chest/barrel/ender chest, workbench, furnace family, hopper, anvil, stonecutter, grindstone, smithing table and villager merchant; Enchanting, loom, brewing, beacon and lectern menus remain open |
 | play | clientbound | 0x3c | open_sign_entity | OpenSignEditor | implemented | Opens the chosen front or back editor after placement or interaction on a visible sign; Requires the optional signs module and player inventory |
 | play | clientbound | 0x3d | ping | PlayPing | codec_only | Play client ping codec |
@@ -226,7 +226,7 @@ Behavior statuses are declared scope; only the corresponding tests establish the
 | play | clientbound | 0x61 | spawn_position | SetSpawnPosition | partial | Optional vitality difficulty and current application spawn GlobalPos/yaw/pitch; Display/state transport; difficulty does not enable automatic survival simulation |
 | play | clientbound | 0x62 | scoreboard_display_objective | ScoreboardDisplayObjective | implemented | List, sidebar and below-name objective display slot selection via HudModule |
 | play | clientbound | 0x63 | entity_metadata | EntityMetadata | partial | Selected actor states including air, sleep, skeleton bow use, creeper fuse direction and charge, primed TNT fuse and block state, projectiles and farm variants; Other animal variants and farm sound variants remain open |
-| play | clientbound | 0x64 | attach_entity | AttachEntity | codec_only | Entity leash attach codec |
+| play | clientbound | 0x64 | attach_entity | AttachEntity | implemented | Entity leash attach/detach replication sent by SpecialItemsModule |
 | play | clientbound | 0x65 | entity_velocity | EntityVelocity | partial | Optional item/living physics and player impulse vectors with native gear resistance, shield collision/immunity ordering, PvP owner-only velocity and guarded tracker publication; Bounded basic item physics and client-controlled player motion; no complete vanilla velocity/movement solver |
 | play | clientbound | 0x66 | entity_equipment | EntityEquipment | partial | Player equipment and the optional skeleton bow, removed with its provider; Other mob loadouts and random gear remain open |
 | play | clientbound | 0x67 | experience | SetExperience | partial | Manual state, native float32 point gain, orb collection, Mending XP gear repair, and optional player death XP loss or retention; serialized HUD repair; Optional ore, unequipped adult/baby zombie, default adult farm-animal and breeding policies award XP; Other mob rewards remain open |

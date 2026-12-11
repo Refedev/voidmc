@@ -217,7 +217,7 @@ class LightningModule:
         players = []
         for player in world.players:
             if _ready(player, world) and player.game_mode != 3:
-                _, _, _, confirmed, _, watermark = player.chunk_view_token
+                _, _, _, confirmed, _, watermark = player.chunk_view_token[:6]
                 if confirmed is not None or watermark is not None:
                     players.append(player)
         return sorted(players, key=lambda player: player.entity_id)
@@ -353,6 +353,9 @@ class LightningModule:
                 creepers = getattr(provider, '_creepers', None)
                 if creepers is not None:
                     await creepers.charge(actor)
+                abilities = getattr(self.server, '_mob_abilities', None)
+                if abilities is not None and abilities._active:
+                    await abilities.on_lightning_strike(world, actor)
 
     def _on_chunk(self, event):
         world = event.instance

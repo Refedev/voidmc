@@ -18,7 +18,8 @@ from .player_impulse import PlayerImpulse
 from ..world.sweep import sweep_data,sweep_ready,sweep_base
 from ..world.fire import fire_data
 from ..world.melee import damage_scale
-from .attack_context import AttackWeapon
+from .attack_context import AttackWeapon, AttackBreach
+from ..game_data import game_data
 from .entities import LivingEntity
 from .block_rules import BlockInteractionRules,_Context,PlanRejected
 from .item_damage import ItemDamagePlan
@@ -111,6 +112,10 @@ class PlayerCombatModule:
                             for name in ('sharpness','smite','knockback')}
         self._sweeping_id=context.server.registries.index_of('minecraft:enchantment','minecraft:sweeping_edge')
         self._fire_id=context.server.registries.index_of('minecraft:enchantment','minecraft:fire_aspect')
+        self._mace_id=game_data().item_id('mace')
+        self._density_id=context.server.registries.index_of('minecraft:enchantment','minecraft:density')
+        self._breach_id=context.server.registries.index_of('minecraft:enchantment','minecraft:breach')
+        self._wind_burst_id=context.server.registries.index_of('minecraft:enchantment','minecraft:wind_burst')
         self._active=True;self.server=context.server;self.vitals._combat=self
         context.add_cleanup(self._clear)
         context.add_cleanup(provider.add_async_cleanup(context.aclose))
@@ -348,9 +353,10 @@ class PlayerCombatModule:
         for start in range(0,len(players),16):await asyncio.gather(*(self.vitals._send(p,packet) for p in players[start:start+16]))
 
     @staticmethod
-    def reduce_armor(damage,armor,toughness):
+    def reduce_armor(damage,armor,toughness,*,breach=0):
         reduction=min(20.,max(armor/5,armor-damage/(2+toughness/4)))
-        return damage*(1-reduction/25)
+        frac=(reduction/25)*max(0.,1.-.15*breach) if breach>0 else (reduction/25)
+        return damage*(1-frac)
 
     def _reachable(self,attacker,target):
         entity=self.entities is not None and self.entities.contains(target)
@@ -398,9 +404,23 @@ class PlayerCombatModule:
         critical=strong and not fighter.flying and critical_ready(signature[8],signature[3],signature[10],signature[9],signature[11],False,fighter.sprinting)
         profile=self._profile(item)
         if profile is None:return False
+        breach_lvl=wind_burst_lvl=density_lvl=0
+        if item is not None:
+            for eid,elvl in item.enchantments:
+                if eid==self._breach_id:breach_lvl=max(breach_lvl,elvl)
+                elif eid==self._density_id:density_lvl=max(density_lvl,elvl)
+                elif eid==self._wind_burst_id:wind_burst_lvl=max(wind_burst_lvl,elvl)
+        sg=getattr(self.server,'_special_gear',None)
+        gliding=sg is not None and sg._active and sg.is_fall_flying(attacker)
+        mace_fall=signature[8]
+        is_mace_smash=(item is not None and item.item_id==self._mace_id and mace_fall>1.5 and not gliding and not signature[3])
+        if is_mace_smash:critical=False
         enchanted,extra=self._apply_enchant(base,target,profile),profile[2]
         if sprint:extra=f32(extra+self._melee['sprint_knockback'])
         raw_amount,magic_bonus=attack_damage(base,enchanted,charge,critical)
+        if is_mace_smash:
+            smash_bonus=(4.*min(3.,mace_fall)+2.*min(5.,max(0.,mace_fall-3.))+max(0.,mace_fall-8.)+.5*density_lvl*mace_fall)
+            raw_amount=f32(raw_amount+smash_bonus)
         move_speed=self._move_speed(attacker)
         sweep=signature[6] is not None and sweep_ready(strong,critical,sprint,attacker.on_ground,signature[13],move_speed,item is not None and item.item_id in self._sweep['swords'])
         direction=extra_direction(attacker.rotation[0]);extra_steps=((direction,extra),) if extra else ()
@@ -412,7 +432,17 @@ class PlayerCombatModule:
         if extra and source_motion is not None and signature[6] is not None:
             state=signature[6];vx,vy,vz=state.velocity
             if vx or vz:source_plan=PlayerImpulse(source_motion,attacker,state,(vx*.6,vy,vz*.6),owner=False,trackers=False)
-        amount=raw_amount if armor_owner is not None else self.reduce_armor(raw_amount,*self.armor(defense))
+        if entity:
+            m_arm,m_tgh=0.,0.
+            abilities=getattr(self.server,'_mob_abilities',None)
+            if abilities is not None and abilities._active:
+                a0,t0=abilities.armor_of(target);m_arm+=a0;m_tgh+=t0
+            taming=getattr(self.server,'_taming',None)
+            if taming is not None and taming._active:
+                m_arm+=taming.mount_armor_points(target)
+            amount=self.reduce_armor(raw_amount,m_arm,m_tgh,breach=breach_lvl) if m_arm>0 else raw_amount
+        else:
+            amount=raw_amount if armor_owner is not None else self.reduce_armor(raw_amount,*self.armor(defense),breach=breach_lvl)
         fighter.busy=True;wear=None;did_commit=False;finished=False;result=False;fresh=False;stopped=False
         sweep_plan=None;did_sweep=False;sweep_error=None;burn=None
         fire=getattr(self.vitals,'_fire_service',None) if profile[4] else None
@@ -485,9 +515,29 @@ class PlayerCombatModule:
                     sweep_plan=(self._collect_sweep(attacker,target),after)
             kwargs={} if entity else dict(blocking_amount=raw_amount,
                                          impact_strength=None if self.knockback==.4 else self.knockback,impact_steps=extra_steps)
+            dmg_type='minecraft:mace_smash' if is_mace_smash else 'minecraft:player_attack'
             if sprint:await self._sound(attacker,'knockback')
-            result=await provider.damage(target,amount,damage_type='minecraft:player_attack',attacker=attacker,guard=guard,on_commit=committed,**kwargs)
+            with AttackBreach(breach_lvl):
+                result=await provider.damage(target,amount,damage_type=dmg_type,attacker=attacker,guard=guard,on_commit=committed,**kwargs)
             finished=True
+            if result and is_mace_smash and source_motion is not None:
+                source_motion.reset_fall_distance(attacker)
+                if wind_burst_lvl>0:
+                    bounce_vy=min(3.5,0.49*(1+wind_burst_lvl))
+                    await source_motion.set_velocity(attacker,(0.,bounce_vy,0.))
+                if self.entities is not None:
+                    tx,ty,tz=target.position
+                    for other in tuple(self.entities._entities.values()):
+                        if other.instance is not target.instance or other is target or other.dead:continue
+                        dx,dz=other.position[0]-tx,other.position[2]-tz
+                        d=math.hypot(dx,other.position[1]-ty,dz)
+                        if 0.01<d<=3.5 and target_physics is not None and target_physics.tracked(other):
+                            target_physics.knockback(other,(dx,dz),strength=max(0.2,0.7*(1.-d/3.5)))
+                sname='minecraft:item.mace.smash_ground_heavy' if mace_fall>5. else 'minecraft:item.mace.smash_ground'
+                snd=NamedSound(sname,7,target.position,1.,1.)
+                for p in tuple(target.instance.players):
+                    if p.connection.play_joined and not p.connection.closing and sum((a-b)**2 for a,b in zip(p.position,target.position))<16**2:
+                        await self.vitals._send(p,snd)
             if result and not entity and not native_impulse and self._active and self.vitals.can_act(target) and (self.knockback or extra):
                 x,_,z=attacker.position;tx,_,tz=target.position
                 dx,dz=tx-x,tz-z;length=math.hypot(dx,dz)

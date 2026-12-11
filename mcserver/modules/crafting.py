@@ -171,7 +171,9 @@ class CraftingModule:
     def _grid(plan,session):return tuple(plan.slots[1:10 if session is not None else 5])
 
     def _preview(self,plan,session):
-        match=self.recipes.match(self._grid(plan,session),3 if session is not None else 2)
+        special=getattr(self._context.server,'_special_items',None) if self._context is not None else None
+        allocator=special.allocate_zoomed_map if (special is not None and special._active) else None
+        match=self.recipes.match(self._grid(plan,session),3 if session is not None else 2,map_zoom_allocator=allocator)
         plan.slots[0]=match.recipe.result if match is not None else None
         return match
 
@@ -352,7 +354,7 @@ class CraftingModule:
         targets=range(10,46) if session is not None else range(9,45)
         for _ in range(limit):
             match=self._preview(plan,session)
-            if match is None or match.recipe.index!=first.recipe.index:break
+            if match is None or match.recipe.index!=first.recipe.index or (match.recipe.index<0 and match.recipe.result!=result):break
             if mode==0:
                 cursor=plan.cursor
                 if cursor is not None and (not result.same_item(cursor) or cursor.count+result.count>self.inventory.data.item_stacks[result.item_id]):break

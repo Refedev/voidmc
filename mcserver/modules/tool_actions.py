@@ -4,8 +4,9 @@ from __future__ import annotations
 import random
 
 from ..interaction_data import interaction_data
+from ..world.copper import prev_oxidation, unwax_state, wax_state
 from ..world.durability import damage_stack
-from .block_interaction import broadcast_block_sound
+from .block_interaction import broadcast_block_event, broadcast_block_sound
 from .block_rules import FACES, BlockPlan, _Context, offset
 from .inventory import copy_inventory
 
@@ -41,6 +42,7 @@ class ToolActionsModule:
         self.interactions = None
         self._flint = -1
         self._charge = -1
+        self._honeycomb = -1
         self._axes: frozenset[int] = frozenset()
         self._shovels: frozenset[int] = frozenset()
         self._unbreaking = -1
@@ -68,6 +70,7 @@ class ToolActionsModule:
 
         self._flint = _try_id("flint_and_steel") or -1
         self._charge = _try_id("fire_charge") or -1
+        self._honeycomb = _try_id("honeycomb") or -1
         self._axes = frozenset(i for n in _AXE_NAMES if (i := _try_id(n)) is not None)
         self._shovels = frozenset(i for n in _SHOVEL_NAMES if (i := _try_id(n)) is not None)
         self._unbreaking = server.registries.index_of("minecraft:enchantment", "minecraft:unbreaking")
@@ -163,22 +166,64 @@ class ToolActionsModule:
                 await broadcast_block_sound(world, adjacent, (sound, 8, 1.0, 1.0, 16.0))
             return True
 
-        # 2. Axe log/stem stripping
-        if item.item_id in self._axes and not bname.startswith("stripped_"):
-            stripped_block = self.interactions.by_name.get("stripped_" + bname)
-            if stripped_block is None:
+        # 2. Axe log/stem stripping, copper de-waxing & scraping
+        if item.item_id in self._axes:
+            if not bname.startswith("stripped_"):
+                stripped_block = self.interactions.by_name.get("stripped_" + bname)
+                if stripped_block is not None:
+                    props = block.properties(state)
+                    new_state = stripped_block.default
+                    if "axis" in props and stripped_block.has("axis"):
+                        new_state = stripped_block.state(new_state, axis=props["axis"])
+                    ctx = _Context(world)
+                    ctx.put(pos, new_state)
+                    plan = BlockPlan(ctx, "interact", (pos,))
+                    inv_plan = self._wear_tool(actions, inv, slot, item, mode)
+                    await actions._commit_item_plan(player, inv, plan, inv_plan, None, "axe_strip")
+                    if world.get_block(*pos) == new_state:
+                        await broadcast_block_sound(world, pos, ("minecraft:item.axe.strip", 8, 1.0, 1.0, 16.0))
+                    return True
+
+            unwax = unwax_state(state)
+            if unwax is not None:
+                ctx = _Context(world)
+                ctx.put(pos, unwax)
+                plan = BlockPlan(ctx, "interact", (pos,))
+                inv_plan = self._wear_tool(actions, inv, slot, item, mode)
+                await actions._commit_item_plan(player, inv, plan, inv_plan, None, "axe_wax_off")
+                if world.get_block(*pos) == unwax:
+                    await broadcast_block_sound(world, pos, ("minecraft:item.axe.wax_off", 8, 1.0, 1.0, 16.0))
+                    await broadcast_block_event(world, pos, 3004, 0)
+                return True
+
+            prev = prev_oxidation(state)
+            if prev is not None:
+                ctx = _Context(world)
+                ctx.put(pos, prev)
+                plan = BlockPlan(ctx, "interact", (pos,))
+                inv_plan = self._wear_tool(actions, inv, slot, item, mode)
+                await actions._commit_item_plan(player, inv, plan, inv_plan, None, "axe_scrape")
+                if world.get_block(*pos) == prev:
+                    await broadcast_block_sound(world, pos, ("minecraft:item.axe.scrape", 8, 1.0, 1.0, 16.0))
+                    await broadcast_block_event(world, pos, 3005, 0)
+                return True
+            return False
+
+        # 2b. Honeycomb copper waxing
+        if item.item_id == self._honeycomb:
+            waxed = wax_state(state)
+            if waxed is None:
                 return False
-            props = block.properties(state)
-            new_state = stripped_block.default
-            if "axis" in props and stripped_block.has("axis"):
-                new_state = stripped_block.state(new_state, axis=props["axis"])
             ctx = _Context(world)
-            ctx.put(pos, new_state)
+            ctx.put(pos, waxed)
             plan = BlockPlan(ctx, "interact", (pos,))
-            inv_plan = self._wear_tool(actions, inv, slot, item, mode)
-            await actions._commit_item_plan(player, inv, plan, inv_plan, None, "axe_strip")
-            if world.get_block(*pos) == new_state:
-                await broadcast_block_sound(world, pos, ("minecraft:item.axe.strip", 8, 1.0, 1.0, 16.0))
+            inv_plan = copy_inventory(inv)
+            if mode == 0:
+                inv_plan.slots[slot] = item.with_count(item.count - 1) if item.count > 1 else None
+            await actions._commit_item_plan(player, inv, plan, inv_plan, None, "wax_copper")
+            if world.get_block(*pos) == waxed:
+                await broadcast_block_sound(world, pos, ("minecraft:item.honeycomb.wax_on", 8, 1.0, 1.0, 16.0))
+                await broadcast_block_event(world, pos, 3003, 0)
             return True
 
         # 3. Shovel campfire extinguish & dirt path flattening

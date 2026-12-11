@@ -1,6 +1,7 @@
 """Small swept-AABB item motion; optional, bounded and separate from storage."""
 import math
 from ..interaction_data import interaction_data
+from .physics_blocks import block_friction, bubble_column_info, fluid_flow_vector, is_lava, is_water
 
 
 class ItemPhysics:
@@ -15,7 +16,7 @@ class ItemPhysics:
         value=cache.get(key)
         if value is None:
             value=instance.get_block(x,y,z)
-            if len(cache)<2048:cache[key]=value
+            if len(cache)<8192:cache[key]=value
         return value
 
     @staticmethod
@@ -44,17 +45,42 @@ class ItemPhysics:
 
     def move(self,instance,position,velocity,cache):
         x,y,z=position;vx,vy,vz=velocity;r=self.width/2
-        state=self.state(instance,math.floor(x),math.floor(y+self.height/2),math.floor(z),cache)
-        water=self.data.block(state).name=='water'
-        vy=(vy+.0005 if vy<.06 else vy) if water else max(-2.,vy-.04)
+        bx,by,bz=math.floor(x),math.floor(y+self.height/2),math.floor(z)
+        state=self.state(instance,bx,by,bz,cache) if abs(bx)<30000000 and abs(bz)<30000000 else 0
+        water=is_water(self.data,state)
+        lava=not water and is_lava(self.data,state)
+        if water:
+            fx,fy,fz=fluid_flow_vector(instance,bx,by,bz,'water',self.data,self.state,cache)
+            vx+=fx*.014;vy+=fy*.014;vz+=fz*.014
+            bubble=bubble_column_info(instance,bx,by,bz,self.data,self.state,cache)
+            if bubble is not None:
+                drag_down,at_surface=bubble
+                vy=max(-.9 if at_surface else -.3,vy-.03) if drag_down else min(1.8 if at_surface else .7,vy+(.1 if at_surface else .06))
+            elif vy<.06:
+                vy=min(.06,vy+.0005)
+        elif lava:
+            fx,fy,fz=fluid_flow_vector(instance,bx,by,bz,'lava',self.data,self.state,cache)
+            vx+=fx*.0023333333333333335;vy+=fy*.0023333333333333335;vz+=fz*.0023333333333333335
+            if vy<.06:vy=min(.06,vy+.0005)
+        else:
+            vy=max(-2.,vy-.04)
         point,clipped,grounded,blocked=self.clip(instance,position,(vx,vy,vz),cache)
         if blocked:return point,(0.,0.,0.),False,False
         vx=0. if abs(clipped[0]-vx)>1e-9 else vx
         vz=0. if abs(clipped[2]-vz)>1e-9 else vz
         if abs(clipped[1]-vy)>1e-9:vy=-vy*.5 if grounded and vy<-.08 else 0.
-        drag=.99 if water else (.588 if grounded else .98)
+        if water:
+            drag=.99
+        elif lava:
+            drag=.95
+        elif grounded:
+            gx,gy,gz=math.floor(point[0]),math.floor(point[1]-.2),math.floor(point[2])
+            below=self.state(instance,gx,gy,gz,cache) if abs(gx)<30000000 and abs(gz)<30000000 else 0
+            drag=block_friction(self.data,below,.6)*.98
+        else:
+            drag=.98
         vx*=drag;vz*=drag;vy*=.98
-        resting=grounded and max(abs(vx),abs(vy),abs(vz))<.005
+        resting=grounded and not water and not lava and max(abs(vx),abs(vy),abs(vz))<.005
         if resting:vx=vy=vz=0.
         return point,(vx,vy,vz),grounded,resting
 
