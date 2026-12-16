@@ -196,6 +196,19 @@ class PrecipitationTCPTests(unittest.IsolatedAsyncioTestCase):
         await self.client.barrier()
         return next(iter(self.world.players))
 
+    async def test_distance_change_reuses_known_cauldron_without_resending_chunks(self):
+        pos = (32, 63, 0)
+        self.world.set_block(*pos, self.blocks['cauldron'].default)
+        await self.weather.set_weather(self.world, 'rain', immediate=True)
+        player = await self.login()
+        self.assertTrue(player.has_chunk(2, 0))
+        self.assertNotIn(self.world, self.surface._schedules)
+        await self.server.set_simulation_distance(2)
+        self.assertEqual(self.surface._schedules[self.world].chunks, ((2, 0),))
+        await self.server.set_simulation_distance(1)
+        self.assertNotIn(self.world, self.surface.queue.pending)
+        self.assertTrue(player.has_chunk(2, 0))
+
     async def test_scheduled_rain_fills_an_acknowledged_cauldron(self):
         world = self.world
         pos = (0, 63, 0)

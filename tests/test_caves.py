@@ -2,6 +2,8 @@ from collections import deque
 import unittest
 
 from mcserver import LandscapeGenerator, Server
+from mcserver.game_data import game_data
+from mcserver.world import geology
 
 
 class CaveTests(unittest.TestCase):
@@ -10,20 +12,34 @@ class CaveTests(unittest.TestCase):
         self.world = Server().create_instance('caves', self.g)
         self.encoder = self.world.encoder
 
+    def test_packed_noise_rows_match_independent_point_samples(self):
+        from mcserver.world.caves import _fill_lattice_octave, _smooth_noise3
+        for seed, x, y, z in ((42, -16, -60, 0), (-73, -64, -8, -48),
+                               (1234567, 29999968, 168, -29999984)):
+            for sx, sy, salt in ((48, 24, 811), (20, 12, 823), (28, 16, 853),
+                                 (28, 16, 863), (16, 12, 877), (16, 12, 887)):
+                rows = _fill_lattice_octave(seed, x, y, z, 41, sx, sy, salt)
+                expected = [_smooth_noise3(seed, x+dx, y+dy, z+dz, sx, sy, salt)
+                            for dy in range(0, 164, 4) for dz in range(0, 20, 4)
+                            for dx in range(0, 20, 4)]
+                self.assertEqual(rows, expected)
+
     def test_surface_entrance_connects_to_deep_floor_and_exposed_ore(self):
-        # Seed 42, region (-5,4). Search the generated blocks without using
-        # the generator's tunnel descriptors to establish reachability.
-        chunks = {(x,z):self.g.generate(x-20,z+16,self.encoder)
+        # Seed 42, region (-2,4). The surface shaft drops to a landing at
+        # Y=30. Test walking from that landing, not the safety of the drop.
+        chunks = {(x,z):self.g.generate(x-8,z+16,self.encoder)
                   for x in range(4) for z in range(4)}
         def block(x,y,z):
             return chunks[x//16,z//16].get_block(x%16,y,z%16)
 
-        x,z = 56,31
-        y = self.g.height_at(x-320,z+256)
+        x,z = 36,33
+        y = self.g.height_at(x-128,z+256)
+        self.assertGreater(y,self.g.sea_level)
         self.assertEqual(block(x,y,z),0)
         while block(x,y-1,z) == 0:
             y -= 1
-        self.assertEqual(self.g.spawn(x-320,z+256),(x-319.5,y+1.,z+256.5))
+        self.assertEqual(y,30)
+        self.assertEqual(self.g.spawn(x-128,z+256),(x-127.5,y+1.,z+256.5))
         start = (x,y,z)
         queue, seen = deque([start]), {start}
         ore_ids = {v for k,v in self.g.geology.items() if k.endswith('_ore')}
@@ -64,6 +80,31 @@ class CaveTests(unittest.TestCase):
         self.assertTrue(any(y<10 for y in pairs))
         self.assertTrue(any(y>30 for y in pairs))
 
+    def test_bulk_rock_transitions_follow_point_samples_and_preserve_cave_voids(self):
+        for sea in (-48, -2, 0, 62, 287):
+            g = LandscapeGenerator(-834, sea_level=sea)
+            low = self.encoder.min_y
+            # Simulate pre-existing carved air and lava as well as untouched rock.
+            layer = (g.rock_boundary - low) // 16
+            base = bytearray(4096)
+            deep = {0: base}
+            if layer >= 0:
+                indices = deep.setdefault(layer, bytearray(4096))
+                indices[::8] = bytes((2, 3)) * 256
+            geology.blend_rock(g, -3, 2, low, deep, base, 1)
+            for i in range(5*256):
+                x, y, z = -48+(i&15), low+(i>>8), 32+((i>>4)&15)
+                self.assertEqual(base[i] == 1, g._hash(x,z,271+y) % 5 < low+5-y)
+            if layer >= 0:
+                for i in range(8*256):
+                    if not layer and base[i] == 1:
+                        continue
+                    x, y, z = -48+(i&15), g.rock_boundary+(i>>8), 32+((i>>4)&15)
+                    expected = 2 + ((i>>3)&1) if i%8 == 0 else 4 * geology.is_deepslate_at(g,x,y,z)
+                    self.assertEqual(indices[i], expected)
+            else:
+                self.assertEqual(set(deep), {0})
+
     def test_low_sea_level_preserves_bedrock_and_submerged_columns(self):
         g = LandscapeGenerator(42,sea_level=self.encoder.min_y+16)
         wet = 0
@@ -79,7 +120,10 @@ class CaveTests(unittest.TestCase):
                     for y in range(h-3,h+1):
                         self.assertNotEqual(chunk.get_block(x,y,z),0)
                     for y in range(h+1,g.sea_level+1):
-                        self.assertEqual(chunk.get_block(x,y,z),g.materials['water'])
+                        state = chunk.get_block(x,y,z)
+                        self.assertTrue(game_data().fluid(state))
+                        self.assertEqual(state, g.get_block(wx,y,wz,self.encoder))
+                    self.assertEqual(chunk.get_block(x,g.sea_level,z),g.materials['water'])
         self.assertGreater(wet,0)
 
     def test_chamber_minerals_match_sampling_and_keep_exposed_ores(self):
@@ -93,8 +137,11 @@ class CaveTests(unittest.TestCase):
                     for x in range(16):
                         value = chunk.get_block(x,y,z)
                         if value not in rocks:continue
-                        self.assertIn(solid.get_block(x,y,z),
-                                      (self.g.materials['stone'],self.g.geology['deepslate']))
+                        # Tuff pockets also occur independently of cave seams.
+                        host = solid.get_block(x,y,z)
+                        self.assertIn(host, (self.g.materials['stone'], self.g.geology['deepslate'],
+                                             self.g.geology['tuff']))
                         self.assertEqual(self.g.get_block(cx*16+x,y,cz*16+z,self.encoder),value)
-                        found.add(value)
+                        if host != value:
+                            found.add(value)
         self.assertTrue(found)

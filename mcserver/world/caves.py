@@ -2,9 +2,8 @@
 tunnels, frequent surface entrances, deep ravines, Y<=-55 lava lakes, lush/dripstone cave
 decorations, amethyst geodes, and abandoned mineshaft galleries.
 
-Uses fast 4x4x4 lattice trilinear interpolation with min/max corner culling so
-`generate()` stays fast (<2-3 ms/chunk) and `is_carved()` matches `get_block()`
-bit-for-bit across chunk boundaries.
+The bulk and single-block paths share the same four-block sampling grid
+and round after each axis (x, y, z).
 """
 from __future__ import annotations
 
@@ -91,7 +90,7 @@ def _hash3(seed: int, x: int, y: int, z: int, salt: int) -> int:
 
 
 def _smooth_noise3(seed: int, x: int, y: int, z: int, sx: int, sy: int, salt: int) -> int:
-    """Fast smoothstep-free integer trilinear 3D value noise in [0..1023]."""
+    """Smoothstep-weighted integer trilinear 3D value noise in [0..1023]."""
     gx, tx = divmod(x, sx)
     gy, ty = divmod(y, sy)
     gz, tz = divmod(z, sx)
@@ -139,6 +138,8 @@ def _cheese_density(seed: int, sea: int, vx: int, vy: int, vz: int) -> int:
     elif vy > sea - 24:  # above ~38
         penalty = (vy - (sea - 24)) * 14
     # Natural support pillars (high-frequency 2D-ish column noise)
+    if combined - 678 <= penalty:
+        return combined - 678 - penalty
     pillar = _smooth_noise3(seed, vx, vy >> 2, vz, 12, 16, 839)
     if pillar > 790:
         penalty += (pillar - 790) * 3
@@ -168,6 +169,9 @@ def _spaghetti_density(seed: int, sea: int, vx: int, vy: int, vz: int) -> int:
     return d1 if d1 >= d2 else d2
 
 
+# Neighbouring sparse queries share corners. Keys contain only integer
+# coordinates and world settings, never the generator or an instance.
+@lru_cache(maxsize=256)
 def _vertex_open(seed: int, sea: int, vx: int, vy: int, vz: int) -> int:
     ch = _cheese_density(seed, sea, vx, vy, vz)
     sp = _spaghetti_density(seed, sea, vx, vy, vz)
@@ -176,7 +180,7 @@ def _vertex_open(seed: int, sea: int, vx: int, vy: int, vz: int) -> int:
 
 def noise_carved_at(seed: int, sea: int, x: int, y: int, z: int) -> bool:
     """Exact point evaluation matching the 4x4x4 trilinear chunk carver."""
-    if y < sea - 122 or y > sea + 36:
+    if y < ((sea - 122) & ~3) or y > sea + 36:
         return False
     bx = x & ~3
     by = y & ~3
@@ -204,6 +208,9 @@ def noise_carved_at(seed: int, sea: int, x: int, y: int, z: int) -> bool:
     return (y0 * iz + y1 * tz) > 0
 
 
+_ROW_MASK = sum(1023 << (18 * i) for i in range(5))
+
+
 def _fill_lattice_octave(seed: int, x0: int, lo_y: int, z0: int, ny: int, sx: int, sy: int, salt: int) -> list[int]:
     """Evaluate a 3D smoothstep noise octave at all (5 * 5 * ny) 4-block vertices in bulk.
 
@@ -220,56 +227,34 @@ def _fill_lattice_octave(seed: int, x0: int, lo_y: int, z0: int, ny: int, sx: in
     gz_min, gz_max = az[0][0], az[4][0] + 1
     gy_min = lo_y // sy
     gy_max = (lo_y + ((ny - 1) << 2)) // sy + 1
-    nx_a = gx_max - gx_min + 1
     nz_a = gz_max - gz_min + 1
-    ny_a = gy_max - gy_min + 1
-    anchors = [0] * (ny_a * nz_a * nx_a)
-    for gy_i in range(ny_a):
-        agy = gy_min + gy_i
-        y_off = gy_i * nz_a * nx_a
-        for gz_i in range(nz_a):
-            agz = gz_min + gz_i
-            z_off = y_off + gz_i * nx_a
-            for gx_i in range(nx_a):
-                anchors[z_off + gx_i] = _hash3(seed, gx_min + gx_i, agy, agz, salt)
+    # Pack five X samples as separate 18-bit lanes. Each weighted sum
+    # is at most 1023 * 256, so it cannot carry into the next lane.
+    # Mask after each shift to match the scalar interpolator's truncation.
+    mask = _ROW_MASK
+    weights = [(gx - gx_min, 256 - u, u) for (gx, _), u in zip(ax, ux)]
+    rows = []
+    for gy in range(gy_min, gy_max + 1):
+        for gz in range(gz_min, gz_max + 1):
+            anchors = [_hash3(seed, gx, gy, gz, salt) for gx in range(gx_min, gx_max + 1)]
+            row = 0
+            for i, ix, u in weights:
+                row = (row << 18) | ((anchors[i] * ix + anchors[i + 1] * u) >> 8)
+            rows.append(row)
 
-    stride_y = nz_a * nx_a
-    out = [0] * (ny * 25)
+    z_weights = [(gz - gz_min, 256 - u, u) for (gz, _), u in zip(az, uz)]
+    out = []
     for gy in range(ny):
-        vy = lo_y + (gy << 2)
-        agy, ty = divmod(vy, sy)
+        agy, ty = divmod(lo_y + (gy << 2), sy)
         uy = (ty * ty * (3 * sy - 2 * ty) * 256) // sy3
         iy = 256 - uy
-        ay0 = (agy - gy_min) * stride_y
-        ay1 = ay0 + stride_y
-        out_base = gy * 25
-        for cz in range(5):
-            agz, _ = az[cz]
-            uzv = uz[cz]
-            izv = 256 - uzv
-            az0 = (agz - gz_min) * nx_a
-            az1 = az0 + nx_a
-            row = out_base + cz * 5
-            for cx in range(5):
-                agx, _ = ax[cx]
-                uxv = ux[cx]
-                ixv = 256 - uxv
-                ax0 = agx - gx_min
-                c000 = anchors[ay0 + az0 + ax0]
-                c100 = anchors[ay0 + az0 + ax0 + 1]
-                c010 = anchors[ay1 + az0 + ax0]
-                c110 = anchors[ay1 + az0 + ax0 + 1]
-                c001 = anchors[ay0 + az1 + ax0]
-                c101 = anchors[ay0 + az1 + ax0 + 1]
-                c011 = anchors[ay1 + az1 + ax0]
-                c111 = anchors[ay1 + az1 + ax0 + 1]
-                x00 = (c000 * ixv + c100 * uxv) >> 8
-                x10 = (c010 * ixv + c110 * uxv) >> 8
-                x01 = (c001 * ixv + c101 * uxv) >> 8
-                x11 = (c011 * ixv + c111 * uxv) >> 8
-                y0 = (x00 * iy + x10 * uy) >> 8
-                y1 = (x01 * iy + x11 * uy) >> 8
-                out[row + cx] = (y0 * izv + y1 * uzv) >> 8
+        start = (agy - gy_min) * nz_a
+        plane = [((rows[j] * iy + rows[j + nz_a] * uy) >> 8) & mask
+                 for j in range(start, start + nz_a)]
+        for i, iz, u in z_weights:
+            row = (plane[i] * iz + plane[i + 1] * u) >> 8
+            out.extend((row >> 72, (row >> 54) & 1023, (row >> 36) & 1023,
+                        (row >> 18) & 1023, row & 1023))
     return out
 
 
@@ -296,9 +281,6 @@ def noise_carve_spans(seed: int, sea: int, x0: int, z0: int, min_y: int, max_y: 
     low_lim, high_lim = sea - 108, sea - 24
     sp_lim = sea - 110
     cheese_fade = sea - 18
-    # Recompute pillar only at vy >> 2 accurately when needed or sample directly:
-    # Note: pillar uses vy >> 2, so match `_smooth_noise3(..., vy >> 2, ...)` when wy changes!
-    pillar_cache: dict[int, int] = {}
     for gy in range(ny):
         vy = lo_y + (gy << 2)
         base = gy * 25
@@ -317,7 +299,6 @@ def noise_carve_spans(seed: int, sea: int, x0: int, z0: int, min_y: int, max_y: 
         elif vy > high_lim:
             base_pen = (vy - high_lim) * 14
         py_shift = vy >> 2
-        # Evaluate pillar per vertex only when needed via small fast lookup
         for i25 in range(25):
             idx = base + i25
             ch = -512
@@ -443,16 +424,20 @@ class Passage:
     def contains(self, x, y, z):
         if y < self.lower or y > self.upper:
             return False
+        span = self.span_at(x, z)
+        return span is not None and span[0] <= y <= span[1]
+
+    def span_at(self, x, z):
         step, cross = (x, z) if self.along_x else (z, x)
         if not self.start <= step <= self.stop:
-            return False
+            return None
         center, height = self.axis(step)
         distance = abs(cross - center)
         profile = self.section(step)
         if distance >= len(profile):
-            return False
+            return None
         half = profile[distance]
-        return height - min(3, half) <= y <= height + half
+        return height - min(3, half), height + half
 
     def columns(self, x0, z0):
         along, across = (x0, z0) if self.along_x else (z0, x0)
@@ -510,9 +495,11 @@ class Ravine:
     def contains(self, x: int, y: int, z: int) -> bool:
         if y < self.bottom_y or y > self.top_y:
             return False
-        step, cross = (x, z) if self.along_x else (z, x)
-        span = self._span_at(step, cross)
+        span = self.span_at(x, z)
         return span is not None and span[0] <= y <= span[1]
+
+    def span_at(self, x, z):
+        return self._span_at(x, z) if self.along_x else self._span_at(z, x)
 
     def columns(self, x0: int, z0: int):
         along, across = (x0, z0) if self.along_x else (z0, x0)
@@ -549,7 +536,7 @@ class Cavern:
     rz: int
     pillars: tuple[tuple[int, int, int], ...]  # (px, pz, pr2)
 
-    def _span(self, x: int, z: int) -> tuple[int, int] | None:
+    def span_at(self, x: int, z: int) -> tuple[int, int] | None:
         dx = x - self.cx
         dz = z - self.cz
         if abs(dx) > self.rx or abs(dz) > self.rz:
@@ -575,13 +562,13 @@ class Cavern:
     def contains(self, x: int, y: int, z: int) -> bool:
         if y < self.cy - self.ry or y > self.cy + self.ry:
             return False
-        span = self._span(x, z)
+        span = self.span_at(x, z)
         return span is not None and span[0] <= y <= span[1]
 
     def columns(self, x0: int, z0: int):
         for z in range(max(z0, self.cz - self.rz), min(z0 + 15, self.cz + self.rz) + 1):
             for x in range(max(x0, self.cx - self.rx), min(x0 + 15, self.cx + self.rx) + 1):
-                span = self._span(x, z)
+                span = self.span_at(x, z)
                 if span is not None:
                     yield x - x0, z - z0, span[0], span[1]
 
@@ -792,7 +779,47 @@ def cave_biome_at(generator, x: int, z: int) -> int:
     return 2
 
 
-def decorate_chunk(generator, chunk, cx: int, cz: int, heights, carved_spans: dict[int, list[tuple[int, int]]]) -> None:
+def nearby_spans(generator, x, y, z, low, ground):
+    """Carve runs touching a block or its floor/ceiling, in stamping order."""
+    sea = generator.sea_level
+    top = ground if ground > sea + 2 else ground - 4
+    low += 1
+    if y - 1 > top:
+        return []
+    # Adjacent runs can share a solid ceiling/floor. Its previous decoration
+    # changes which later features can anchor here. Visit older runs first.
+    passages = []
+    probes = {y - 1, y, y + 1}
+    for passage in reversed(generator._region(x, z)):
+        span = passage.span_at(x % 64, z % 64)
+        if span is None:
+            continue
+        first, last = max(low, span[0]), min(top, span[1])
+        if first <= last and any(first <= p <= last for p in probes):
+            passages.append((first, last))
+            probes.update((first - 2, first - 1, last + 1, last + 2))
+
+    seed = generator.seed
+    spans = []
+    for probe in sorted(probes, reverse=True):
+        if not low <= probe <= top:
+            continue
+        if spans and probe >= spans[-1][0]:
+            continue
+        while probe >= low and noise_carved_at(seed, sea, x, probe, z):
+            first = last = probe
+            while first > low and noise_carved_at(seed, sea, x, first - 1, z):
+                first -= 1
+            while last < top and noise_carved_at(seed, sea, x, last + 1, z):
+                last += 1
+            spans.append((first, last))
+            probe = first - 2
+    spans.reverse()
+    spans.extend(reversed(passages))
+    return spans
+
+
+def decorate_chunk(generator, chunk, cx: int, cz: int, heights, carved_spans: dict[int, list[tuple[int, int]]], *, target=None) -> None:
     """Decorate carved caves with dripstone, lush moss/glow-berries/clay pools, glow lichen,
     amethyst geodes, and occasional abandoned mineshaft corridors.
     """
@@ -900,7 +927,7 @@ def decorate_chunk(generator, chunk, cx: int, cz: int, heights, carved_spans: di
         gcx = rad + 1 + ((gb >> 2) % max(1, 14 - 2 * rad))
         gcz = rad + 1 + ((gb >> 6) % max(1, 14 - 2 * rad))
         gcy = max(low + rad + 6, sea - 104 + ((gb >> 10) % 64))
-        if gcy + rad < min(heights) - 8:
+        if (target is None or (target[0] - gcx)**2 + (target[1] - gcz)**2 <= rad**2) and gcy + rad < min(heights) - 8:
             r2_out = rad * rad
             r2_mid = (rad - 1) * (rad - 1)
             r2_in = (rad - 2) * (rad - 2)
@@ -909,12 +936,12 @@ def decorate_chunk(generator, chunk, cx: int, cz: int, heights, carved_spans: di
                 if not low + 1 < wy < high:
                     continue
                 dy2 = dy * dy
-                for dz in range(-rad, rad + 1):
+                for dz in (range(-rad, rad + 1) if target is None else (target[1] - gcz,)):
                     dzy2 = dy2 + dz * dz
                     if dzy2 > r2_out:
                         continue
                     lz = gcz + dz
-                    for dx in range(-rad, rad + 1):
+                    for dx in (range(-rad, rad + 1) if target is None else (target[0] - gcx,)):
                         d2 = dzy2 + dx * dx
                         if d2 > r2_out:
                             continue
@@ -937,14 +964,16 @@ def decorate_chunk(generator, chunk, cx: int, cz: int, heights, carved_spans: di
     mb = generator._hash(rx, rz, 971)
     if mb % 6 == 0:
         my = max(lava_y + 10, sea - 84 + ((mb >> 4) % 44))
+        along_x = bool(mb & 1)
+        lane = 4 + ((mb >> 10) & 7)
+        if target is not None and abs(target[1 if along_x else 0] - lane) > 1:
+            return
         if my + 4 < min(heights) - 6:
-            along_x = bool(mb & 1)
-            lane = 4 + ((mb >> 10) & 7)  # 4..11 within the middle chunk
             lcx, lcz = cx & 3, cz & 3
             planks, fence, cobweb, torch = pal["oak_planks"], pal["oak_fence"], pal["cobweb"], pal["torch"]
             if (along_x and lcz == 1) or (not along_x and lcx == 1):
                 rail = pal["rail_ew"] if along_x else pal["rail_ns"]
-                for step in range(16):
+                for step in (range(16) if target is None else (target[0 if along_x else 1],)):
                     for off in (-1, 0, 1):
                         lx, lz = (step, lane + off) if along_x else (lane + off, step)
                         # Solid oak plank bridge if crossing a cavern chasm

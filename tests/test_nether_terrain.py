@@ -188,7 +188,7 @@ class NetherTerrainPortalTests(unittest.IsolatedAsyncioTestCase):
                 states = [world.get_block(*frame.cell(along,up,side*2)) for up in (-1,-2)]
                 self.assertTrue(any(interaction_data().supports(state,1) for state in states))
 
-    async def test_lava_ocean_with_no_footing_leaves_exit_unbuilt(self):
+    async def test_lava_ocean_without_footing_gets_a_supported_exit(self):
         server = Server()
         self.addAsyncCleanup(server.shutdown)
         source = server.create_instance('overworld')
@@ -200,8 +200,18 @@ class NetherTerrainPortalTests(unittest.IsolatedAsyncioTestCase):
         x,z = 174,-145
         self.assertTrue(all(g.portal_floor(x+dx,z+dz,world.encoder) is None
                             for dx in range(-16,17) for dz in range(-16,17)))
-        self.assertIsNone(await portals._build_exit(world,(x,75.,z),'x'))
-        self.assertEqual(world.modified_chunk_count,0)
+        frame = await portals._build_exit(world,(x,75.,z),'x')
+        self.assertIsNotNone(frame)
+        self.assertEqual(frame.base,(x,75,z))
+        for pos in frame.interior():
+            self.assertEqual(world.get_block(*pos),portals.geometry.states['x'])
+        for pos in frame.outline():
+            self.assertEqual(world.get_block(*pos),portals.geometry.obsidian)
+        for along in range(frame.width):
+            for side in (-1,1):
+                self.assertEqual(world.get_block(*frame.cell(along,-1,side)),portals.geometry.obsidian)
+                for up in range(frame.height):
+                    self.assertEqual(world.get_block(*frame.cell(along,up,side)),0)
 
 
 class NetherTerrainTCPTests(unittest.IsolatedAsyncioTestCase):

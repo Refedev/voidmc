@@ -491,7 +491,7 @@ class VitalsModule:
             raise ValueError('invalid respawn position/rotation')
         state.respawning=True
         if state.busy and state.idle is None:state.idle=asyncio.get_running_loop().create_future()
-        job=asyncio.create_task(self._respawn(player,state,p,rotation,self._epoch,target,position is None),name='respawn-'+str(player.entity_id))
+        job=asyncio.create_task(self._respawn(player,state,p,rotation,self._epoch,target,position is None and instance is None),name='respawn-'+str(player.entity_id))
         self._jobs[player]=job;return True
 
     async def _respawn(self,player,state,position,rotation,epoch,target,uses_default):

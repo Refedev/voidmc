@@ -1,4 +1,4 @@
-"""Build compact bed rules and packet fixtures from an installed Java 26.1 JAR."""
+"""Build compact bed and respawn anchor rules and packet fixtures from an installed Java 26.1 JAR."""
 import argparse
 import hashlib
 import json
@@ -32,13 +32,19 @@ def build(minecraft, java, reference, project):
         dimensions = {name: read('dimension_type/'+name) for name in
                       ('overworld','overworld_caves','the_nether','the_end')}
         rules = {'minecraft:'+name: dim['attributes']['minecraft:gameplay/bed_rule'] for name,dim in dimensions.items()}
+        anchor_worlds = ['minecraft:'+name for name,dim in dimensions.items()
+                         if dim['attributes']['minecraft:gameplay/respawn_anchor_works']]
+        assert anchor_worlds == ['minecraft:the_nether']
         assert {v['can_sleep'] for v in rules.values()} == {'when_dark','never'}
 
     exporter = project/'tools/ExportSleep.java'
-    run_probe(minecraft,java,reference,exporter)
+    # Java argument files may decode non-ASCII project paths incorrectly on Windows.
+    (reference/exporter.name).write_bytes(exporter.read_bytes())
+    run_probe(minecraft,java,reference,Path(exporter.name))
     path = reference/'native-sleep.json'
     native = json.loads(path.read_bytes())
     assert (len(native['stand_cases']),len(native['offsets']),len(native['quorum'])) == (64,8,36)
+    assert len(native['anchor_offsets']) == 25 and len(native['anchor_cases']) == 30
     blob = (reference/'bed-flags.bin').read_bytes()
     assert len(blob) == 14937
 
@@ -62,13 +68,14 @@ def build(minecraft, java, reference, project):
                    native_sha256=digest(path),flags_sha256=hashlib.sha256(blob).hexdigest(),
                    sky_sha256=hashlib.sha256(sky).hexdigest(),sources=hashes,packet_ids=packet_ids,
                    period=period,dawn=wake_mark,dark=[dark[0],dark[-1]+1],rules=rules,
+                   anchor_worlds=anchor_worlds,anchor_offsets=native['anchor_offsets'],
                    missing_reason=int(native['missing_hex'][:2],16))
     (project/'mcserver/data/sleep_flags.bin').write_bytes(blob)
     (project/'mcserver/data/sleep.json').write_text(json.dumps(runtime,indent=2)+'\n',encoding='utf-8')
-    fixture = {key:native[key] for key in ('sleeping','standing','wake_hex','missing_hex','bar_hex','stand_cases','quorum')}
+    fixture = {key:native[key] for key in ('sleeping','standing','wake_hex','missing_hex','bar_hex','stand_cases','quorum','anchor_cases')}
     fixture['native_sha256'] = runtime['native_sha256']
     (project/'tests/data/sleep_native.json').write_text(json.dumps(fixture,separators=(',',':'))+'\n',encoding='utf-8')
-    print(f"Verified 26.1 bed wire fields, 64 native standing cases and 36 quorum cases. Dark range {runtime['dark']}.")
+    print(f"Verified 26.1 bed wire fields, 64 bed, 30 anchor and 36 quorum cases. Dark range {runtime['dark']}.")
 
 
 if __name__ == '__main__':

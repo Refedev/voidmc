@@ -43,12 +43,13 @@ class EndGenerator:
     """Horizontal profiles, a walkable landing shore and sparse outer islands."""
     is_flat = False
     sea_level = 0
-    __slots__ = ('_seed','_palette','_codes','_shore_height','_spires')
+    __slots__ = ('_seed','_gateway_seed','_palette','_codes','_shore_height','_spires')
 
     def __init__(self,seed=42):
         if type(seed) is not int:
             raise ValueError('seed must be an integer')
         self._seed = seed&0xffffffff
+        self._gateway_seed = seed&0xffffffffffff  # Java Random uses 48 bits, terrain uses 32.
         self._palette,self._codes = _material_data()
         self._shore_height = self._column(64,0)[1]
         rows = []
@@ -72,6 +73,11 @@ class EndGenerator:
         value = (x*374761393+z*668265263+self.seed*1274126177+salt*1442695041)&0xffffffff
         value = ((value^(value>>13))*1274126177)&0xffffffff
         return value^(value>>16)
+
+    def island_center(self,gx,gz):
+        """Center of the primary island in an outer 96 by 96 cell."""
+        roll = self._hash(gx,gz,551)
+        return gx*96+40+(roll&15),gz*96+40+((roll>>4)&15)
 
     def _shape(self,x,z,wide,detail):
         radius_sq = x*x+z*z

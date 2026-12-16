@@ -16,11 +16,13 @@ from ..events import (
     PacketReceiveEvent,
     PlayerDeathEvent,
     PlayerLeaveEvent,
+    PlayerGameModeChangedEvent,
     PlayerPositionEvent,
     PlayerViewEvent,
     PlayerWorldResetEvent,
 )
 from ..interaction_data import interaction_data
+from ..world.light_data import light_data
 from ..potions import POTION_CONTENTS, plain_potion_id, potion_id, potion_payload, potion_registry
 from ..protocol import nbt
 from ..protocol.packets.effects import NamedSound
@@ -46,6 +48,8 @@ ENCHANTING_MENU_ID = 13
 LOOM_MENU_ID = 18
 CARTOGRAPHY_MENU_ID = 23
 
+# BeaconBlockEntity.BEACON_EFFECTS and BeaconScreen button tiers, 26.1.
+_BEACON_PRIMARY = (("speed", "haste"), ("resistance", "jump_boost"), ("strength",))
 _BEACON_BASES = frozenset((
     "iron_block",
     "gold_block",
@@ -73,7 +77,7 @@ class _BrewStand:
 class _BeaconData:
     primary: int | None = None
     secondary: int | None = None
-    tier: int = 0
+    tier: int = 0  # zero invalidates a cached, unobstructed pyramid
 
 
 @dataclass(slots=True, eq=False)
@@ -93,9 +97,10 @@ class _ExtraSession:
 
 
 class _ExtraPlan(InventoryClicks):
-    __slots__ = ("station_size", "output_slot", "slots", "cursor", "state", "drag", "drag_slots", "creative")
+    __slots__ = ("station_size", "output_slot", "payments", "slots", "cursor", "state", "drag", "drag_slots", "creative")
 
-    def __init__(self, session: _ExtraSession, *, output_slot: int = -1) -> None:
+    def __init__(self, session: _ExtraSession, *, output_slot: int = -1, payments=None) -> None:
+        self.payments = payments
         self.station_size = len(session.slots)
         self.output_slot = output_slot
         inv = session.inventory
@@ -112,6 +117,11 @@ class _ExtraPlan(InventoryClicks):
     def quick_move_targets(self, slot: int):
         if slot < self.station_size:
             return range(self.station_size + 35, self.station_size - 1, -1)
+        if self.payments is not None:
+            item = self.slots[slot]
+            if self.slots[0] is None and item.count == 1 and item.item_id in self.payments:
+                return (0,)
+            return range(28, 37) if slot < 28 else range(1, 28)
         limit = self.output_slot if self.output_slot >= 0 else self.station_size
         return range(limit)
 
@@ -119,6 +129,8 @@ class _ExtraPlan(InventoryClicks):
         return self.station_size + 36 if button == 40 else self.station_size + 27 + button
 
     def capacity(self, slot: int, item: ItemStack, data) -> int:
+        if slot == 0 and self.payments is not None:
+            return int(item.item_id in self.payments)
         if slot == self.output_slot:
             return 0
         return data.item_stacks[item.item_id]
@@ -139,12 +151,16 @@ class AdvancedWorkstationsModule:
         effects=None,
         brew_seconds: float = 20.0,
         max_stands: int = 256,
+        max_beacons: int = 128,
         max_screens: int = 256,
         auto_tick: bool = True,
         clock=time.monotonic,
         rng=None,
         write_timeout: float = 0.25,
     ) -> None:
+        if type(max_beacons) is not int or not 1 <= max_beacons <= 4096:
+            raise ValueError("max_beacons must be 1..4096")
+        self.max_beacons = max_beacons
         if type(max_stands) is not int or not 1 <= max_stands <= 4096:
             raise ValueError("max_stands must be 1..4096")
         if type(max_screens) is not int or not 1 <= max_screens <= 4096:
@@ -159,7 +175,7 @@ class AdvancedWorkstationsModule:
         self.clock = clock
         self.rng = random.Random() if rng is None else rng
         self.write_timeout = float(write_timeout)
-        self.queue = DeadlineQueue(self._tick, capacity=max_stands + 128, fanout=4, auto=auto_tick, clock=clock)
+        self.queue = DeadlineQueue(self._tick, capacity=max_stands + max_beacons, fanout=4, auto=auto_tick, clock=clock)
 
         self._context = None
         self._active = False
@@ -198,6 +214,8 @@ class AdvancedWorkstationsModule:
             raise ValueError("install matching PlayerInventoryModule first")
         if server.has_service("advanced_workstations"):
             raise ValueError("only one advanced_workstations module may be installed")
+        if self.effects is not None and (not self.effects._active or self.effects.server is not server):
+            raise ValueError("install matching StatusEffectsModule first")
         self._context = context
         self._active = True
         self._interactions = interaction_data()
@@ -222,6 +240,15 @@ class AdvancedWorkstationsModule:
         self._splash_id = _try_item("splash_potion")
         self._lingering_id = _try_item("lingering_potion")
         self._blaze_powder_id = _try_item("blaze_powder")
+        if self.effects is not None:
+            self._beacon_tiers = {self.effects.ids[name]: level
+                                  for level, names in enumerate(_BEACON_PRIMARY, 1) for name in names}
+            self._regen = self.effects.ids["regeneration"]
+            self._damp = light_data().properties
+            self._bedrock = self._interactions.by_name["bedrock"].default
+            context.add_cleanup(server.observe_block_commits(self._beacon_edits))
+            context.on(PlayerViewEvent, self._beacon_view)
+            context.on(PlayerGameModeChangedEvent, self._beacon_view)
         self._beacon_payments = frozenset(
             i for n in ("iron_ingot", "gold_ingot", "emerald", "diamond", "netherite_ingot") if (i := _try_item(n)) >= 0
         )
@@ -651,43 +678,144 @@ class AdvancedWorkstationsModule:
                 break
         return tier
 
+    def _beam_clear(self, world, pos):
+        # Inspect only populated sections in this column. Colored glass
+        # transmits the beam. Bedrock is the native opaque exception.
+        x, y, z = pos
+        cx, cz = x >> 4, z >> 4
+        blocks = world._modified.get((cx, cz))
+        if blocks is None:
+            # Read worker snapshots through the sampler, without rebuilding
+            # a mutable chunk on the event loop for a generated beacon.
+            for wy in range(y + 1, world.encoder.min_y + world.encoder.height):
+                state = world.get_block(x, wy, z)
+                if state != self._bedrock and self._damp[state] & 15 == 15:
+                    return False
+            return True
+        column = ((z & 15) << 4) | (x & 15)
+        for index, section in blocks._sections.items():
+            bottom = blocks.min_y + index * 16
+            if bottom + 15 <= y or not section.nonair:
+                continue
+            for ly in range(max(0, y + 1 - bottom), 16):
+                state = section.value((ly << 8) | column) >> 1
+                if state != self._bedrock and self._damp[state] & 15 == 15:
+                    return False
+        return True
+
+    def _beacon_watched(self, world, pos):
+        cx, cz = pos[0] >> 4, pos[2] >> 4
+        return self.effects._active and any(
+            player.instance is world and player.game_mode != 3 and not player.connection.closing
+            and player.has_chunk(cx, cz) for player in world.players)
+
+    def _arm_beacon(self, world, pos):
+        key = ("beacon", world, pos)
+        if not self._beacon_watched(world, pos):
+            self.queue.discard(key)
+        elif key not in self.queue.pending:
+            try:
+                self.queue.set(key, self.clock() + .05)
+            except MemoryError:
+                # A removed station can still occupy a running queue slot.
+                return
+
+    def _beacon_view(self, event):
+        if not self._beacons:
+            return
+        instance = event.player.instance
+        confirmed = event.confirmed if isinstance(event, PlayerViewEvent) else ()
+        for world, pos in self._beacons:
+            if world is instance and (not confirmed or (pos[0] >> 4, pos[2] >> 4) in confirmed):
+                self._arm_beacon(world, pos)
+
+    def _beacon_edits(self, world, changes, reset):
+        if not self._beacons:
+            return
+        if changes is None:
+            for owner, pos in tuple(self._beacons):
+                if owner is not world:
+                    continue
+                if reset is None or reset == (pos[0] >> 4, pos[2] >> 4):
+                    self._beacons.pop((owner, pos))
+                    self.queue.discard(("beacon", owner, pos))
+                elif abs(reset[0] - (pos[0] >> 4)) <= 1 and abs(reset[1] - (pos[2] >> 4)) <= 1:
+                    self._beacons[owner, pos].tier = 0
+                    self._arm_beacon(owner, pos)
+            return
+        for x, y, z, state in changes:
+            pos = x, y, z
+            if (world, pos) in self._beacons and self._interactions.block(state).name != "beacon":
+                self._beacons.pop((world, pos))
+                self.queue.discard(("beacon", world, pos))
+        # An obstructed beam or incomplete pyramid has no periodic work.
+        # Reconsider it after a change to its column or one of its layers.
+        for (owner, pos), data in self._beacons.items():
+            if owner is not world:
+                continue
+            bx, by, bz = pos
+            for x, y, z, _ in changes:
+                if (x == bx and z == bz and y > by or
+                        1 <= by - y <= 4 and max(abs(x - bx), abs(z - bz)) <= by - y):
+                    data.tier = 0
+                    self._arm_beacon(owner, pos)
+                    break
+
     async def _pulse_beacon(self, instance, pos: tuple[int, int, int]) -> None:
-        if not self._active or self._context is None or self._context.server.instances.get(instance.name) is not instance:
+        key = instance, pos
+        data = self._beacons.get(key)
+        if (not self._active or data is None or not self._beacon_watched(instance, pos)
+                or self._context.server.instances.get(instance.name) is not instance):
             return
         if self._interactions.block(instance.get_block(*pos)).name != "beacon":
-            self._beacons.pop((instance, pos), None)
+            self._beacons.pop(key, None)
             return
-        data = self._beacons.get((instance, pos))
-        if data is None or data.primary is None:
-            return
-        tier = self._beacon_tier(instance, pos)
-        data.tier = tier
-        if tier <= 0:
-            return
-        if self.effects is not None and self.effects._active:
-            reach = 10 + tier * 10
-            dur = (9 + tier * 2) * 20
-            amp = 1 if (tier >= 4 and data.secondary == data.primary) else 0
-            additions = [(data.primary, amp, dur, 5)]
-            if tier >= 4 and data.secondary is not None and data.secondary != data.primary:
-                additions.append((data.secondary, 0, dur, 5))
-            bx, by, bz = pos
-            for pl in tuple(instance.players):
-                if pl.instance is instance and pl.game_mode != 3 and self.effects.vitals.can_act(pl):
-                    px, py, pz = pl.position
-                    if abs(px - bx) <= reach and abs(pz - bz) <= reach and abs(py - by) <= reach + 256:
-                        batch = await self.effects.prepare(pl, tuple(additions))
-                        if batch is not None:
-                            try:
-                                if batch.valid():
-                                    batch.commit()
-                                    await batch.publish()
-                            finally:
-                                batch.abort()
-        try:
-            self.queue.set(("beacon", instance, pos), self.clock() + 4.0)
-        except RuntimeError:
-            pass
+        tier = data.tier
+        if not tier:
+            tier = self._beacon_tier(instance, pos)
+            if tier < self._beacon_tiers[data.primary] or not self._beam_clear(instance, pos):
+                return
+            data.tier = tier
+        # BeaconBlockEntity.applyEffects expands the block box upward by
+        # dimension height. Effect flags are ambient + particles + icon.
+        reach = 10 + tier * 10
+        duration = (9 + tier * 2) * 20
+        amplifier = int(tier == 4 and data.secondary == data.primary)
+        additions = ((data.primary, amplifier, duration, 7),)
+        if tier == 4 and data.secondary == self._regen:
+            additions += ((self._regen, 0, duration, 7),)
+        bx, by, bz = pos
+
+        def eligible(player):
+            if player.instance is not instance or player.game_mode == 3 or not self.effects.vitals.can_act(player):
+                return False
+            px, py, pz = player.position
+            return (bx - reach - .3 < px < bx + 1 + reach + .3 and
+                    bz - reach - .3 < pz < bz + 1 + reach + .3 and
+                    by - reach - 1.8 < py < by + 1 + reach + instance.encoder.height)
+
+        if ("beacon", instance, pos) not in self.queue.pending:
+            self.queue.set(("beacon", instance, pos), self.clock() + 4.)
+        for player in tuple(instance.players):
+            if self._beacons.get(key) is not data or not self._active:
+                return
+            if not eligible(player):
+                continue
+            try:
+                batch = await self.effects.prepare(player, additions)
+            except MemoryError:
+                continue
+            if batch is None:
+                continue
+            try:
+                if not batch.valid() or self._beacons.get(key) is not data or not eligible(player):
+                    continue
+                if data.tier != tier:
+                    return
+                batch.commit()
+                await batch.publish()
+            finally:
+                batch.abort()
 
     # ------------------------------------------------------------------ Cartography & Loom outputs
     def _cartography_output(self, slot0: ItemStack | None, slot1: ItemStack | None) -> ItemStack | None:
@@ -735,12 +863,11 @@ class AdvancedWorkstationsModule:
             await self._send(session.player, WindowProperty(session.window, 1, session.stand.fuel))
         elif session.kind == "beacon":
             bdata = self._beacons.get((session.instance, session.position))
-            tier = self._beacon_tier(session.instance, session.position)
-            if bdata is not None:
-                bdata.tier = tier
+            tier = bdata.tier if bdata and bdata.tier else self._beacon_tier(session.instance, session.position)
             await self._send(session.player, WindowProperty(session.window, 0, tier))
-            await self._send(session.player, WindowProperty(session.window, 1, bdata.primary if bdata and bdata.primary is not None else -1))
-            await self._send(session.player, WindowProperty(session.window, 2, bdata.secondary if bdata and bdata.secondary is not None else -1))
+            # BeaconMenu.encodeEffect uses zero for no selection.
+            for index, effect in enumerate((bdata.primary, bdata.secondary) if bdata else (None, None), 1):
+                await self._send(session.player, WindowProperty(session.window, index, 0 if effect is None else effect + 1))
 
         wire_slots = (*slots, *inv.slots[9:45])
         await self._send(
@@ -858,7 +985,8 @@ class AdvancedWorkstationsModule:
             return
 
         player, inv = session.player, session.inventory
-        plan = _ExtraPlan(session, output_slot=out_slot)
+        plan = _ExtraPlan(session, output_slot=out_slot,
+                          payments=self._beacon_payments if session.kind == "beacon" else None)
         drops: list[ItemStack] = []
         before = snapshot(inv)
         if not plan.click(packet.slot, packet.button, packet.mode, self.inventory.data, drops=drops):
@@ -992,19 +1120,27 @@ class AdvancedWorkstationsModule:
             if packet.window == session.window:
                 await self._enchant_click(session, packet.button)
         elif isinstance(packet, SetBeaconEffect) and session.kind == "beacon":
-            tier = self._beacon_tier(session.instance, session.position)
+            key = session.instance, session.position
             pay = session.slots[0]
-            if tier <= 0 or (player.game_mode != 1 and (pay is None or pay.item_id not in self._beacon_payments)):
+            primary, secondary = packet.primary_effect, packet.secondary_effect
+            tier = self._beacon_tier(*key)
+            if (self.effects is None or not self.effects._active or pay is None
+                    or pay.item_id not in self._beacon_payments or pay.count != 1
+                    or self._beacon_tiers.get(primary, 5) > tier
+                    or secondary is not None and (tier != 4 or secondary not in (primary, self._regen))
+                    or key not in self._beacons and len(self._beacons) >= self.max_beacons
+                    or not self._beam_clear(*key)):
+                await self._sync_session(session)
                 return
-            if player.game_mode != 1 and pay is not None:
-                session.slots[0] = pay.with_count(pay.count - 1) if pay.count > 1 else None
-            self._beacons[(session.instance, session.position)] = _BeaconData(
-                primary=packet.primary_effect,
-                secondary=packet.secondary_effect if tier >= 4 else None,
-                tier=tier,
-            )
+            try:
+                self.queue.set(("beacon", *key), self.clock() + 4.)
+            except MemoryError:
+                await self._sync_session(session)
+                return
+            session.slots[0] = None
+            self._beacons[key] = _BeaconData(primary, secondary, tier)
+            await self._pulse_beacon(*key)
             await self._sync_session(session)
-            await self._pulse_beacon(session.instance, session.position)
 
     async def on_screen(self, event: InventoryScreenEvent) -> None:
         if event.owner is not self:
@@ -1020,6 +1156,7 @@ class AdvancedWorkstationsModule:
 
     async def on_leave(self, event: PlayerLeaveEvent) -> None:
         self._ench_seeds.pop(event.player, None)
+        self._beacon_view(event)
         await self.close_player(event.player, send=False)
 
     async def on_view(self, event) -> None:

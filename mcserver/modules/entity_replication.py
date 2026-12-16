@@ -139,6 +139,9 @@ class EntityReplication:
             if not viewer.seen:self._viewers.pop(player,None)
 
     async def refresh(self,*,instance=None):
+        gateways=getattr(self.server,'_gateway_contacts',None)
+        if gateways is not None and gateways._pending:
+            await gateways.flush(self,instance)
         selections={};snapshots=_Snapshots(self.max_items)
         players=set(self._viewers)
         if self.server is not None:

@@ -13,22 +13,27 @@ import asyncio
 from collections import OrderedDict
 import concurrent.futures
 from dataclasses import dataclass
+from functools import lru_cache
 import os
 from pathlib import Path
 import sys
 import threading
+from types import SimpleNamespace
 import zlib
 
 from .protocol.buffer import PacketWriter, encode_varint
 
 _HAS_INTERP_POOL = hasattr(concurrent.futures, "InterpreterPoolExecutor")
 
-# Per-thread (and therefore per-subinterpreter) cached state: also safe on free-threaded Python.
-_TLS = threading.local()
-_DATA_LOCK = threading.Lock()
-_REGISTRIES: dict[str, object] = {}
-_ENCODERS: dict[tuple[str, str, str], object] = {}
-_LIGHT_DATA = None
+# Thread pools share modules, so their mutable caches must remain thread-local.
+_worker_state = threading.local()
+
+
+def _init_chunk_interpreter() -> None:
+    # InterpreterPoolExecutor runs one job at a time per isolated interpreter.
+    # Its thread-local state may be reset between calls, unlike module globals.
+    global _worker_state
+    _worker_state = SimpleNamespace()
 
 
 def _is_gil_enabled() -> bool:
@@ -41,35 +46,28 @@ def _is_gil_enabled() -> bool:
         return True
 
 
+@lru_cache(maxsize=4)
+def _registry(data_dir):
+    from .registry import RegistryManager
+    return RegistryManager(Path(data_dir))
+
+
+@lru_cache(maxsize=16)
+def _encoder(enc_spec_or_dir, dimension, biome):
+    from .world.encoding import ChunkEncoder
+    if isinstance(enc_spec_or_dir, tuple):
+        # A dimension name alone cannot distinguish custom heights or biome IDs.
+        return ChunkEncoder.from_spec(enc_spec_or_dir)
+    return ChunkEncoder(_registry(enc_spec_or_dir), dimension, biome)
+
+
 def _interp_context(spec: tuple):
     """Return (encoder, generator) cached for the current worker thread/interpreter."""
     kind, enc_spec_or_dir, dimension, biome, *params = spec
-    if isinstance(enc_spec_or_dir, tuple):
-        enc_key = (enc_spec_or_dir[0], enc_spec_or_dir[3])
-        encoder = _ENCODERS.get(enc_key)
-        if encoder is None:
-            with _DATA_LOCK:
-                encoder = _ENCODERS.get(enc_key)
-                if encoder is None:
-                    from .world.encoding import ChunkEncoder
-                    encoder = _ENCODERS[enc_key] = ChunkEncoder.from_spec(enc_spec_or_dir)
-    else:
-        enc_key = (enc_spec_or_dir, dimension, biome)
-        encoder = _ENCODERS.get(enc_key)
-        if encoder is None:
-            with _DATA_LOCK:
-                encoder = _ENCODERS.get(enc_key)
-                if encoder is None:
-                    reg = _REGISTRIES.get(enc_spec_or_dir)
-                    if reg is None:
-                        from .registry import RegistryManager
-                        reg = _REGISTRIES[enc_spec_or_dir] = RegistryManager(Path(enc_spec_or_dir))
-                    from .world.encoding import ChunkEncoder
-                    encoder = _ENCODERS[enc_key] = ChunkEncoder(reg, dimension, biome)
-
-    generators = getattr(_TLS, "generators", None)
+    encoder = _encoder(enc_spec_or_dir, dimension, biome)
+    generators = getattr(_worker_state, "generators", None)
     if generators is None:
-        generators = _TLS.generators = {}
+        generators = _worker_state.generators = {}
     generator = generators.get(spec)
     if generator is None:
         if kind == "landscape":
@@ -113,24 +111,16 @@ def _interp_context(spec: tuple):
 
 
 def _interp_light(max_cells: int):
-    global _LIGHT_DATA
-    if _LIGHT_DATA is None:
-        with _DATA_LOCK:
-            if _LIGHT_DATA is None:
-                from .world.light_data import light_data
-                _LIGHT_DATA = light_data()
-    engines = getattr(_TLS, "engines", None)
-    if engines is None:
-        engines = _TLS.engines = {}
-    engine = engines.get(max_cells)
-    if engine is None:
+    engine = getattr(_worker_state, "engine", None)
+    if engine is None or engine.max_cells != max_cells:
+        from .world.light_data import light_data
         from .world.lighting import LightEngine
-        engine = engines[max_cells] = LightEngine(_LIGHT_DATA, max_cells=max_cells)
-    prep_cache = getattr(_TLS, "prepared", None)
+        engine = _worker_state.engine = LightEngine(light_data(), max_cells=max_cells)
+    prep_cache = getattr(_worker_state, "prepared", None)
     if prep_cache is None:
         from .cache import ByteCache
-        prep_cache = _TLS.prepared = ByteCache(3 * 1024 * 1024, 96)
-    return _LIGHT_DATA, engine, prep_cache
+        prep_cache = _worker_state.prepared = ByteCache(3 * 1024 * 1024, 96)
+    return engine.data, engine, prep_cache
 
 
 def _build_raw_group(spec: tuple, coords: tuple[tuple[int, int], ...]) -> tuple:
@@ -313,9 +303,10 @@ def resolve_worker_layout(cfg) -> WorkerLayout:
     cpu_count = os.cpu_count() or 1
     cores = cpu_count if cfg.worker_cores == 0 else cfg.worker_cores
 
+    # Single-core mode takes precedence over the preset's pool sizes.
     if cores == 1:
-        auto_net = auto_phys = auto_chunk = 0
-    elif cores <= 3:
+        return WorkerLayout(cpu_count, cores, 0, 0, 0, "inline")
+    if cores <= 3:
         auto_net = 1
         auto_phys = 1
         auto_chunk = 1
@@ -400,7 +391,9 @@ class ServerWorkers:
         if pool is None:
             w = self.layout.chunk_workers
             if self.layout.chunk_backend == "subinterpreters":
-                pool = concurrent.futures.InterpreterPoolExecutor(max_workers=w)
+                pool = concurrent.futures.InterpreterPoolExecutor(
+                    max_workers=w, initializer=_init_chunk_interpreter,
+                )
             else:
                 pool = concurrent.futures.ThreadPoolExecutor(
                     max_workers=w, thread_name_prefix="voidmc-chunk"
@@ -435,6 +428,8 @@ class ServerWorkers:
     async def build_raw_chunks(self, spec: tuple, coords: list[tuple[int, int]]) -> list[tuple[int, int, bytes]]:
         if not coords:
             return []
+        if self.layout.chunk_backend == "inline" and not self._closed:
+            return list(_build_raw_group(spec, tuple(coords)))
         pool = self._get_chunk_pool()
         loop = asyncio.get_running_loop()
         groups = group_chunk_coords(coords, self.layout.chunk_workers, max_group=4)
@@ -455,6 +450,8 @@ class ServerWorkers:
     ) -> list[tuple[int, int, bytes, bytes, bytes]]:
         if not coords:
             return []
+        if self.layout.chunk_backend == "inline" and not self._closed:
+            return list(_build_lit_group(spec, tuple(coords), max_cells))
         pool = self._get_chunk_pool()
         loop = asyncio.get_running_loop()
         groups = group_chunk_coords(coords, self.layout.chunk_workers, max_group=4)

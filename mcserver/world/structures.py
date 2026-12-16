@@ -11,6 +11,8 @@ from functools import lru_cache
 import math
 
 from ..interaction_data import interaction_data
+from .structure_blocks import StructureBlocks
+from .end_portal import EndPortalSquare
 from .classic_structures import (
     DUNGEON_REGION_CHUNKS,
     OCEAN_REGION_CHUNKS,
@@ -690,8 +692,7 @@ def _build_village(sx: int, sy: int, sz: int, kind: int, sea_level: int, h_val: 
         kind="village",
         center=(sx, sy + 1, sz),
         bbox=bbox,
-        blocks=out,
-        fluids=frozenset(fluids),
+        blocks=StructureBlocks(out, fluids),
         spawns=tuple(spawns),
         chests=tuple(chests),
     )
@@ -770,8 +771,7 @@ def _region_structure(seed: int, sea_level: int, caves: bool, rx: int, rz: int, 
         kind=skind,
         center=(sx, h + 1, sz),
         bbox=(min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)),
-        blocks=out,
-        fluids=frozenset(fluids),
+        blocks=StructureBlocks(out, fluids),
         spawns=tuple(spawns),
         chests=(),
     )
@@ -784,13 +784,21 @@ def _get(gen, rx: int, rz: int) -> StructureInfo | None:
 # ---------------------------------------------------------------------
 # Underground Strongholds (Ring 1: 3 at r=640..960, Ring 2: 6 at r=1600..2200)
 # ---------------------------------------------------------------------
+_STRONGHOLD_RINGS = ((3, 640, 960, 0x7310), (6, 1600, 2200, 0x9E42))
+# Conservative inner square, accounting for rounding and the bounding boxes.
+_STRONGHOLD_CLEAR = math.floor(min(r[1] for r in _STRONGHOLD_RINGS) / math.sqrt(2)) - 19
+
+
+def _portal_center(sx, sy, sz):
+    return sx + 11, sy + 3, sz
+
+
 @lru_cache(maxsize=16)
 def _stronghold_centers(seed: int) -> tuple[tuple[int, int, int, int, int, int, int, int], ...]:
     """Return compact bounding metadata `(bx0, bz0, bx1, bz1, idx, sx, sy, sz)` for 9 seeded strongholds."""
-    rings = ((3, 640, 960, 0x7310), (6, 1600, 2200, 0x9E42))
     out = []
     idx = 0
-    for count, rmin, rmax, salt in rings:
+    for count, rmin, rmax, salt in _STRONGHOLD_RINGS:
         angle0 = ((_splitmix64(seed ^ salt) & 0xFFFF) / 65536.0) * math.tau
         for i in range(count):
             h = _splitmix64(seed ^ salt ^ (i * 0x9E3779B1))
@@ -855,7 +863,7 @@ def _build_stronghold(seed: int, idx: int, sx: int, sy: int, sz: int) -> Structu
         for dy in (1, 2, 3):
             out[(sx + 4, sy + dy, sz + dz)] = p["air"]
     # Steps leading up toward the 3x3 portal dais (center at sx+11, sy+3, sz)
-    px, py, pz = sx + 11, sy + 3, sz
+    px, py, pz = _portal_center(sx, sy, sz)
     for dx in (-1, 0, 1):
         for dz in (-1, 0, 1):
             out[(px + dx, sy + 1, pz + dz)] = p["lava"]
@@ -875,19 +883,12 @@ def _build_stronghold(seed: int, idx: int, sx: int, sy: int, sz: int) -> Structu
 
     # 12 End Portal Frames oriented strictly inward matching end_portal.py
     h_base = _splitmix64(seed ^ (idx * 0x55AA55AA))
-    frame_idx = 0
-    frame_ring = []
-    for step in (-1, 0, 1):
-        frame_ring.append((px + step, py, pz - 2, "s"))
-        frame_ring.append((px + step, py, pz + 2, "n"))
-        frame_ring.append((px - 2, py, pz + step, "e"))
-        frame_ring.append((px + 2, py, pz + step, "w"))
-    for fx, fy, fz, fdir in frame_ring:
+    for frame_idx, ((fx, fy, fz), direction) in enumerate(EndPortalSquare((px, py, pz)).frame()):
+        fdir = direction[0]
         has_eye = ((h_base >> (frame_idx * 4)) & 15) == 0
         out[(fx, fy, fz)] = p[f"epf_{fdir}{'1' if has_eye else '0'}"]
         out[(fx, fy - 1, fz)] = p["stone_bricks"]
         out[(fx, fy - 2, fz)] = p["stone_bricks"]
-        frame_idx += 1
 
     # Decorative iron-bar grates on portal room side walls
     for dz in (-2, 0, 2):
@@ -939,26 +940,21 @@ def _build_stronghold(seed: int, idx: int, sx: int, sy: int, sz: int) -> Structu
 
     return StructureInfo(
         kind="stronghold",
-        center=(px, sy + 2, pz),
+        center=(px, py, pz),
         bbox=(sx - 16, sy, sz - 14, sx + 16, sy + 6, sz + 14),
-        blocks=out,
-        fluids=frozenset(fluids),
+        blocks=StructureBlocks(out, fluids),
         spawns=tuple(spawns),
         chests=tuple(chests),
         spawners=tuple(spawners),
     )
 
 
-def _overlapping_strongholds(gen, x0: int, z0: int, x1: int, z1: int) -> tuple[StructureInfo, ...]:
-    if not getattr(gen, "structures", False):
-        return ()
-    if max(abs(x0), abs(x1)) < 1150 and max(abs(z0), abs(z1)) < 1150:
-        return ()
-    hits = []
-    for bx0, bz0, bx1, bz1, idx, sx, sy, sz in _stronghold_centers(gen.seed):
+def _add_strongholds(hits, seed, x0, z0, x1, z1):
+    if max(abs(x0), abs(x1), abs(z0), abs(z1)) < _STRONGHOLD_CLEAR:
+        return
+    for bx0, bz0, bx1, bz1, idx, sx, sy, sz in _stronghold_centers(seed):
         if bx1 >= x0 and bx0 <= x1 and bz1 >= z0 and bz0 <= z1:
-            hits.append(_build_stronghold(gen.seed, idx, sx, sy, sz))
-    return tuple(hits)
+            hits.append(_build_stronghold(seed, idx, sx, sy, sz))
 
 
 def _get_ocean(gen, rx: int, rz: int) -> StructureInfo | None:
@@ -988,10 +984,7 @@ def _chunk_structures_cached(
             bx0, _, bz0, bx1, _, bz1 = entry.bbox
             if bx1 >= x0 and bx0 <= x1 and bz1 >= z0 and bz0 <= z1:
                 hits.append(entry)
-    if max(abs(x0), abs(x1)) >= 1150 or max(abs(z0), abs(z1)) >= 1150:
-        for bx0, bz0, bx1, bz1, idx, sx, sy, sz in _stronghold_centers(seed):
-            if bx1 >= x0 and bx0 <= x1 and bz1 >= z0 and bz0 <= z1:
-                hits.append(_build_stronghold(seed, idx, sx, sy, sz))
+    _add_strongholds(hits, seed, x0, z0, x1, z1)
     return tuple(hits)
 
 
@@ -1003,7 +996,8 @@ def _structures_for_chunk(gen, cx: int, cz: int) -> tuple[StructureInfo, ...]:
 
 def block_at(gen, x: int, y: int, z: int) -> int | None:
     """Return exact structure block state (or None if outside any structure)."""
-    for entry in _structures_for_chunk(gen, x // 16, z // 16):
+    # The last stamped structure wins, just as it does in decorate_chunk.
+    for entry in reversed(_structures_for_chunk(gen, x // 16, z // 16)):
         bx0, by0, bz0, bx1, by1, bz1 = entry.bbox
         if bx0 <= x <= bx1 and by0 <= y <= by1 and bz0 <= z <= bz1:
             hit = entry.blocks.get((x, y, z))
@@ -1014,15 +1008,8 @@ def block_at(gen, x: int, y: int, z: int) -> int | None:
 
 def decorate_chunk(gen, chunk, cx: int, cz: int) -> None:
     """Stamp any deterministic structure intersecting chunk `(cx, cz)`."""
-    x0, z0 = cx * 16, cz * 16
-    x1, z1 = x0 + 15, z0 + 15
-    low, high = chunk.min_y + 1, chunk.min_y + chunk.height - 1
-
     for entry in _structures_for_chunk(gen, cx, cz):
-        fluids = entry.fluids
-        for (wx, wy, wz), state in entry.blocks.items():
-            if x0 <= wx <= x1 and z0 <= wz <= z1 and low <= wy <= high:
-                chunk.set_block(wx - x0, wy, wz - z0, state, fluid=(wx, wy, wz) in fluids)
+        entry.blocks.stamp(chunk, cx, cz)
 
 
 def spawns_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str, str | None], ...]:
@@ -1068,7 +1055,7 @@ def nearest_structure(
     best_d2 = 1 << 60
     if kind in (None, "stronghold"):
         for _, _, _, _, idx, sx, sy, sz in _stronghold_centers(gen.seed):
-            px, py, pz = sx + 11, sy + 2, sz  # Portal room center
+            px, py, pz = _portal_center(sx, sy, sz)
             d2 = (px - x) ** 2 + (pz - z) ** 2
             if d2 < best_d2:
                 best_d2 = d2

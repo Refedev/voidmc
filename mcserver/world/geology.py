@@ -7,7 +7,10 @@ geological pockets. Deterministic per chunk and shared with scalar `state_at`.
 """
 from __future__ import annotations
 
+from array import array
+from bisect import bisect_left
 from functools import lru_cache
+import sys
 
 from ..interaction_data import interaction_data
 
@@ -164,41 +167,107 @@ def _chunk_veins(generator, cx: int, cz: int, min_y: int, max_y: int, *, biome_h
                 yield x0 + lx, wy, z0 + lz, "gold", variants[(bits >> 28) & 3], False
 
 
-def state_at(generator, x: int, y: int, z: int) -> int:
-    """Scalar block lookup consistent with `decorate()` for underground stone/deepslate."""
-    deep = is_deepslate_at(generator, x, y, z)
-    table = generator.geology
-    result = table["deepslate"] if deep else generator.materials["stone"]
+def _mineral_index(generator, cx, cz, low, high):
+    '''Sorted (local position, state) words for sparse queries, never a block array.'''
+    cache = generator._samples
+    key = ('minerals', cx, cz, low, high)
+    if cache is not None:
+        index = cache.get(key)
+        if index is not None:
+            return index
+
     extra = _extra_states()
-    cx0, cz0 = x // 16, z // 16
-    min_y = generator.rock_boundary - 64
-    max_y = generator.sea_level + 66
-
-    # Check rock pockets in this chunk
-    for salt, rname, count, lo_y, hi_y in _ROCK_POCKETS:
-        if not lo_y - 1 <= y <= hi_y + 1:
+    rocks = {}
+    for salt, name, count, lo_y, hi_y in _ROCK_POCKETS:
+        lo, hi = max(low + 3, lo_y), min(high, hi_y)
+        if lo > hi:
             continue
-        variants = _SHAPES["pocket"]
-        for idx in range(count):
-            bits = generator._hash(cx0 * 37 + idx, cz0 * 19 + salt, salt + idx * 7)
-            px = cx0 * 16 + (bits & 15)
-            pz = cz0 * 16 + ((bits >> 4) & 15)
-            py = _pick_y(bits, lo_y, hi_y, None)
-            if abs(py - y) <= 1 and abs(px - x) <= 2 and abs(pz - z) <= 2:
-                if (x - px, y - py, z - pz) in variants[(bits >> 28) & 3]:
-                    result = extra[rname]
+        for i in range(count):
+            bits = generator._hash(cx * 37 + i, cz * 19 + salt, salt + i * 7)
+            px, pz = bits & 15, (bits >> 4) & 15
+            py = _pick_y(bits, lo, hi, None)
+            for dx, dy, dz in _SHAPES['pocket'][(bits >> 28) & 3]:
+                x, y, z = px + dx, py + dy, pz + dz
+                if 0 <= x < 16 and 0 <= z < 16 and low + 2 <= y <= high:
+                    rocks.setdefault(((y - low) << 8) | (z << 4) | x, extra[name])
 
-    # Check ores in this chunk (ores win over rock pockets, matching decorate order)
-    for vx, vy, vz, mineral, offsets, use_raw in _chunk_veins(generator, cx0, cz0, min_y, max_y):
-        if abs(vy - y) <= 1 and abs(vx - x) <= 2 and abs(vz - z) <= 2:
-            if (x - vx, y - vy, z - vz) in offsets:
-                if use_raw and x == vx and y == vy and z == vz:
-                    if mineral == "iron":
-                        return extra["raw_iron_block"]
-                    if mineral == "copper":
-                        return extra["raw_copper_block"]
-                return table[("deepslate_" if deep else "") + mineral + "_ore"]
-    return result
+    ores = {}
+    for vx, vy, vz, mineral, offsets, raw in _chunk_veins(generator, cx, cz, low + 2, high):
+        normal = generator.geology[mineral + '_ore']
+        deep = generator.geology['deepslate_' + mineral + '_ore']
+        for dx, dy, dz in offsets:
+            x, y, z = vx + dx, vy + dy, vz + dz
+            if x >> 4 != cx or z >> 4 != cz or not low + 2 <= y <= high:
+                continue
+            pos = ((y - low) << 8) | ((z & 15) << 4) | (x & 15)
+            if pos in ores or rocks.get(pos) == extra['gravel']:
+                continue
+            if raw and dx == dy == dz == 0 and mineral in ('iron', 'copper'):
+                state = extra['raw_' + mineral + '_block']
+            elif y < generator.rock_boundary or (pos not in rocks and is_deepslate_at(generator, x, y, z)):
+                state = deep
+            else:
+                state = normal
+            ores[pos] = state
+    rocks.update(ores)
+    index = array('Q', sorted((pos << 16) | state for pos, state in rocks.items()))
+    if cache is not None:
+        cache.put(key, index, sys.getsizeof(index) + sys.getsizeof(key) + 4 * sys.getsizeof(0))
+    return index
+
+
+def state_at(generator, x, y, z, encoder):
+    '''Use the same dimension limits, replacement priority and biome as decorate.'''
+    low = encoder.min_y + 1
+    high = encoder.min_y + encoder.height - 2
+    if low + 2 <= y <= high:
+        index = _mineral_index(generator, x >> 4, z >> 4, low, high)
+        pos = ((y - low) << 8) | ((z & 15) << 4) | (x & 15)
+        i = bisect_left(index, pos << 16)
+        if i < len(index) and index[i] >> 16 == pos:
+            return index[i] & 65535
+    if is_deepslate_at(generator, x, y, z):
+        return generator.geology['deepslate']
+    return generator.materials['stone']
+
+
+def blend_rock(generator, cx, cz, min_y, deep, base, bedrock_code):
+    """Write gradients to temporary generator indices before section packing.
+
+    Deep sections use 0 for rock, 1 for bedrock, 2 for air, 3 for lava
+    and 4 for deepslate in the transition section. The bottom section may
+    instead be a surface section in a low-sea world.
+    """
+    rb = generator.rock_boundary
+    x0, z0 = cx * 16, cz * 16
+    mix = generator._hash
+    if rb >= min_y:
+        # Section aligned boundary, always at least 62 blocks below sea level.
+        si = (rb - min_y) >> 4
+        indices = deep.get(si)
+        if indices is None:
+            indices = deep[si] = bytearray(4096)
+        for ly in range(int(rb == min_y), 8):
+            salt = 293 + rb + ly
+            for lz in range(16):
+                offset = (ly << 8) | (lz << 4)
+                wz = z0 + lz
+                for lx in range(16):
+                    i = offset + lx
+                    if indices[i] == 0 and (not ly or (mix(x0 + lx, wz, salt) & 7) >= ly):
+                        indices[i] = 4
+
+    # Bedrock takes precedence over caves, lava and both rock types.
+    base[:256] = bytes((bedrock_code,)) * 256
+    for ly in range(1, 5):
+        salt = 271 + min_y + ly
+        chance = 5 - ly
+        for lz in range(16):
+            offset = (ly << 8) | (lz << 4)
+            wz = z0 + lz
+            for lx in range(16):
+                if mix(x0 + lx, wz, salt) % 5 < chance:
+                    base[offset + lx] = bedrock_code
 
 
 def decorate(generator, chunk, cx: int, cz: int, *, biome_hint: str | None = None) -> None:
@@ -213,47 +282,9 @@ def decorate(generator, chunk, cx: int, cz: int, *, biome_hint: str | None = Non
     geo = generator.geology
     extra = _extra_states()
     sections = chunk._sections
-    deep_packed = (deepslate << 1)
-    stone_packed = (stone << 1)
     hfn = generator._hash
 
-    # 1. Blend stone -> deepslate across Y = rb .. rb + 7 directly on section
-    if low <= rb + 7 and rb <= high:
-        for wy in range(max(low, rb), min(high, rb + 7) + 1):
-            si, ly = divmod(wy - min_y, 16)
-            sec = sections.get(si)
-            if sec is None or not sec.nonair:
-                continue
-            if not sec.bits and sec.palette[0] != stone_packed:
-                continue
-            thresh = wy - rb
-            salt = 293 + wy
-            row_off = ly << 8
-            for lz in range(16):
-                wz = z0 + lz
-                z_off = row_off + (lz << 4)
-                for lx in range(16):
-                    idx = z_off + lx
-                    if sec.value(idx) == stone_packed:
-                        if (hfn(x0 + lx, wz, salt) & 7) >= thresh:
-                            sec.set(idx, deepslate, False)
-
-    # 2. Scattered bedrock floor gradient Y = low .. low + 3 directly on section 0
-    bedrock = generator.materials["bedrock"]
-    sec0 = sections.get(0)
-    if sec0 is not None:
-        for wy in range(low, min(high, low + 3) + 1):
-            chance = low + 4 - wy
-            salt = 271 + wy
-            row_off = (wy - min_y) << 8
-            for lz in range(16):
-                wz = z0 + lz
-                z_off = row_off + (lz << 4)
-                for lx in range(16):
-                    if (hfn(x0 + lx, wz, salt) % 5) < chance:
-                        sec0.set(z_off + lx, bedrock, False)
-
-    # 3. Underground rock pockets (granite, diorite, andesite, tuff, gravel)
+    # Underground rock pockets (granite, diorite, andesite, tuff, gravel)
     hosts = {stone, deepslate}
     for salt, rname, count, lo_y, hi_y in _ROCK_POCKETS:
         lo = max(low + 3, lo_y)
@@ -275,7 +306,7 @@ def decorate(generator, chunk, cx: int, cz: int, *, biome_hint: str | None = Non
                     if sec is not None and (sec.value((ly << 8) + (lz << 4) + lx) >> 1) in hosts:
                         sec.set((ly << 8) + (lz << 4) + lx, rstate, False)
 
-    # 4. Rich 26.1 ore veins (replaces stone, deepslate, tuff, granite, diorite, andesite)
+    # Rich 26.1 ore veins (replaces stone, deepslate, tuff, granite, diorite, andesite)
     ore_hosts = {stone, deepslate, extra["tuff"], extra["granite"], extra["diorite"], extra["andesite"]}
     raw_iron = extra["raw_iron_block"]
     raw_copper = extra["raw_copper_block"]

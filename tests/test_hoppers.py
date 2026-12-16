@@ -153,6 +153,26 @@ class HopperTcpTests(unittest.IsolatedAsyncioTestCase):
         writer = PacketWriter().write_varint(window).write_varint(state).write_short(slot).write_byte(0)
         await client.send(ContainerClick.ID, writer.write_varint(mode).write_varint(0).write_bool(False).getvalue())
 
+    async def test_live_simulation_distance_pauses_and_resumes_transfer(self):
+        pos = (32, 64, 0)
+        self.block('hopper', pos, facing='east')
+        source = self.chest((32, 65, 0))
+        coal = self.inventory.item('coal', 2)
+        await self.chests.set_item(source, 0, coal)
+        self.install()
+        client, player = await self.join()
+        self.assertTrue(player.has_chunk(2, 0))
+        key = (self.world, *pos)
+        self.assertIn(key, self.hoppers.queue.pending)
+        await self.server.set_simulation_distance(1)
+        self.assertNotIn(key, self.hoppers.queue.pending)
+        await self.at_tick(10)
+        self.assertEqual(source.get_item(0), coal)
+        await self.server.set_simulation_distance(2)
+        await self.at_tick(11)
+        self.assertEqual(source.get_item(0), coal.with_count(1))
+        self.assertTrue(player.has_chunk(2, 0))
+
     async def test_preexisting_hopper_is_dormant_until_ack_and_timing_is_eight_ticks(self):
         self.block('hopper', HOPPER, facing='east')
         source = self.chest(ABOVE)

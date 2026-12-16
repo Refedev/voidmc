@@ -179,6 +179,21 @@ class GrowthScheduleTests(unittest.IsolatedAsyncioTestCase):
         self.viewer.confirmed.add((cx,cz))
         await self.server.events.emit(PlayerViewEvent(self.viewer,((cx,cz),)))
 
+    async def test_simulation_limit_reschedules_confirmed_crops(self):
+        pos = (32, 64, 0)
+        before = self.put(pos, 'nether_wart')
+        await self.prepare(2, 0)
+        await self.confirm(2, 0)
+        self.assertFalse(self.growth.queue.pending)
+        await self.server.set_simulation_distance(2)
+        self.assertTrue(self.growth.queue.pending)
+        await self.server.set_simulation_distance(1)
+        self.assertFalse(self.growth.queue.pending)
+        await self.server.set_simulation_distance(2)
+        self.now += .051
+        self.assertEqual(await self.growth.tick(), 1)
+        self.assertEqual(self.world.get_block(*pos), before + 1)
+
     async def test_default_growth_tracks_live_random_tick_rule(self):
         from mcserver.modules.gamerules import GameRulesModule
 

@@ -7,7 +7,7 @@ import random
 import time
 
 from ..deadlines import DeadlineQueue
-from ..events import (BlocksChangedEvent, ChunkPreparedEvent, GameRulesChangedEvent, PlayerLeaveEvent,
+from ..events import (ServerDistancesChangedEvent, BlocksChangedEvent, ChunkPreparedEvent, GameRulesChangedEvent, PlayerLeaveEvent,
                       PlayerViewEvent, PlayerWorldResetEvent, WeatherChangedEvent)
 from ..gamerules import world_game_rule
 from ..player import Player
@@ -79,6 +79,7 @@ class PrecipitationModule:
         context.add_cleanup(server.observe_chunk_invalidations(self._invalidate))
         context.add_cleanup(server.observe_instance_removals(self._remove_world))
         context.on(ChunkPreparedEvent, self._on_chunk)
+        context.on(ServerDistancesChangedEvent, self._on_distances, priority=-100)
         context.on(PlayerViewEvent, self._on_view)
         context.on(PlayerWorldResetEvent, self._on_view)
         context.on(PlayerLeaveEvent, self._on_leave)
@@ -184,6 +185,15 @@ class PrecipitationModule:
             for nx, nz in current:
                 self._changed(world, nx, nz)
             self._arm(world)
+
+    def _on_distances(self, event):
+        if self._radius == event.active_radius:
+            return
+        self._radius = event.active_radius
+        # Keep surveyed flags for confirmed chunks outside simulation range.
+        for world in self.server.instances.values():
+            if world.players or world in self._schedules:
+                self._arm(world)
 
     def _on_view(self, event):
         self._arm(event.player.instance)

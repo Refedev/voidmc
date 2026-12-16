@@ -24,11 +24,10 @@ from ..protocol.packets.gameplay import (
     BlockAck, CloseContainer, CloseScreen, ContainerClick, ContainerContent,
     EntityInteract, ItemStack, OpenScreen, PlayerAction, PlayerInput, UseItem, UseItemOn,
 )
-from ..protocol.packets.protocol_extra import ClientboundVehicleMove, ServerboundVehicleMove, SetPassengers, SteerBoat
+from ..protocol.packets.protocol_extra import ClientboundVehicleMove, EntityTeleport, ServerboundVehicleMove, SetPassengers, SteerBoat
 from ..protocol.packets.vitals import Attack
 from ..protocol.state import State
 from .block_interaction import broadcast_block_sound
-from .inventory import InventoryClicks
 
 _BOAT_TYPES: dict[str, int] = {
     "acacia_boat": 0,
@@ -58,6 +57,9 @@ _BOAT_TYPES: dict[str, int] = {
     "tnt_minecart": 133,
 }
 MINECART_TYPE = 85
+# EntityType dimensions from the 26.1 Java registry, including float rounding.
+_BOAT_SIZE = (1.375, 0.5625)
+_MINECART_SIZE = (0.9800000190734863, 0.699999988079071)
 _RIDEABLE_VEHICLES = frozenset((
     "acacia_boat", "bamboo_raft", "birch_boat", "cherry_boat", "dark_oak_boat",
     "jungle_boat", "mangrove_boat", "oak_boat", "pale_oak_boat", "spruce_boat",
@@ -86,7 +88,7 @@ _RAIL_VECTORS: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {
 }
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False)
 class _Vehicle:
     entity_id: int
     uuid: uuid_lib.UUID
@@ -112,6 +114,16 @@ class _Vehicle:
     fuel_ticks: int = 0
     tnt_fuse: int = -1
     hopper_cooldown: int = 0
+    travelling: bool = False
+    parked_at: tuple | None = None
+
+    @property
+    def rotation(self):
+        return self.yaw, self.pitch
+
+    @property
+    def velocity(self):
+        return self.vx, self.vy, self.vz
 
     @property
     def position(self) -> tuple[float, float, float]:
@@ -133,29 +145,25 @@ class _VehicleStorageSession:
     drag: int = -1
     drag_slots: int = 0
 
+    @property
+    def container(self):
+        return self.vehicle.container_obj
 
-class _VehicleStoragePlan(InventoryClicks):
-    __slots__ = ("slots", "cursor", "state", "drag", "drag_slots", "size")
 
-    def __init__(self, session: _VehicleStorageSession) -> None:
-        self.size = len(session.vehicle.storage)
-        inv = session.inventory
-        self.slots = [*session.vehicle.storage, *inv.slots[9:45]]
-        self.cursor = inv.cursor
-        self.state = session.state
-        self.drag, self.drag_slots = session.drag, session.drag_slots
+@dataclass(slots=True)
+class _CartStorage:
+    """Shared container interface, allocated on the first menu or hopper access."""
+    owner: object
+    vehicle: _Vehicle
 
-    def bump(self) -> None:
-        self.state = (self.state + 1) & 0x7FFFFFFF
+    @property
+    def _slots(self):
+        return self.vehicle.storage
 
-    def slot_range(self):
-        return range(len(self.slots))
-
-    def quick_move_targets(self, slot: int):
-        return range(self.size + 35, self.size - 1, -1) if slot < self.size else range(self.size)
-
-    def hotbar_slot(self, button: int) -> int:
-        return self.size + 27 + button
+    def _apply_slots(self, changes):
+        for index, item in changes:
+            self.vehicle.storage[index] = item
+        self.owner._storage_changed(self.vehicle)
 
 
 class VehiclesModule:
@@ -196,6 +204,10 @@ class VehiclesModule:
         self._camel_dash_cd: dict[object, float] = {}
         self._storage_sessions: dict[object, _VehicleStorageSession] = {}
         self._worker = None
+        self._awake = {}
+        self._parked = {}
+        self._parked_hoppers = 0
+        self._unwatch_blocks = None
         self._coal_id = -1
         self._charcoal_id = -1
         self._flint_id = -1
@@ -255,6 +267,9 @@ class VehiclesModule:
         self._active = False
         if self.server is not None and getattr(self.server, "_vehicles", None) is self:
             delattr(self.server, "_vehicles")
+        for vehicle in tuple(self._vehicles.values()):
+            self._suspend(vehicle)
+        self._awake.clear()
         self._vehicles.clear()
         self._riders.clear()
         self._living_riders.clear()
@@ -267,9 +282,13 @@ class VehiclesModule:
         for eid, v in tuple(self._vehicles.items()):
             if v.instance is inst:
                 v.alive = False
+                self._suspend(v)
+                if (gateways := getattr(self.server, "_gateway_contacts", None)) is not None:
+                    gateways.forget(v)
                 for rider in tuple(v.passengers):
                     self._riders.pop(rider, None)
                 v.passengers.clear()
+                v.container_obj = None
                 self._vehicles.pop(eid, None)
         for ent, riders in tuple(self._living_riders.items()):
             if ent.instance is inst:
@@ -288,8 +307,80 @@ class VehiclesModule:
             await player.connection.close()
             return False
 
+    def _unpark(self, vehicle):
+        key = vehicle.parked_at
+        if key is None:
+            return
+        vehicle.parked_at = None
+        column = self._parked[key]
+        column.discard(vehicle)
+        if not column:
+            del self._parked[key]
+        if vehicle.kind == "hopper_minecart":
+            self._parked_hoppers -= 1
+            if not self._parked_hoppers and self.items is not None:
+                if getattr(self.items, "_cart_contact", None) == self._item_changed:
+                    del self.items._cart_contact
+        if not self._parked and self._unwatch_blocks is not None:
+            self._unwatch_blocks()
+            self._unwatch_blocks = None
+
+    def _suspend(self, vehicle):
+        self._awake.pop(vehicle.entity_id, None)
+        self._unpark(vehicle)
+
+    def wake(self, vehicle):
+        """Resume automatic movement after an external impulse or storage change."""
+        if not self.auto_tick or not self._gateway_eligible(vehicle):
+            return
+        self._unpark(vehicle)
+        if vehicle.is_boat and vehicle.passengers:
+            return
+        self._awake[vehicle.entity_id] = vehicle
+        self._ensure_worker()
+
+    def _park(self, vehicle):
+        if not self.auto_tick or not vehicle.alive or vehicle.parked_at is not None:
+            return
+        vehicle.vx = vehicle.vy = vehicle.vz = 0.
+        self._awake.pop(vehicle.entity_id, None)
+        key = vehicle.instance, math.floor(vehicle.x)//16, math.floor(vehicle.z)//16
+        self._parked.setdefault(key,set()).add(vehicle)
+        vehicle.parked_at = key
+        if self._unwatch_blocks is None:
+            self._unwatch_blocks = self.server.observe_block_commits(self._blocks_changed)
+        if vehicle.kind == "hopper_minecart":
+            self._parked_hoppers += 1
+            if self.items is not None and self._parked_hoppers == 1:
+                self.items._cart_contact = self._item_changed
+
+    def _blocks_changed(self, world, changes, reset):
+        if changes is None:
+            if reset is not None:
+                for v in tuple(self._parked.get((world,*reset),())):
+                    self.wake(v)
+            else:
+                for v in tuple(self._vehicles.values()):
+                    if v.instance is world and v.parked_at is not None:
+                        self.wake(v)
+            return
+        for x, y, z, _ in changes:
+            column = self._parked.get((world,x//16,z//16))
+            if column:
+                for v in tuple(column):
+                    if math.floor(v.x)==x and math.floor(v.z)==z and abs(math.floor(v.y)-y)<=1:
+                        self.wake(v)
+
+    def _item_changed(self, item):
+        # A dropped stack may reach a cart on the other side of a chunk boundary.
+        for cx in range(math.floor(item.x-1.25)//16, math.floor(item.x+1.25)//16+1):
+            for cz in range(math.floor(item.z-1.25)//16, math.floor(item.z+1.25)//16+1):
+                for v in tuple(self._parked.get((item.instance,cx,cz),())):
+                    if v.kind=="hopper_minecart" and math.dist(v.position,item.position)<=1.25:
+                        self.wake(v)
+
     def _ensure_worker(self) -> None:
-        if not (self._active and self.auto_tick and self._vehicles and self._worker is None):
+        if not (self._active and self.auto_tick and self._awake and self._worker is None):
             return
         try:
             loop = asyncio.get_running_loop()
@@ -300,10 +391,10 @@ class VehiclesModule:
 
     async def _run(self) -> None:
         try:
-            while self._active and self._vehicles:
+            while self._active and self._awake:
                 start = self.clock()
                 await self.step()
-                if self._active and self._vehicles:
+                if self._active and self._awake:
                     await asyncio.sleep(max(0.0, 0.05 - (self.clock() - start)))
         finally:
             if self._worker is asyncio.current_task():
@@ -340,23 +431,139 @@ class VehiclesModule:
             storage=storage,
         )
         self._vehicles[eid] = v
-        pkt = SpawnEntity(eid, v.uuid, etype, v.x, v.y, v.z, angle_byte(v.yaw), 0, object_data=0)
-        cx, cz = math.floor(v.x) // 16, math.floor(v.z) // 16
-        for viewer in tuple(world.players):
-            if viewer.instance is world and viewer.connection.play_joined and not viewer.connection.closing and viewer.has_chunk(cx, cz):
-                if await self._send_to(viewer, pkt):
-                    v.viewers.add(viewer)
-        self._ensure_worker()
+        gateways = getattr(self.server, "_gateway_contacts", None)
+        if gateways is None or not await self._try_gateway(v, gateways):
+            for viewer in tuple(world.players):
+                await self._sync_viewer(v, viewer)
+        if not v.alive:
+            return None
+        self._notify_hoppers(v)
+        self.wake(v)
         return v
 
-    def vehicle_storage_at(self, world, pos: tuple[int, int, int]) -> list | None:
-        """Return mutable storage list for chest/hopper minecart at or right inside block pos."""
+    @staticmethod
+    def _gateway_size(vehicle):
+        return _BOAT_SIZE if vehicle.is_boat else _MINECART_SIZE
+
+    def _gateway_eligible(self, vehicle):
+        return (self._active and vehicle.alive and self._vehicles.get(vehicle.entity_id) is vehicle
+                and self.server.instances.get(vehicle.instance.name) is vehicle.instance)
+
+    @staticmethod
+    def _gateway_move(vehicle, point):
+        vehicle.x, vehicle.y, vehicle.z = point
+        vehicle.on_ground = False
+
+    async def _try_gateway(self, v, gateways):
+        if v.travelling or not gateways.notice(self, v, v.x, v.y, v.z, *self._gateway_size(v)):
+            return False
+        v.travelling = True
+        try:
+            if not await gateways.flush(self, v.instance, only=v.entity_id):
+                return False
+            # A remote storage menu must never continue to mutate a departed cart.
+            if v.storage is not None:
+                for player, session in tuple(self._storage_sessions.items()):
+                    if session.vehicle is v and player not in v.passengers:
+                        await self.close_vehicle_storage(player)
+            if v.alive:
+                self._notify_hoppers(v)
+                await self._publish_motion(v, transition=True)
+            return True
+        finally:
+            v.travelling = False
+
+    @staticmethod
+    def _visible(player, v):
+        return (v.alive and player.instance is v.instance and player.connection.play_joined
+                and not player.connection.closing and player.has_chunk(math.floor(v.x)//16, math.floor(v.z)//16))
+
+    async def _sync_viewer(self, v, player, motion=None):
+        if not self._visible(player, v):
+            if player in v.viewers:
+                v.viewers.discard(player)
+                if player.instance is v.instance:
+                    await self._send_to(player, RemoveEntities((v.entity_id,)))
+            return
+        if player in v.viewers:
+            if motion is not None:
+                await self._send_to(player, motion)
+            return
+        # Claim the spawn before the first await. A simultaneous view ACK must
+        # not spawn the same vehicle twice.
+        v.viewers.add(player)
+        packet = SpawnEntity(v.entity_id, v.uuid, v.entity_type, v.x, v.y, v.z,
+                             angle_byte(v.yaw), angle_byte(v.pitch), velocity=v.velocity)
+        if not await self._send_to(player, packet):
+            v.viewers.discard(player)
+            return
+        if v.passengers and player in v.viewers:
+            await self._send_to(player, SetPassengers(v.entity_id, tuple(p.entity_id for p in v.passengers)))
+
+    async def _publish_motion(self, v, *, crossed=False, transition=False, driver=None):
+        viewers = v.instance.players if crossed or transition else v.viewers
+        if not viewers:
+            return
+        packet = EntityPositionSync(v.entity_id, v.x, v.y, v.z, v.yaw, v.pitch, v.on_ground, *v.velocity)
+        for player in tuple(viewers):
+            if not v.alive:
+                return
+            sent = player is driver or (transition and player in v.passengers)
+            await self._sync_viewer(v, player, None if sent else packet)
+
+    def _storage_vehicle(self, world, pos):
         bx, by, bz = pos
         for v in self._vehicles.values():
-            if v.alive and v.instance is world and v.storage is not None and not v.is_boat:
-                if abs(v.x - (bx + 0.5)) <= 0.75 and abs(v.z - (bz + 0.5)) <= 0.75 and abs(v.y - by) <= 0.8:
-                    return v.storage
-        return None
+            if v.alive and not v.travelling and v.instance is world and v.storage is not None and not v.is_boat:
+                if abs(v.x-(bx+.5))<=.75 and abs(v.z-(bz+.5))<=.75 and abs(v.y-by)<=.8:
+                    return v
+
+    def vehicle_storage_at(self, world, pos):
+        """Return the application's mutable cart inventory or None."""
+        vehicle = self._storage_vehicle(world, pos)
+        return vehicle.storage if vehicle is not None else None
+
+    def _container(self, vehicle):
+        if vehicle.container_obj is None:
+            vehicle.container_obj = _CartStorage(self, vehicle)
+        return vehicle.container_obj
+
+    def hopper_storage(self, world, pos):
+        vehicle = self._storage_vehicle(world, pos)
+        return self._container(vehicle) if vehicle is not None else None
+
+    def _notify_hoppers(self, vehicle):
+        service = getattr(self.inventory, "_hopper_service", None)
+        if service is not None and vehicle.storage is not None and not vehicle.is_boat:
+            service.storage_changed((vehicle.instance, math.floor(vehicle.x), math.floor(vehicle.y), math.floor(vehicle.z)))
+
+    def _storage_changed(self, vehicle):
+        if vehicle.kind == "hopper_minecart":
+            self.wake(vehicle)
+        self._notify_hoppers(vehicle)
+        for session in self._storage_sessions.values():
+            if session.vehicle is vehicle:
+                session.state = (session.state + 1) & 0x7fffffff
+                session.drag, session.drag_slots = -1, 0
+
+    async def _sync_storage(self, session):
+        player = session.player
+        if self._storage_sessions.get(player) is not session:
+            return
+        if self.inventory.menu_token(player) != (self, session.window):
+            self._storage_sessions.pop(player, None)
+            return
+        if not self._visible(player, session.vehicle):
+            await self.close_vehicle_storage(player)
+            return
+        inv = session.inventory
+        slots = tuple(session.vehicle.storage) + tuple(inv.slots[9:45])
+        await self._send_to(player, ContainerContent(session.state, slots, inv.cursor, session.window))
+
+    async def _publish(self, container):
+        for session in tuple(self._storage_sessions.values()):
+            if session.vehicle is container.vehicle:
+                await self._sync_storage(session)
 
     async def open_vehicle_storage(self, player, vehicle: _Vehicle) -> bool:
         if not self._active or not vehicle.alive or vehicle.storage is None or player in self._storage_sessions:
@@ -367,14 +574,18 @@ class VehiclesModule:
         window = await self.inventory.open_menu(player, self)
         if window is None:
             return False
+        if not vehicle.alive or vehicle.travelling or not self._visible(player, vehicle):
+            self.inventory.release_menu(player, self, window)
+            return False
         is_hopper = vehicle.kind == "hopper_minecart"
         menu_id = 16 if is_hopper else 2
         title = nbt.translated_component("entity.minecraft.hopper_minecart" if is_hopper else ("entity.minecraft.chest_minecart" if not vehicle.is_boat else "container.chest"))
+        self._container(vehicle)
         sess = _VehicleStorageSession(player, inv, vehicle, window, menu_id)
         self._storage_sessions[player] = sess
         try:
             await self._send_to(player, OpenScreen(window, menu_id, title))
-            await self._send_to(player, ContainerContent(sess.state, tuple(vehicle.storage) + tuple(inv.slots[9:45]), inv.cursor, window))
+            await self._sync_storage(sess)
         except Exception:
             await self.close_vehicle_storage(player, send=False)
             return False
@@ -402,34 +613,61 @@ class VehiclesModule:
             return
         if isinstance(pkt, ContainerClick) and pkt.window == sess.window:
             event.handled = True
-            if pkt.state != sess.state or not sess.vehicle.alive:
-                if not sess.vehicle.alive:
-                    await self.close_vehicle_storage(player)
-                else:
-                    await self._send_to(player, ContainerContent(sess.state, tuple(sess.vehicle.storage) + tuple(inv.slots[9:45]), inv.cursor, sess.window))
+            from .containers import _ClickPlan
+            from .inventory import prepare_drops
+
+            if sess.vehicle.travelling or not self._visible(player, sess.vehicle):
+                await self.close_vehicle_storage(player)
                 return
-            plan = _VehicleStoragePlan(sess)
-            if plan.click(pkt.slot, pkt.button, pkt.mode, self.inventory.data):
-                sz = plan.size
-                sess.vehicle.storage[:] = plan.slots[:sz]
-                inv.slots[9:45] = plan.slots[sz:sz + 36]
-                inv.cursor = plan.cursor
-                sess.state = (sess.state + 1) & 0x7FFFFFFF
+            if pkt.state != sess.state or self.inventory.menu_token(player) != (self, sess.window):
+                sess.drag, sess.drag_slots = -1, 0
+                await self._sync_storage(sess)
+                return
+            plan = _ClickPlan(sess)
+            drops = []
+            response = plan.click(pkt.slot, pkt.button, pkt.mode, self.inventory.data, drops=drops)
+            if not response:
                 sess.drag, sess.drag_slots = plan.drag, plan.drag_slots
-                inv.bump()
-                await self._send_to(player, ContainerContent(sess.state, tuple(plan.slots), inv.cursor, sess.window))
+                return
+            batch = None
+            if drops:
+                revision = inv.state, sess.state, player.game_mode
+                batch = await prepare_drops(player, inv, drops, "container_throw")
+                if (batch is None or not batch.valid() or self._storage_sessions.get(player) is not sess
+                        or self.inventory.menu_token(player) != (self, sess.window)
+                        or revision != (inv.state, sess.state, player.game_mode)
+                        or sess.vehicle.travelling or not self._visible(player, sess.vehicle)):
+                    if batch is not None:
+                        batch.abort()
+                    await self._sync_storage(sess)
+                    return
+                batch.commit()
+            size = plan.size
+            sess.vehicle.storage[:] = plan.slots[:size]
+            inv.slots[9:46] = plan.slots[size:]
+            inv.cursor = plan.cursor
+            inv.bump()
+            self._storage_changed(sess.vehicle)
+            sess.drag, sess.drag_slots = plan.drag, plan.drag_slots
+            try:
+                await self._publish(sess.container)
+            finally:
+                if batch is not None:
+                    await batch.publish()
 
     async def mount_vehicle(self, player, vehicle: _Vehicle) -> bool:
         if not self._active or not vehicle.alive or player.instance is not vehicle.instance:
             return False
         if vehicle.kind not in _RIDEABLE_VEHICLES:
             return False
-        cap = 2 if vehicle.is_boat else 1
+        cap = 2 if vehicle.is_boat and vehicle.storage is None else 1
         if len(vehicle.passengers) >= cap or player in vehicle.passengers:
             return False
         if player in self._riders:
             await self.dismount(player)
         vehicle.passengers.append(player)
+        if vehicle.is_boat:
+            self._suspend(vehicle)
         self._riders[player] = ("vehicle", vehicle)
         pkt = SetPassengers(vehicle.entity_id, tuple(p.entity_id for p in vehicle.passengers))
         await self._send_to(player, pkt)
@@ -456,6 +694,41 @@ class VehiclesModule:
                 await self._send_to(p, pkt)
         return True
 
+    def gateway_riders(self, entity):
+        """Snapshot the ordered seats, or reject a group that cannot move together."""
+        kind = "vehicle" if isinstance(entity, _Vehicle) else "living"
+        riders = tuple(entity.passengers if kind == "vehicle" else self._living_riders.get(entity, ()))
+        for player in riders:
+            if (player.instance is not entity.instance or not player.can_interact
+                    or player._handler._pending_teleports or self._riders.get(player) != (kind, entity)):
+                return None
+        return riders
+
+    async def move_gateway_riders(self, entity, riders, point):
+        # Entity.sendTeleportTransitionToRidingPlayers in 26.1 sends relative
+        # DELTA | ROTATION to the controller and an absolute snapshot to others.
+        kind = "vehicle" if isinstance(entity, _Vehicle) else "living"
+        # A rail cart has no controlling passenger. Its rider receives absolute state.
+        controlled = kind == "living" or entity.is_boat
+        driver = EntityTeleport(entity.entity_id, *point, flags=0x1f8) if controlled else None
+        passenger = (EntityTeleport(entity.entity_id, *point, *entity.rotation, False, *entity.velocity)
+                     if len(riders)>1 or not controlled else None)
+
+        async def move(player, packet):
+            if self._riders.get(player) != (kind, entity) or player.instance is not entity.instance:
+                return
+            try:
+                await player._handler.teleport(*point, *player.rotation, preserve_velocity=True)
+                if self._riders.get(player) == (kind, entity):
+                    await self._send_to(player, packet)
+            except (OSError, TimeoutError):
+                await player.connection.close()
+
+        if len(riders) == 1:
+            await move(riders[0], driver if controlled else passenger)
+        else:
+            await asyncio.gather(move(riders[0], driver), move(riders[1], passenger))
+
     async def dismount(self, player) -> bool:
         entry = self._riders.pop(player, None)
         if entry is None:
@@ -464,6 +737,8 @@ class VehiclesModule:
         if kind == "vehicle":
             if player in obj.passengers:
                 obj.passengers.remove(player)
+                if not obj.passengers:
+                    self.wake(obj)
             pkt = SetPassengers(obj.entity_id, tuple(p.entity_id for p in obj.passengers))
             await self._send_to(player, pkt)
             for v in tuple(obj.viewers):
@@ -518,6 +793,9 @@ class VehiclesModule:
         if vehicle.entity_id not in self._vehicles:
             return
         vehicle.alive = False
+        self._suspend(vehicle)
+        if (gateways := getattr(self.server, "_gateway_contacts", None)) is not None:
+            gateways.forget(vehicle)
         self._vehicles.pop(vehicle.entity_id, None)
         for p, s in tuple(self._storage_sessions.items()):
             if s.vehicle is vehicle:
@@ -528,6 +806,7 @@ class VehiclesModule:
         for v in tuple(vehicle.viewers):
             await self._send_to(v, rm)
         vehicle.viewers.clear()
+        vehicle.container_obj = None
         if drop_item and self.items is not None and self.items._active:
             iid = self._name_to_item.get(vehicle.kind)
             if iid is not None:
@@ -554,13 +833,7 @@ class VehiclesModule:
         for v in tuple(self._vehicles.values()):
             if v.instance is not world or not v.alive:
                 continue
-            cx, cz = math.floor(v.x) // 16, math.floor(v.z) // 16
-            if player not in v.viewers and player.has_chunk(cx, cz):
-                pkt = SpawnEntity(v.entity_id, v.uuid, v.entity_type, v.x, v.y, v.z, angle_byte(v.yaw), 0, object_data=0)
-                if await self._send_to(player, pkt):
-                    v.viewers.add(player)
-                    if v.passengers:
-                        await self._send_to(player, SetPassengers(v.entity_id, tuple(p.entity_id for p in v.passengers)))
+            await self._sync_viewer(v, player)
 
     async def _on_rider_gone(self, event) -> None:
         await self.close_vehicle_storage(event.player, send=False)
@@ -604,6 +877,7 @@ class VehiclesModule:
                         yr = math.radians(player.rotation[0])
                         cart.vx += -math.sin(yr) * 0.08 * fwd
                         cart.vz += math.cos(yr) * 0.08 * fwd
+                        self.wake(cart)
             return
 
         if isinstance(pkt, SteerBoat):
@@ -615,6 +889,8 @@ class VehiclesModule:
 
         if isinstance(pkt, ServerboundVehicleMove):
             event.cancelled = True
+            if not player.can_interact or play._pending_teleports:
+                return
             entry = self._riders.get(player)
             if entry is None:
                 return
@@ -622,22 +898,27 @@ class VehiclesModule:
             if not (all(math.isfinite(val) for val in (pkt.x, pkt.y, pkt.z, pkt.yaw, pkt.pitch)) and abs(pkt.x) < 30_000_000 and abs(pkt.z) < 30_000_000):
                 return
             if kind == "vehicle":
-                if not obj.passengers or obj.passengers[0] is not player or not obj.is_boat:
+                if obj.travelling or not obj.passengers or obj.passengers[0] is not player or not obj.is_boat:
                     return
                 dist = math.dist((obj.x, obj.y, obj.z), (pkt.x, pkt.y, pkt.z))
                 if dist > 12.0:
                     await self._send_to(player, ClientboundVehicleMove(obj.x, obj.y, obj.z, obj.yaw, obj.pitch))
                     return
+                old_cx, old_cz = math.floor(obj.x)//16, math.floor(obj.z)//16
                 obj.vx, obj.vy, obj.vz = pkt.x - obj.x, pkt.y - obj.y, pkt.z - obj.z
                 obj.x, obj.y, obj.z, obj.yaw, obj.pitch = pkt.x, pkt.y, pkt.z, pkt.yaw, pkt.pitch
                 obj.on_ground = pkt.on_ground
-                sync = EntityPositionSync(obj.entity_id, obj.x, obj.y, obj.z, obj.yaw, obj.pitch, obj.on_ground, obj.vx, obj.vy, obj.vz)
-                for p in obj.passengers:
-                    if hasattr(p, "_handler"):
-                        p._handler.x, p._handler.y, p._handler.z = obj.x, obj.y, obj.z
-                for viewer in tuple(obj.viewers):
-                    if viewer is not player:
-                        await self._send_to(viewer, sync)
+                gateways = getattr(self.server, "_gateway_contacts", None)
+                if gateways is not None and await self._try_gateway(obj, gateways):
+                    return
+                if not obj.alive:
+                    return
+                crossed = math.floor(obj.x)//16 != old_cx or math.floor(obj.z)//16 != old_cz
+                for p in tuple(obj.passengers):
+                    p._handler.x, p._handler.y, p._handler.z = obj.x, obj.y, obj.z
+                    if crossed:
+                        await p._handler._update_chunks()
+                await self._publish_motion(obj, crossed=crossed, driver=player)
             else:
                 riders = self._living_riders.get(obj, ())
                 if not riders or riders[0] is not player or self.entities is None or not self.entities.contains(obj):
@@ -683,12 +964,14 @@ class VehiclesModule:
                         dx, dz = v.x - player.position[0], v.z - player.position[2]
                         hd = max(0.1, math.hypot(dx, dz))
                         v.vx, v.vz = dx / hd * 0.2, dz / hd * 0.2
+                        self.wake(v)
                         meta = EntityMetadata(v.entity_id, ((13, 8, True),))
                         for viewer in tuple(v.viewers):
                             await self._send_to(viewer, meta)
                     elif v.kind == "tnt_minecart" and item is not None and item.item_id in (self._flint_id, self._fire_charge_id):
                         if v.tnt_fuse < 0:
                             v.tnt_fuse = 80
+                            self.wake(v)
                     elif v.storage is not None and (inv.sneaking or v.kind not in _RIDEABLE_VEHICLES):
                         await self.open_vehicle_storage(player, v)
                     elif not inv.sneaking:
@@ -759,40 +1042,83 @@ class VehiclesModule:
             finally:
                 await self._send_to(player, BlockAck(pkt.sequence))
 
+    def _vertical_motion(self, vehicle, bx, bz):
+        """Clip a downward step to the highest supporting face under the center."""
+        world = vehicle.instance
+        y = vehicle.y
+        dy = max(-.8, vehicle.vy-.04)
+        vehicle.vy = dy
+        if dy > 0:
+            return dy
+        lx, lz = vehicle.x-bx, vehicle.z-bz
+        lowest = max(world.encoder.min_y, math.floor(y+dy)-1)
+        for by in range(math.floor(y), lowest-1, -1):
+            state = world.get_block(bx, by, bz)
+            if not state:
+                continue
+            if self._interactions.full_cube(state):
+                dy = max(dy, by+1-y)
+                break
+            for left, bottom, near, right, top, far in self._interactions.boxes(state):
+                if left <= lx < right and near <= lz < far and by+bottom <= y:
+                    dy = max(dy, by+top-y)
+        # A support correction is displacement only, never a launch impulse.
+        if dy != vehicle.vy:
+            vehicle.vy = 0.
+        return dy
+
     # ------------------------------------------------------------------ 20 Hz Boat Buoyancy & Minecart Rail Tick
     async def step(self) -> int:
         if not self._active:
             return 0
         count = 0
-        for eid, v in tuple(self._vehicles.items()):
+        moving = self._awake if self.auto_tick else self._vehicles
+        for eid, v in tuple(moving.items()):
             world = v.instance
+            if not self._active:
+                break
             if not v.alive or self.server.instances.get(world.name) is not world:
+                self._suspend(v)
                 self._vehicles.pop(eid, None)
                 continue
+            if v.travelling:
+                continue
+            if v.y < world.encoder.min_y or v.y >= world.encoder.min_y+world.encoder.height:
+                await self.destroy_vehicle(v, drop_item=False)
+                continue
             count += 1
+            old_y = v.y
+            old_bx, old_bz = math.floor(v.x), math.floor(v.z)
+            old_cx, old_cz = math.floor(v.x)//16, math.floor(v.z)//16
             if v.is_boat:
                 # Apply gentle water buoyancy when unmanned
                 if not v.passengers:
                     bx, by, bz = math.floor(v.x), math.floor(v.y), math.floor(v.z)
                     in_water = self._interactions.block(world.get_block(bx, by, bz)).name == "water"
-                    below_water = self._interactions.block(world.get_block(bx, by - 1, bz)).name == "water"
+                    below_water = (by > world.encoder.min_y and
+                                   self._interactions.block(world.get_block(bx, by - 1, bz)).name == "water")
                     if in_water:
-                        v.vy = min(0.06, v.vy + 0.04)
+                        dy = v.vy = min(0.06, v.vy + 0.04)
                     elif below_water and v.y - by < 0.15:
-                        v.vy = 0.0
-                    elif world.get_block(bx, math.floor(v.y - 0.05), bz) == 0:
-                        v.vy = max(-0.8, v.vy - 0.04)
+                        dy = v.vy = 0.0
                     else:
-                        v.vy = 0.0
-                    if abs(v.vy) > 1e-4 or abs(v.vx) > 1e-4 or abs(v.vz) > 1e-4:
+                        dy = self._vertical_motion(v, bx, bz)
+                    if abs(dy) > 1e-4 or abs(v.vx) > 1e-4 or abs(v.vz) > 1e-4:
                         v.x += v.vx
-                        v.y += v.vy
+                        v.y += dy
                         v.z += v.vz
                         v.vx *= 0.85
                         v.vz *= 0.85
-                        sync = EntityPositionSync(eid, v.x, v.y, v.z, v.yaw, v.pitch, False, v.vx, v.vy, v.vz)
-                        for viewer in tuple(v.viewers):
-                            await self._send_to(viewer, sync)
+                        v.on_ground = False
+                        gateways = getattr(self.server, "_gateway_contacts", None)
+                        if gateways is not None and await self._try_gateway(v, gateways):
+                            continue
+                        crossed = math.floor(v.x)//16 != old_cx or math.floor(v.z)//16 != old_cz
+                        await self._publish_motion(v, crossed=crossed)
+                    else:
+                        self._park(v)
+                else:
+                    self._suspend(v)
                 continue
 
             # Minecart rail physics
@@ -867,23 +1193,35 @@ class VehiclesModule:
                 else:
                     v.y = by + 0.0625
                 v.on_ground = True
+                v.vy = 0.
             else:
                 if v.kind == "tnt_minecart" and math.hypot(v.vx, v.vz) > 0.4 and v.tnt_fuse < 0:
                     v.tnt_fuse = 80
-                v.vy = max(-0.8, v.vy - 0.04) if world.get_block(bx, math.floor(v.y - 0.05), bz) == 0 else 0.0
+                dy = self._vertical_motion(v, bx, bz)
                 v.vx *= 0.85
                 v.vz *= 0.85
                 v.x += v.vx
-                v.y += v.vy
+                v.y += dy
                 v.z += v.vz
                 v.on_ground = v.vy == 0.0
+
+            gateways = getattr(self.server, "_gateway_contacts", None)
+            if gateways is not None and await self._try_gateway(v, gateways):
+                continue
+            if not v.alive:
+                continue
+
+            if v.storage is not None and (old_bx!=math.floor(v.x) or old_bz!=math.floor(v.z)
+                                          or math.floor(old_y)!=math.floor(v.y)):
+                self._notify_hoppers(v)
 
             # Hopper minecart item entity suction (blocked on powered activator rail)
             if v.kind == "hopper_minecart" and not (blk.name == "activator_rail" and blk.properties(st).get("powered")):
                 if v.hopper_cooldown > 0:
                     v.hopper_cooldown -= 1
                 if self.items is not None and self.items._active and v.storage is not None:
-                    for it in tuple(getattr(self.items, "_items", {}).values()):
+                    changed = False
+                    for it in tuple(self.items._near(world, v.x, v.y, v.z)):
                         if it.instance is world and math.dist(it.position, (v.x, v.y, v.z)) <= 1.25:
                             stack = it.stack
                             placed = False
@@ -891,19 +1229,27 @@ class VehiclesModule:
                             for idx, cur in enumerate(v.storage):
                                 if cur is not None and cur.same_item(stack) and cur.count < max_st:
                                     add = min(stack.count, max_st - cur.count)
-                                    v.storage[idx] = cur.with_count(cur.count + add)
                                     rem = None if add >= stack.count else stack.with_count(stack.count - add)
-                                    self.items._automation_take(it, rem)
-                                    await self.items.refresh(instance=world)
+                                    if not self.items._automation_take(it, rem):
+                                        placed = True
+                                        break
+                                    v.storage[idx] = cur.with_count(cur.count + add)
+                                    changed = True
                                     placed = True
                                     break
                             if not placed:
                                 for idx, cur in enumerate(v.storage):
                                     if cur is None:
+                                        if not self.items._automation_take(it, None):
+                                            break
                                         v.storage[idx] = stack
-                                        self.items._automation_take(it, None)
-                                        await self.items.refresh(instance=world)
+                                        changed = True
                                         break
+                    if changed:
+                        self._storage_changed(v)
+                        await self.items.refresh(instance=world)
+                        if v.container_obj is not None:
+                            await self._publish(v.container_obj)
 
             # TNT minecart fuse & detonation
             if v.kind == "tnt_minecart":
@@ -921,13 +1267,16 @@ class VehiclesModule:
                         await exp.explode(world, pos, min(6.0, 4.0 + speed * 2.0))
                     continue
 
-            if abs(v.vx) > 1e-4 or abs(v.vy) > 1e-4 or abs(v.vz) > 1e-4 or v.passengers:
-                for p in v.passengers:
-                    if hasattr(p, "_handler"):
-                        p._handler.x, p._handler.y, p._handler.z = v.x, v.y, v.z
-                sync = EntityPositionSync(eid, v.x, v.y, v.z, v.yaw, v.pitch, v.on_ground, v.vx, v.vy, v.vz)
-                for viewer in tuple(v.viewers):
-                    await self._send_to(viewer, sync)
+            stationary = abs(v.vx)<=1e-4 and abs(v.vy)<=1e-4 and abs(v.vz)<=1e-4
+            if stationary and v.tnt_fuse<0 and not v.fuel_ticks:
+                self._park(v)
+            if not stationary or v.passengers or v.y != old_y:
+                crossed = math.floor(v.x)//16 != old_cx or math.floor(v.z)//16 != old_cz
+                for p in tuple(v.passengers):
+                    p._handler.x, p._handler.y, p._handler.z = v.x, v.y, v.z
+                    if crossed:
+                        await p._handler._update_chunks()
+                await self._publish_motion(v, crossed=crossed)
         return count
 
     async def close(self) -> None:

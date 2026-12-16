@@ -95,7 +95,7 @@ class WetlandsTests(unittest.TestCase):
         g, e = self.generator, self.encoder
         x, z = 34, -52
         tree, = [row for row in g._trees(x, x, z, z) if row[:2] == (x, z)]
-        _, _, ground, wood, (trunk, crown) = tree
+        _, _, ground, wood, (trunk, crown), _nest = tree
         self.assertEqual((ground, wood, len(trunk), crown[0][3]), (62, 'oak', 7, 3))
         left, right = g.generate(1, -4, e), g.generate(2, -4, e)
         self.assertEqual(right.get_block(x%16, ground+len(trunk), z%16), g.materials['oak_log'])

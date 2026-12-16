@@ -7,7 +7,7 @@ import time
 import uuid
 
 from ..deadlines import DeadlineQueue
-from ..events import (BlocksChangedEvent, ChunkPreparedEvent, PlayerLeaveEvent, PlayerPositionEvent, PlayerViewEvent,
+from ..events import (ServerDistancesChangedEvent, BlocksChangedEvent, ChunkPreparedEvent, PlayerLeaveEvent, PlayerPositionEvent, PlayerViewEvent,
                       PlayerWorldResetEvent, WeatherChangedEvent)
 from ..game_data import game_data
 from ..gamerules import world_game_rule
@@ -111,6 +111,7 @@ class LightningModule:
         context.add_async_cleanup(self.close)
         context.add_cleanup(server.observe_instance_removals(self._remove_world))
         context.add_cleanup(server.observe_block_commits(self._on_blocks))
+        context.on(ServerDistancesChangedEvent, self._on_distances, priority=-100)
         context.on(PlayerViewEvent, self._on_view)
         context.on(PlayerPositionEvent, self._on_position)
         context.on(PlayerLeaveEvent, self._on_reset)
@@ -157,6 +158,22 @@ class LightningModule:
         self._bolts[identity] = bolt
         await self._refresh(world)
         return identity
+
+    async def _on_distances(self, event):
+        tracking = min(self.data.tracking_blocks, 16 * event.view_distance)
+        if self._radius != event.active_radius:
+            self._radius = event.active_radius
+            self._side = 2 * self._radius + 1
+            self._area = self._side ** 2
+            # Pending sample indices use the old square and owner stride.
+            for world in tuple(self._storms):
+                self._storms.pop(world)
+                self.queue.discard(world)
+                self._arm_storm(world)
+        if tracking != self._tracking:
+            self._tracking = tracking
+            for world in {bolt.world for bolt in self._bolts.values()}:
+                await self._refresh(world)
 
     async def _on_view(self, event):
         player = event.player
@@ -217,8 +234,11 @@ class LightningModule:
         players = []
         for player in world.players:
             if _ready(player, world) and player.game_mode != 3:
-                _, _, _, confirmed, _, watermark = player.chunk_view_token[:6]
-                if confirmed is not None or watermark is not None:
+                # Interrupted views can have acknowledged positions without
+                # a full square or a simple radial prefix.
+                _, center, _, confirmed, _, watermark = player.chunk_view_token[:6]
+                if (confirmed is not None or watermark is not None
+                        or center is not None and player.has_chunk(*center)):
                     players.append(player)
         return sorted(players, key=lambda player: player.entity_id)
 

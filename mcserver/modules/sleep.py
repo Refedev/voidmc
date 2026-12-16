@@ -194,11 +194,17 @@ class SleepModule:
             await self.vitals._send(player,EntityMetadata(player.entity_id,
                 ((self.pose_key,self.pose_type,pose),(self.location_key,self.location_type,head))))
 
+    def forget_bed(self,player):
+        self._spawn_points.pop(player.uuid,None)
+
     def _save(self,player,bed):
         previous = self.spawn_point(player)
         if previous is None and len(self._spawn_points)>=self.max_spawn_points:
             return False
         spawn = BedSpawn(player.instance,bed.head,player.rotation[0])
+        mechanisms = getattr(self.server,'_mechanisms',None)
+        if mechanisms is not None:
+            mechanisms.forget_anchor(player)
         self._spawn_points[player.uuid] = spawn
         return previous is None or (previous.instance,previous.position)!=(spawn.instance,spawn.position)
 

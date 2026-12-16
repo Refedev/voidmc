@@ -279,13 +279,17 @@ class InteractTCPTests(unittest.IsolatedAsyncioTestCase):
         child=self.entities.create(self.world,'pig',(2.5,64.,.5),baby=True)
         from mcserver.protocol.packets.entities import EntityMetadata
         entered=asyncio.Event();release=asyncio.Event()
-        original=self.entities._send
-        async def blocked(player,packet):
-            if player is p and isinstance(packet,EntityMetadata) and packet.entity_id==child.entity_id and not entered.is_set():
+        # Initial spawn and metadata now share a single viewer batch.
+        original=self.entities._send_batch
+        async def blocked(player,packets):
+            if player is p and not entered.is_set() and any(
+                isinstance(packet,EntityMetadata) and packet.entity_id==child.entity_id
+                for packet in packets
+            ):
                 entered.set()
                 await release.wait()
-            return await original(player,packet)
-        with patch.object(self.entities,'_send',blocked):
+            return await original(player,packets)
+        with patch.object(self.entities,'_send_batch',blocked):
             publishing=asyncio.create_task(self.entities.refresh())
             await asyncio.wait_for(entered.wait(),1)
             growing=asyncio.create_task(self.entities.set_baby(child,False))

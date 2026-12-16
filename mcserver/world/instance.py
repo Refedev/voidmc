@@ -3,11 +3,16 @@ from ..cache import ByteCache
 from ..protocol.buffer import PacketWriter, encode_varint
 from ..protocol.packets.play import ChunkDataAndLight, MAX_CHUNK_BIOME_ROWS, packed_chunk_position
 from .generator import EmptyGenerator
+from .encoding import PackedSnapshot
+from .landscape import LandscapeGenerator
+from .nether import NetherGenerator
+from .end import EndGenerator
 from .blocks import ChunkBlocks, validate_state
 import sys
 import copy
 from .clock import WorldClock,clock_ticks,clock_rate
 
+_TERRAIN_GENERATORS = (LandscapeGenerator, NetherGenerator, EndGenerator)
 _MAX_CHUNK_BLOCK_ENTITIES = 1024
 _MAX_CHUNK_BLOCK_ENTITY_BYTES = 1024 * 1024
 
@@ -164,6 +169,10 @@ class Instance:
                     rev = self._edit_revision
                     built = await workers.build_raw_chunks(spec, misses)
                     valid = self._edit_revision == rev
+                    if not valid:
+                        # Earlier cache hits may also have been edited during the await.
+                        # _snapshot will reuse any entries that are still current.
+                        results.clear()
                     empty = self.encoder.empty_data
                     for cx, cz, sections in built:
                         key = (cx, cz)
@@ -233,8 +242,12 @@ class Instance:
         cached = self.cache.get((cx, cz))
         if cached is not None:
             data, native = cached
-            if native is not None:
+            if isinstance(native, ChunkBlocks):
                 return native
+            if type(self.generator) in _TERRAIN_GENERATORS:
+                # A worker snapshot has no per-block wet flags. Recreate the
+                # native template for editing instead of treating it as legacy.
+                data = self._generate(cx, cz)
         else:
             data = self._generate(cx, cz)
         encoded = None
@@ -256,14 +269,34 @@ class Instance:
             raise ValueError("integer world coordinates within dimension height required")
         return x//16, z//16, x%16, z%16
 
+    def _cached_terrain(self, cx, cz):
+        key = (cx, cz)
+        cached = self.cache.get(key)
+        if cached is not None and cached[1] is not None:
+            return cached[1]
+        if type(self.generator) not in _TERRAIN_GENERATORS:
+            return None
+        if cached is not None:
+            data = cached[0]
+        elif self.lighting is not None:
+            lit = self.lighting.cached(self, cx, cz)
+            if lit is None:
+                return None
+            data = lit.section_data
+        else:
+            return None
+        snapshot = PackedSnapshot(data, self.encoder)
+        self._remember_snapshot(key, data, snapshot)
+        return snapshot
+
     def get_block(self, x, y, z):
         cx, cz, lx, lz = self._coordinates(x, y, z)
         modified = self._modified.get((cx, cz))
         if modified is not None:
             return modified.get_block(lx, y, lz)
-        cached = self.cache.get((cx, cz))
-        if cached is not None and cached[1] is not None:
-            return cached[1].get_block(lx, y, lz)
+        snapshot = self._cached_terrain(cx, cz)
+        if snapshot is not None:
+            return snapshot.get_block(lx, y, lz)
         sampler = getattr(self.generator, "get_block", None)
         if sampler is not None:
             state = sampler(x, y, z, self.encoder)
@@ -302,9 +335,8 @@ class Instance:
     def get_biome(self,x,y,z):
         cx,cz,lx,lz=self._coordinates(x,y,z);blocks=self._modified.get((cx,cz))
         if blocks is None:
-            cached=self.cache.get((cx,cz))
-            if cached is not None:blocks=cached[1]
-            elif (sampler:=getattr(self.generator,'get_biome',None)) is not None:
+            blocks = self._cached_terrain(cx, cz)
+            if blocks is None and (sampler:=getattr(self.generator,'get_biome',None)) is not None:
                 value=sampler(x,y,z,self.encoder)
                 if type(value) is not int or not 0<=value<len(self.encoder.biome_ids):raise ValueError('generator biome outside registry')
                 return value

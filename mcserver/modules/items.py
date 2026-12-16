@@ -178,14 +178,33 @@ class ItemEntitiesModule(EntityReplication):
         with self.reserve(instance,((stack,position,velocity),),pickup_delay=pickup_delay,lifetime=lifetime) as batch:
             item=batch.commit()[0];await batch.publish();return item
 
+    def _gateway_eligible(self,item):
+        return (self._active and item.alive and not item.picking and self.clock()<item.expires_at
+                and self._items.get(item.entity_id) is item)
+
+    @staticmethod
+    def _gateway_size(item):
+        return .25,.25
+
+    def _gateway_move(self,item,point):
+        item.retry_at=max(item.ready_at,self.clock())
+        self._relocate(item,point,item.velocity)
+        for viewer in self._viewers.values():
+            seen=viewer.seen.get(item.entity_id)
+            if seen is not None:seen.force_sync=True
+
     def _index(self,item):
         key=(item.instance,math.floor(item.x)//4,math.floor(item.y)//4,math.floor(item.z)//4)
         if key!=item.key:
             self._unindex(item);self._cells.setdefault(key,set()).add(item.entity_id);item.key=key
         if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(item)
         self._notify_hopper(item)
+        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:
+            return gateways.notice(self,item,item.x,item.y,item.z,.25,.25)
 
     def _notify_hopper(self,item):
+        if (contact:=getattr(self,'_cart_contact',None)) is not None:
+            contact(item)
         if (hoppers:=getattr(self.inventory,'_hopper_service',None)) is not None:
             hoppers.item_changed(item)
 
@@ -228,6 +247,7 @@ class ItemEntitiesModule(EntityReplication):
 
     def _retire(self,item):
         if not item.alive:return
+        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:gateways.forget(item)
         self._deactivate(item)
         item.alive=False;self._items.pop(item.entity_id,None);self._unindex(item)
         self._scene_version+=1
@@ -378,10 +398,14 @@ class ItemEntitiesModule(EntityReplication):
                     pos,vel,ground,rest=self._physics.move(item.instance,item.position,item.velocity,cache)
                     item.x,item.y,item.z=pos;item.vx,item.vy,item.vz=vel
                     item.on_ground,item.resting=ground,rest
-                    self._index(item);self._mark_merge_near(item)
-                    if rest:break
+                    entered=self._index(item);self._mark_merge_near(item)
+                    if rest or entered:break
             if item.resting:self._deactivate(item)
         if changed:self._scene_version+=1
+        gateways=getattr(self.server,'_gateway_contacts',None)
+        if gateways is not None and gateways._pending:
+            if await gateways.flush(self):self._last_sync=-math.inf
+            if not self._active:return
         for item in tuple(self._items.values()):
             if now>=item.expires_at or item.y<item.instance.encoder.min_y-64:self._retire(item)
         started=time.perf_counter()

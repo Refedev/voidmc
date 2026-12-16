@@ -28,6 +28,7 @@ from .modules.death import PlayerDeathModule
 from .modules.decor_blocks import DecorBlocksModule
 from .modules.effects import StatusEffectsModule
 from .modules.end_portals import EndPortalModule
+from .modules.end_gateways import EndGatewayModule
 from .modules.entities import LivingEntitiesModule
 from .modules.entity_age import EntityAgeModule
 from .modules.entity_commands import EntityCommandsModule, create_demo_target
@@ -321,6 +322,7 @@ def install_vanilla_preset(
             game_mode=w.gamemode,
         )
         end_portals = install_service('end_portals', EndPortalModule(lobby, end))
+        handles['end_gateways'] = server.install(EndGatewayModule())
 
     lobby.time_of_day = w.time
     if w.real_time:
@@ -694,6 +696,7 @@ def install_vanilla_preset(
         visibility = install_service(
             'visibility',
             PlayerVisibilityModule(
+                locator_bar=True,
                 equipment=inventory.equipment if inventory else None,
                 health=vitals.status if vitals else None,
                 extra_packets=extra_packets,

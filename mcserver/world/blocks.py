@@ -46,10 +46,14 @@ class BlockSection:
         """Build once from 4096 byte indices; temporary per-block objects are avoided."""
         if not isinstance(indices, (bytes, bytearray)) or len(indices) != 4096 or not 1 <= len(palette) <= 256:
             raise ValueError("4096 byte indices and a 1..256 state palette required")
-        last_index = max(indices)
+        # Decorated terrain uses a shared catalogue with many unused indices.
+        # Count only present entries, retaining the original palette order.
+        present = sorted(set(indices)) if len(palette) > 16 else None
+        last_index = present[-1] if present is not None else max(indices)
         if last_index >= len(palette) or len(set(palette)) != len(palette):
             raise ValueError("invalid/duplicate palette entry")
-        used = [(i, count) for i in range(last_index + 1) if (count := indices.count(i))]
+        candidates = present if present is not None else range(last_index + 1)
+        used = [(i, count) for i in candidates if (count := indices.count(i))]
         section = cls()
         section.palette = array('I', ((palette[i] << 1) | (palette[i] in fluid_states) for i, _ in used))
         for value in section.palette:

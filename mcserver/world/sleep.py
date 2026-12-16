@@ -1,4 +1,4 @@
-"""Compact 26.1 bed geometry and world-clock rules."""
+"""Compact 26.1 bed and anchor geometry and world-clock rules."""
 from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
@@ -112,7 +112,7 @@ class SleepRules:
             return None
         return max((box[4] for box in self.blocks.boxes(state)),default=None)
 
-    def _stand(self,world,x,y,z,cache,safe):
+    def _stand(self,world,x,y,z,cache,safe,*,size=None):
         read = self.body.state
         current = read(world,x,y,z,cache)
         if safe and self.state_flags(current)&2:
@@ -127,14 +127,30 @@ class SleepRules:
             return None
         if safe and height<=0 and self.state_flags(read(world,x,y-1,z,cache))&2:
             return None
-        r = self.body.width/2
+        width,body_height = (self.body.width,self.body.height) if size is None else size
+        r = width/2
         point = x+.5,y+height,z+.5
         enc = world.encoder
         if not enc.min_y <= point[1] < enc.min_y+enc.height or max(abs(point[0]),abs(point[2]))+r>=30000000:
             return None
         a,b,c = point
-        body = a-r,b,c-r,a+r,b+self.body.height,c+r
+        if size is not None and b+body_height > enc.min_y+enc.height:
+            return None
+        body = a-r,b,c-r,a+r,b+body_height,c+r
         return point if self.body.clear(world,body,cache) else None
+
+    def anchor_works(self,world):
+        return world.encoder.dimension in self.data['anchor_worlds']
+
+    def stand_at_anchor(self,world,position):
+        x,y,z = position
+        cache = {}
+        for safe in (True,False):
+            for dx,dy,dz in self.data['anchor_offsets']:
+                point = self._stand(world,x+dx,y+dy,z+dz,cache,safe)
+                if point is not None:
+                    return point
+        return None
 
     def stand_up(self,world,bed,yaw):
         index = _DIRECTIONS.index(bed.facing)

@@ -197,7 +197,10 @@ class ZombieModule:
         speed=self.data['movement_speed']*(1.5 if entity.baby else 1.);solver=self.motion._bodies[entity].solver
         force=speed*.98*(speed*.21600002/max(.001,solver.friction**3) if entity.on_ground else .02)
         vx,vy,vz=entity.velocity
-        if entity.on_ground and ((dy>self.data['step_height'] and distance<1.5) or (los and self._obstacle_ahead(entity,dx,dz,distance))):
+        # A path node is at the centre of its block. Approach within half
+        # a block of the near face before jumping so the body clears the lip.
+        jump_distance = 1.0 + entity.width * .5
+        if entity.on_ground and ((dy>self.data['step_height'] and distance<=jump_distance) or (los and self._obstacle_ahead(entity,dx,dz,distance))):
             vy=self.data['jump_strength']
         entity._velocity=(max(-4.,min(4.,vx+dx/distance*force)),vy,max(-4.,min(4.,vz+dz/distance*force)))
 

@@ -1,8 +1,8 @@
 # VoidMC sürüm ve yayın düzeni
 
-Kaynak deposu https://github.com/Refedev/voidmc. Güncel geliştirme sürümü
-0.9.0’dır. Python çalışma ve test hedefi 3.15+, çalışma zamanı bağımlılıkları
-yalnız standart kütüphanedir. Minecraft hedefi Java 26.1, protokol 775’tir.
+[VoidMC](README.md) · [Sürüm notları](CHANGELOG.md) · [Testler](BENCHMARK.md) · [GitHub](https://github.com/Refedev/voidmc)
+
+**0.10.0** · Python 3.15+ · Minecraft Java 26.1 · Protokol 775
 
 ## Haftalık commit
 
@@ -32,7 +32,7 @@ değeri taşır. Sürüm notları `CHANGELOG.md` içinde tutulur. Başarılı co
 - Ağ alanları ve kimlikleri hedef 26.1 kaynağından doğrulanmalı. Chunk section
   başlığında blok sayısından sonraki `fluid count` short korunmalı.
 - Bellek veya generator değişmişse ilgili ölçümler kaydedilmeli. Tracemalloc
-  sonuçları Python tahsisidir; toplam süreç RAM’i ve oyuncu kapasitesi değildir.
+  sonuçları yalnızca izlenen Python tahsislerini gösterir.
 - Değişen API, sınırlar ve bilinen eksikler belgelenmeli. Gizli bilgiler, yerel
   ortamlar, günlükler ve Mojang JAR dosyaları repoya alınmamalı.
 

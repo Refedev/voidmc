@@ -225,6 +225,19 @@ class EndPortalModule:
         """Open a 3×3 End exit with a clear interior. The application decides when."""
         return await self._open_square(self.end,center,framed=False)
 
+    async def register_exit(self,center):
+        """Adopt a complete exit built by a separate world policy without rewriting it."""
+        world = self.end
+        square = EndPortalSquare(tuple(center))
+        if not self._owned(world) or not self._room(world,square):
+            return False
+        cells = dict.fromkeys(square.interior(),self.geometry.portal)
+        if not all(world.get_block(*p)==state for p,state in cells.items()):
+            return False
+        self._remember(world,square)
+        await self._show_portal(world,square,cells)
+        return True
+
     async def open_ring(self,center):
         """Register and open an Overworld ring with twelve inward frames and eyes."""
         return await self._open_square(self.overworld,center,framed=True)
@@ -361,8 +374,13 @@ class EndPortalModule:
 
         def resolve(position,rotation):
             service = getattr(self.server,'_sleep_service',None)
-            saved = service.resolve_bed_spawn(player,home) if service is not None else None
             self._travelling.add(player)
+            mechanisms = getattr(self.server,'_mechanisms',None)
+            if mechanisms is not None:
+                arrival = mechanisms.anchor_arrival(player,consume=False)
+                if arrival is not None:
+                    return arrival
+            saved = service.resolve_bed_spawn(player,home) if service is not None else None
             return (*saved,None) if saved is not None else (position,rotation,None)
 
         return player._handler.request_transfer(home,point,portal_cooldown=_COOLDOWN_TICKS,

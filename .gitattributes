@@ -4,6 +4,9 @@
 *.java -text diff
 mcserver/data/** -text
 tests/data/** -text
+# Exported JSON may use CRLF. Keep the original bytes and check real whitespace.
+mcserver/data/*.json whitespace=trailing-space,space-before-tab,cr-at-eol
+tests/data/*.json whitespace=trailing-space,space-before-tab,cr-at-eol
 *.bin binary
 *.jar binary
 *.class binary

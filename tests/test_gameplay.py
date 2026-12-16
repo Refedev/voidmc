@@ -84,12 +84,17 @@ class LandscapeTests(unittest.TestCase):
         m=self.g.materials
         for cx,cz in ((0,0),(-3,-2),(2,4)):
             c=self.g.generate(cx,cz,self.i.encoder)
+            stone_count = 0
             for z in range(16):
                 for x in range(16):
                     y=self.g.height_at(cx*16+x,cz*16+z)
                     self.assertEqual(c.get_block(x,-64,z),m['bedrock'])
-                    self.assertEqual(c.get_block(x,y-8,z),m['stone'])
+                    # Rock pockets, veins and open caves interrupt this layer.
+                    state = c.get_block(x,y-8,z)
+                    self.assertEqual(state,self.g.get_block(cx*16+x,y-8,cz*16+z,self.i.encoder))
+                    stone_count += state == m['stone']
                     if y<self.g.sea_level: self.assertEqual(c.get_block(x,self.g.sea_level,z),m['water'])
+            self.assertGreater(stone_count,128)
             # Every encoded section retains both 26.1 shorts, including water.
             encoded=self.i.encoder.encode_chunk(c); decoded=self.i.encoder.decode_chunk(encoded)
             self.assertEqual(sum(s.fluids for s in c._sections.values()),sum(decoded._unknown_fluids.values()))
@@ -117,7 +122,7 @@ class LandscapeTests(unittest.TestCase):
         # boundaries and each crown shape, rather than searching a coastline.
         for tx,tz,base,tree,trunk in ((-47,-157,66,'birch',5),
                                      (158,-158,69,'spruce',6),
-                                     (-143,-148,65,'oak',5)):
+                                     (-143,-163,71,'oak',4)):
             with self.subTest(tree=tree):
                 self.assertEqual(self.g.height_at(tx,tz),base)
                 root=self.g.generate(tx//16,tz//16,self.i.encoder)

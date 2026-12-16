@@ -3,13 +3,31 @@
 [VoidMC](../README.md) · [Geliştirici rehberi](developer-guide.md) · [Oynanış](gameplay.md)
 
 - [Arazi ve biyomlar](#hafif-arazi-ve-değiştirilebilir-biyomlar)
+- [Örnek haritalar](#örnek-haritalar)
+- [Yeraltı kaleleri](#yeraltı-kaleleri)
+- [Işık ve yükseklik](#işık-ve-yükseklik-haritası)
 - [Nether arazisi](#nether-arazisi)
 - [End adaları](#end-adaları)
 - [Yüzey ayrıntıları](#arazi-yüzeyi)
+- [Deniz tabanı](#deniz-tabanı)
 - [Dünya sınırı](#dünya-sınırı)
 - [Hava durumu](#hava-durumu)
 - [Kar, buz ve kazanlar](#kar-buz-ve-kazanlar)
 - [Yıldırım](#yıldırım)
+
+## Örnek haritalar
+
+Bu haritaları `LandscapeGenerator` çıktısından oluşturabilirsiniz. Araç en üstteki bloğu ve yüksekliğini kullanır. `--seabed` ile suyun altındaki bitkiler ve mercanlar görünür. Renkler yaklaşık değerlerdir.
+
+| Kıyı | Orman | Resif |
+| --- | --- | --- |
+| ![Kıyı](maps/spawn.png) | ![Orman](maps/forest.png) | ![Resif](maps/reef.png) |
+
+```bash
+python tools/preview_terrain.py --seed 42 --x -96 --z -96 --size 192 --scale 2 --output spawn.png
+python tools/preview_terrain.py --seed 42 --x -1744 --z -2112 --size 192 --scale 2 --output forest.png
+python tools/preview_terrain.py --seed 42 --x 0 --z -80 --size 128 --scale 3 --seabed --output reef.png
+```
 
 ## Nether arazisi
 
@@ -41,6 +59,20 @@ if spawn is not None:
 ve `generate` aynı koordinatlarda tutarlı sonuç verir.
 `--world platform --nether` hızlı denemeler için iki tarafta platform kullanır.
 
+## Yeraltı kaleleri
+
+`LandscapeGenerator` birinci halkaya üç, ikinciye altı kale yerleştirir.
+Tohumdan hesaplanan dokuz merkezin yalnızca sınırları ve koordinatları
+aranır. `/locate stronghold` ve [Ender Gözü](gameplay.md#ender-gözü)
+aynı portal odasını bulur. Arama, kalenin bloklarını veya hedef chunk’ı
+üretmez. Düzen VoidMC’ye özgüdür. Aynı seed ile Vanilla’daki kaleler farklı
+konumlarda olabilir.
+
+Seed 42’de başlangıca en yakın portalın merkezi `833 -15 -26` olur.
+Bu koordinat çerçeve düzlemindedir ve altında lav bulunur.
+`structures=False` veya `--no-structures` ile doğal kaleler de kapanır.
+Önceden kaydedilmiş veya elle düzenlenmiş chunk’lar kendiliğinden yenilenmez.
+
 ## End adaları
 
 `python run.py --end` seed’den üretilen End adaları açar. Ana adada
@@ -61,6 +93,14 @@ end = server.create_instance(
 Üretici end stone katmanlarını düşey aralıklar halinde yazar. Boş
 koridorda blok bölümü ayrılmaz. `get_block` ve chunk üretimi aynı sütun
 hesabını kullanır. Demo End’ini açan portal kuralları ayrı modüldedir.
+
+[End geçitleri](gameplay.md#end-geçitleri) ana adada 96 blok yarıçaplı
+bir halka üzerinde açılır. Sıra, tohumun Java rastgele sayı üretecinde
+kullanılan 48 bitine bağlıdır. Arazi hesabı eskisi gibi 32 bit kullanır.
+Dış dönüş noktası için yaklaşık 1.024 blok uzaktaki doğrultunun çevresinde
+en fazla dokuz ada merkezi incelenir. İlk uygun adada yüzeyin on blok
+üstüne geçit kurulur. Bu seçim VoidMC'nin ada düzenine özgüdür. Aradaki
+boş chunk'ların üretilmesine gerek kalmaz.
 
 ## Hava durumu
 
@@ -146,8 +186,8 @@ sonraki geliştirme alanlarıdır.
 
 ## Hafif arazi ve değiştirilebilir biyomlar
 
-`LandscapeGenerator(seed=42)` ova, orman, huş ormanı, tayga, karlı ova, çöl,
-sahil, okyanus, nehir, taşlık tepeler, savan ve bataklık üretir. Meşe, huş, ladin ve
+`LandscapeGenerator(seed=42)` 21 yüzey biyomu kullanır. Bunlar arasında ova, orman, huş ormanı, tayga, karlı ova, çöl,
+sahil, okyanus, nehir, taşlık tepeler, savan ve bataklık bulunur. Meşe, huş, ladin ve
 akasya taçları chunk sınırından devam eder. Savanlarda eğri gövdeli seyrek
 akasyalar, geniş taçlar ve kuru ot kümeleri bulunur. Kıyıda kum ve çakıl,
 soğuk bölgelerde kar ve podzol, taşlık tepelerde seyrek kömür ve demir görünür.
@@ -206,9 +246,10 @@ indeksler. `max_chunks` ve `max_sections` kapasite sınırlarıdır.
 `growth.skipped` kapasite veya okunamayan veri yüzünden atlanan işlemleri
 sayar.
 
-Üretici 3D gürültü yerine chunk başına ortak 2D kafes örneklerini ve toplu
-sütun yazımını kullanır. Derin taş tek değerli bölümlerdir ve boş üst bölümler
-ayrılmaz. Üreticiler aynı salt okunur blok paletini ve yazım dizilerini paylaşır.
+Yüzey için aynı chunk’taki sütunlar 2B kafes örneklerini paylaşır.
+Mağaralar dört blok aralıklı 3B kafeste hesaplanır. Beş yatay örnek tek
+tamsayıya sığar. Her eksendeki yuvarlama tek blok sorgusuyla aynıdır.
+Tek malzemeli taş bölümleri bir değerle saklanır. Boş üst bölümler ayrılmaz. Üreticiler aynı salt okunur blok paletini ve yazım dizilerini paylaşır.
 Tekil `get_block` ve `get_biome` okumaları chunk oluşturmaz.
 Üreticinin tembel koordinat önbelleği varsayılan 16 KiB / 128 girişle sınırlı;
 `sample_cache_bytes=0` ile kapatılabilir. Seed/deniz seviyesi ataması bu
@@ -268,9 +309,8 @@ python tools/preview_terrain.py --output terrain.png --size 256
 değildir. Bellek aracı tracemalloc Python tahsislerini ölçer; toplam RAM veya
 oyuncu kapasitesi olarak yorumlanmamalıdır.
 
-Dünya aşaması son doğrulaması: asıl klasörde555 test 53.200s içinde geçti;110 codec/257 tablo girdisi. Ölçüm yöntemleri ve sınırları BENCHMARK.md içindedir. Yeni GUI/ışık doğrulaması açık, geniş hedef aktiftir.
 
-## İsteğe bağlı ışık ve heightmap
+## Işık ve yükseklik haritası
 
 ```python
 from mcserver.modules.lighting import LightingModule
@@ -346,7 +386,6 @@ python tools/benchmark_lighting.py --scene landscape --count 4 --memory
 İlk araç tüm ilk-gönderim ışık hattını ölçer; yalnız arazi üretimi değildir.
 İkincisi tracemalloc tahsislerini ölçer; toplam RAM/oyuncu kapasitesi değildir.
 
-Işık aşaması son doğrulaması: asıl kaynakta 595 test 77.099s içinde geçti; 111 codec/257 tablo girdisi. Ölçüm yöntemleri BENCHMARK.md içindedir. Gerçek GUI ve geniş oynanış hedefi sürer.
 
 ## Arazi yüzeyi
 
@@ -359,6 +398,33 @@ Seed 42’de kıyı kayasını `-5 64 -17` civarında, karlı arazideki yatay la
 gövdesini `106 68 -208` civarında bulabilirsiniz. Dekorları kapatmak için
 `python run.py --no-surface-details` veya
 `LandscapeGenerator(seed=42, surface_details=False)` kullanın.
+
+## Deniz tabanı
+
+Sıcak okyanuslarda beş renk mercan, mercan yelpazeleri ve ışık veren
+deniz hıyarları bulunur. Normal ve soğuk okyanuslarda kısa ve uzun deniz
+çayırlarının arasından yosunlar yükselir. Soğuk suda daha sık yosun çıkar.
+Nehir tabanında seyrek kısa deniz çayırı vardır. En üstteki su katmanı
+üretim sırasında açık bırakılır.
+
+Seed 42 ile `54 58 -47` yakınında deniz hıyarı, `-1152 55 -2048` yakınında
+yosun bulunur. `--no-surface-details` su altı süslemesini de kapatır.
+Mevcut dünyada kaydedilmiş veya değiştirilmiş chunk'lar ile yeni üretimin
+sınırında bitki dağılımı farklı olabilir.
+
+Oyuncu bir yosunu ortadan kırdığında alt kısmın ucu yenilenir, üstü suya
+döner. Uzun deniz çayırının iki yarısı birlikte kalkar. Yosun dikmek için
+kaynak su ve geçerli bir taban gerekir. Bu davranışlar isteğe bağlı blok
+etkileşimleriyle çalışır. Mercanların kuruması ve tüm Vanilla büyüme ve
+ganimet kuralları bu çalışmanın kapsamı dışındadır.
+
+Aşağıdaki komut üretilen blokların üstten görünümünü PNG olarak yazar.
+`--seabed` düz suyu gizler ve derinliğe göre yaklaşık renk uygular.
+İstemcideki dokular ve ışıklandırma için gerçek oyunda kontrol gerekir.
+
+```powershell
+python tools/preview_terrain.py --seed 42 --x 0 --z -80 --size 128 --scale 4 --seabed --output reef.png
+```
 
 ## Dünya sınırı
 

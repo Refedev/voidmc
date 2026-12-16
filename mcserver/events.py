@@ -156,6 +156,17 @@ class PlayerMotionEvent:
     preserve_movement: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class ServerDistancesChangedEvent:
+    """Server limits after a live change. Client requests are per-player."""
+    view_distance: int
+    simulation_distance: int
+
+    @property
+    def active_radius(self):
+        return min(self.view_distance, self.simulation_distance)
+
+
 @dataclass(slots=True)
 class PlayerViewEvent:
     """Confirmed chunk visibility changed; query player.has_chunk()."""
@@ -381,6 +392,16 @@ class PlayerDeathLootEvent:
     cancelled: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class WorldArrival:
+    """A destination resolved after draining the last batch of the old view."""
+    instance: "Instance"
+    position: tuple
+    rotation: tuple
+    notice: object = None
+    publish: Callable | None = None  # async, once the old view is detached
+
+
 @dataclass(slots=True)
 class PlayerRespawnEvent:
     """Cancellable respawn plan before a transport reset."""
@@ -389,7 +410,7 @@ class PlayerRespawnEvent:
     rotation: tuple
     cancelled: bool = False
     uses_default_spawn: bool = True
-    resolve: object = None  # optional (position, rotation) -> (position, rotation, notice)
+    resolve: object = None  # (position, rotation) -> (position, rotation, notice) or WorldArrival
     instance: "Instance | None" = None
 
 

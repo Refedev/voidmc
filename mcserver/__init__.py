@@ -1,96 +1,98 @@
 """Small, standard-library-only Minecraft Java framework (26.1)."""
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
-from .events import AnimalProductEvent
+# Keep the public facade cheap in isolated chunk interpreters. Python 3.15
+# resolves each export on first access, including explicit and star imports.
+lazy from .events import AnimalProductEvent
 
-from .events import PlayerSpawnEntityEvent
+lazy from .events import PlayerSpawnEntityEvent
 
-from .config import ServerConfig
-from .server import Server
-from .workers import ServerWorkers, WorkerLayout
-from .player import Player
-from .world import BiomeSection, LandscapeGenerator, NetherGenerator, EndGenerator, ChunkBlocks, Instance, ChunkGenerator, ChunkEncoder, EmptyGenerator, PlatformGenerator
-from .events import (ChatEvent, CommandEvent, PlayerLoginEvent, PlayerJoinEvent,
-                     BlockBreakEvent, BlockPlaceEvent, BlockInteractEvent, PlayerPositionEvent, PlayerViewEvent,
+lazy from .config import ServerConfig
+lazy from .server import Server
+lazy from .workers import ServerWorkers, WorkerLayout
+lazy from .player import Player
+lazy from .world import BiomeSection, LandscapeGenerator, NetherGenerator, EndGenerator, ChunkBlocks, Instance, ChunkGenerator, ChunkEncoder, EmptyGenerator, PlatformGenerator
+lazy from .events import (ChatEvent, CommandEvent, PlayerLoginEvent, PlayerJoinEvent,
+                     BlockBreakEvent, BlockPlaceEvent, BlockInteractEvent, PlayerPositionEvent, PlayerViewEvent, ServerDistancesChangedEvent,
                      PlayerSettingsEvent, PlayerEquipmentEvent, PlayerFlightEvent, PlayerLeaveEvent, PlayerMoveEvent, PacketReceiveEvent, RawPacketEvent)
 
-__all__ = ["BlockInteractEvent", "PlayerPositionEvent", "PlayerViewEvent", "PlayerSettingsEvent", "PlayerEquipmentEvent", "PlayerFlightEvent", "LandscapeGenerator", "NetherGenerator", "EndGenerator", "BlockBreakEvent", "BlockPlaceEvent", "ChunkBlocks", "Server", "ServerConfig", "ServerWorkers", "WorkerLayout", "Player", "Instance", "ChunkGenerator", "ChunkEncoder",
+__all__ = ["BlockInteractEvent", "PlayerPositionEvent", "PlayerViewEvent", "ServerDistancesChangedEvent", "PlayerSettingsEvent", "PlayerEquipmentEvent", "PlayerFlightEvent", "LandscapeGenerator", "NetherGenerator", "EndGenerator", "BlockBreakEvent", "BlockPlaceEvent", "ChunkBlocks", "Server", "ServerConfig", "ServerWorkers", "WorkerLayout", "Player", "Instance", "ChunkGenerator", "ChunkEncoder",
            "EmptyGenerator", "PlatformGenerator", "ChatEvent", "CommandEvent", "PlayerLoginEvent",
            "PlayerJoinEvent", "PlayerLeaveEvent", "PlayerMoveEvent", "PacketReceiveEvent", "RawPacketEvent"]
 
-from .events import (InventoryPacketEvent, InventoryChangeEvent, BlocksChangedEvent,
+lazy from .events import (InventoryPacketEvent, InventoryChangeEvent, BlocksChangedEvent,
                      ContainerOpenEvent, ContainerClickEvent)
 
 __all__ += ["InventoryPacketEvent", "InventoryChangeEvent", "BlocksChangedEvent",
             "ContainerOpenEvent", "ContainerClickEvent"]
 
-from .events import ItemDropEvent,ItemPickupEvent
+lazy from .events import ItemDropEvent,ItemPickupEvent
 __all__ += ["ItemDropEvent","ItemPickupEvent"]
 
-from .events import (PlayerWorldResetEvent,PlayerWorldChangedEvent,PlayerEntityEvent,PlayerVitalsEvent,PlayerDamageEvent,
+lazy from .events import (PlayerWorldResetEvent,PlayerWorldChangedEvent,PlayerEntityEvent,PlayerVitalsEvent,PlayerDamageEvent,
                      PlayerHealEvent,PlayerDeathEvent,PlayerRespawnEvent,PlayerRespawnedEvent,PlayerAttackEvent)
 __all__ += ["PlayerWorldResetEvent","PlayerWorldChangedEvent","PlayerEntityEvent","PlayerVitalsEvent","PlayerDamageEvent",
             "PlayerHealEvent","PlayerDeathEvent","PlayerRespawnEvent","PlayerRespawnedEvent","PlayerAttackEvent"]
 
-from .events import BlockLootEvent
+lazy from .events import BlockLootEvent
 __all__ += ["BlockLootEvent"]
-from .events import InventoryScreenEvent
+lazy from .events import InventoryScreenEvent
 __all__ += ["InventoryScreenEvent"]
-from .events import AdvancementCompletedEvent, CraftEvent, GameRulesChangedEvent, WeatherChangedEvent
+lazy from .events import AdvancementCompletedEvent, CraftEvent, GameRulesChangedEvent, WeatherChangedEvent
 __all__ += ["AdvancementCompletedEvent", "CraftEvent", "GameRulesChangedEvent", "WeatherChangedEvent"]
-from .events import EntityDamageEvent,EntityDeathEvent
+lazy from .events import EntityDamageEvent,EntityDeathEvent
 __all__ += ["EntityDamageEvent","EntityDeathEvent"]
-from .events import NaturalSpawnEvent, ExplosionEvent
+lazy from .events import NaturalSpawnEvent, ExplosionEvent
 __all__ += ["NaturalSpawnEvent", "ExplosionEvent"]
-from .events import FluidFlowEvent
+lazy from .events import FluidFlowEvent
 __all__ += ["FluidFlowEvent"]
-from .events import PlayerMotionEvent
+lazy from .events import PlayerMotionEvent
 __all__ += ["PlayerMotionEvent"]
-from .events import PlayerDeathLootEvent
+lazy from .events import PlayerDeathLootEvent
 __all__ += ["PlayerDeathLootEvent"]
-from .events import EffectApplyEvent,PlayerEffectsEvent
+lazy from .events import EffectApplyEvent,PlayerEffectsEvent
 __all__ += ["EffectApplyEvent","PlayerEffectsEvent"]
-from .events import ItemUseStartEvent,ItemConsumeEvent,PlayerConsumedEvent
+lazy from .events import ItemUseStartEvent,ItemConsumeEvent,PlayerConsumedEvent
 __all__ += ["ItemUseStartEvent","ItemConsumeEvent","PlayerConsumedEvent"]
-from .events import FurnaceBurnEvent,FurnaceSmeltEvent,FurnaceCookedEvent
+lazy from .events import FurnaceBurnEvent,FurnaceSmeltEvent,FurnaceCookedEvent
 __all__ += ["FurnaceBurnEvent","FurnaceSmeltEvent","FurnaceCookedEvent"]
-from .events import ExperiencePickupEvent,ExperienceAwardEvent
+lazy from .events import ExperiencePickupEvent,ExperienceAwardEvent
 __all__ += ["ExperiencePickupEvent","ExperienceAwardEvent"]
 __all__ += ["BiomeSection"]
-from .events import PlayerShootEvent
+lazy from .events import PlayerShootEvent
 __all__ += ["PlayerShootEvent"]
-from .events import PlayerSprintEvent
+lazy from .events import PlayerSprintEvent
 __all__ += ["PlayerSprintEvent"]
-from .events import PlayerSweepEvent
+lazy from .events import PlayerSweepEvent
 __all__ += ["PlayerSweepEvent"]
-from .events import PlayerFlagsEvent
+lazy from .events import PlayerFlagsEvent
 __all__ += ["PlayerFlagsEvent"]
 __all__ += ["PlayerSpawnEntityEvent"]
-from .events import PlayerEntityInteractEvent
+lazy from .events import PlayerEntityInteractEvent
 __all__ += ["PlayerEntityInteractEvent"]
-from .events import AnimalFeedEvent,AnimalBreedEvent
+lazy from .events import AnimalFeedEvent,AnimalBreedEvent
 __all__ += ["AnimalFeedEvent","AnimalBreedEvent"]
 __all__ += ["AnimalProductEvent"]
-from .events import EntityBabyChangedEvent,AnimalGrazeEvent
+lazy from .events import EntityBabyChangedEvent,AnimalGrazeEvent
 __all__ += ["EntityBabyChangedEvent","AnimalGrazeEvent"]
-from .events import FishingCastEvent,FishingReelEvent
+lazy from .events import FishingCastEvent,FishingReelEvent
 __all__ += ["FishingCastEvent","FishingReelEvent"]
-from .events import PlayerBedUseEvent,InstanceTimeEvent
+lazy from .events import PlayerBedUseEvent,InstanceTimeEvent
 __all__ += ["PlayerBedUseEvent","InstanceTimeEvent"]
-from .events import PlayerGameModeEvent, PlayerGameModeChangedEvent
+lazy from .events import PlayerGameModeEvent, PlayerGameModeChangedEvent
 __all__ += ["PlayerGameModeEvent", "PlayerGameModeChangedEvent"]
-from .toml_config import AppConfig, WorldOptions, GameplayOptions, PermissionOptions, load_config, write_default_config
+lazy from .toml_config import AppConfig, WorldOptions, GameplayOptions, PermissionOptions, load_config, write_default_config
 __all__ += ["AppConfig", "WorldOptions", "GameplayOptions", "PermissionOptions", "load_config", "write_default_config"]
-from .presets import MobActivatorRegistry, PresetRuntime, VanillaPreset, install_vanilla_preset
+lazy from .presets import MobActivatorRegistry, PresetRuntime, VanillaPreset, install_vanilla_preset
 __all__ += ["MobActivatorRegistry", "PresetRuntime", "VanillaPreset", "install_vanilla_preset"]
-from .persistence import (
+lazy from .persistence import (
     DirectoryStorage,
     decode_chunk_blocks,
     decode_item_stack,
     encode_chunk_blocks,
     encode_item_stack,
 )
-from .modules.persistence import PersistenceModule
+lazy from .modules.persistence import PersistenceModule
 __all__ += [
     "DirectoryStorage",
     "PersistenceModule",
@@ -99,33 +101,33 @@ __all__ += [
     "encode_chunk_blocks",
     "encode_item_stack",
 ]
-from .modules.permissions import PermissionsModule
-from .modules.commands import CommandArg, CommandContext, CommandModule, CommandSpec
-from .modules.hud import BossBarHandle, HudModule, ScoreboardObjectiveHandle
-from .modules.mob_registry import MobDefinition, MobRegistryModule
-from .modules.workstations import WorkstationsModule
-from .modules.workstations_extra import AdvancedWorkstationsModule
-from .modules.mechanisms import MechanismsModule
-from .modules.cactus import CactusModule
-from .modules.falling_blocks import FallingBlocksModule
-from .modules.fire_physics import FirePhysicsModule
-from .modules.hazards import HazardsModule
-from .modules.throwables import ThrowablesModule
-from .modules.tool_actions import ToolActionsModule
-from .modules.trading import TradingModule
-from .modules.villages import VillagePopulationModule
-from .modules.bosses import BossesModule
-from .modules.crossbows import CrossbowModule
-from .modules.taming import TamingModule
-from .modules.vehicles import VehiclesModule
-from .modules.wildlife import WildlifeSpawningModule
-from .modules.special_gear import SpecialGearModule
-from .modules.special_items import SpecialItemsModule
-from .modules.mob_abilities import MobAbilitiesModule
-from .modules.decor_blocks import DecorBlocksModule
-from .modules.sculk_conduit import SculkConduitModule
-from .modules.wildlife_behaviors import WildlifeBehaviorsModule
-from .modules.world_cycle import WorldCycleModule
+lazy from .modules.permissions import PermissionsModule
+lazy from .modules.commands import CommandArg, CommandContext, CommandModule, CommandSpec
+lazy from .modules.hud import BossBarHandle, HudModule, ScoreboardObjectiveHandle
+lazy from .modules.mob_registry import MobDefinition, MobRegistryModule
+lazy from .modules.workstations import WorkstationsModule
+lazy from .modules.workstations_extra import AdvancedWorkstationsModule
+lazy from .modules.mechanisms import MechanismsModule
+lazy from .modules.cactus import CactusModule
+lazy from .modules.falling_blocks import FallingBlocksModule
+lazy from .modules.fire_physics import FirePhysicsModule
+lazy from .modules.hazards import HazardsModule
+lazy from .modules.throwables import ThrowablesModule
+lazy from .modules.tool_actions import ToolActionsModule
+lazy from .modules.trading import TradingModule
+lazy from .modules.villages import VillagePopulationModule
+lazy from .modules.bosses import BossesModule
+lazy from .modules.crossbows import CrossbowModule
+lazy from .modules.taming import TamingModule
+lazy from .modules.vehicles import VehiclesModule
+lazy from .modules.wildlife import WildlifeSpawningModule
+lazy from .modules.special_gear import SpecialGearModule
+lazy from .modules.special_items import SpecialItemsModule
+lazy from .modules.mob_abilities import MobAbilitiesModule
+lazy from .modules.decor_blocks import DecorBlocksModule
+lazy from .modules.sculk_conduit import SculkConduitModule
+lazy from .modules.wildlife_behaviors import WildlifeBehaviorsModule
+lazy from .modules.world_cycle import WorldCycleModule
 __all__ += [
     "BossBarHandle",
     "BossesModule",

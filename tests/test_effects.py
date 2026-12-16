@@ -89,8 +89,17 @@ class EffectTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancelled_and_unsupported_effects_do_not_allocate_live_state(self):
         remove=self.server.events.on(EffectApplyEvent,lambda e:setattr(e,'cancelled',True))
         self.assertFalse(await self.effects.apply(self.player,'poison',0,100));remove()
-        with self.assertRaises(ValueError):await self.effects.apply(self.player,'health_boost',0,100)
+        with self.assertRaises(ValueError):await self.effects.apply(self.player,'unknown_effect',0,100)
         self.assertFalse(self.effects._players);self.assertEqual(self.effects._prepared,0);self.assertFalse(self.effects.queue.slots)
+    async def test_health_boost_is_supported_and_removal_restores_max_health(self):
+        state = self.vitals.get(self.player)
+        initial = state.max_health
+        self.assertTrue(await self.effects.apply(self.player, 'health_boost', 0, 100))
+        self.assertGreater(state.max_health, initial)
+        await self.effects.remove(self.player)
+        self.assertEqual(state.max_health, initial)
+        self.assertFalse(self.effects.queue.slots)
+
     async def test_infinite_passive_effect_has_no_worker_but_holds_actor_capacity(self):
         self.effects.queue.capacity=1;await self.effects.apply(self.player,'night_vision',0,-1)
         self.assertFalse(self.effects.queue.pending);self.assertIsNone(self.effects.queue.worker)

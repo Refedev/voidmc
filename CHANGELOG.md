@@ -1,5 +1,34 @@
 # Sürüm notları
 
+[VoidMC](README.md) · [Sürüm politikası](RELEASE_POLICY.md) · [Bilinen eksikler](GAMEPLAY_ROADMAP.md)
+
+## 0.10.0 — 2026-12-16
+
+### Dünya ve oynanış
+
+- Ender Gözü ile kale arama, ejderha karşılaşması sonrasında açılan End geçitleri ve dönüş noktaları geliştirildi. Araç, yolcu ve yük birlikte taşınabiliyor.
+- Tekne, sal ve vagon desteği 25 türe ulaştı. Blok hunileri ile vagon envanterleri aynı yuvaları kullanıyor. Park edilen araçlar hareket işini durduruyor.
+- Sıcak denizlere resifler, diğer kıyılara deniz çayırı ve yosun eklendi. Su altı bitkileri kırıldığında su korunuyor.
+- Konum çubuğu, fener menüsü, yeniden doğma çapası ve çalışan sunucuda görüş ve simülasyon mesafesini değiştirme desteği genişletildi.
+
+### Performans ve düzeltmeler
+
+- Chunk işçileri ışık hesabındaki komşu verilerini sınırlı önbellekte yeniden kullanıyor. Yapı şablonları sıkıştırıldı. İlk istemci onayını bekleyen görüş planının bellek kullanımı azaltıldı.
+- Mağara hesabı beş yatay örneği birlikte işliyor. [Ölçüm koşulları ve sonuçlar](BENCHMARK.md) yayımlandı.
+- Başka bir chunk üretilirken düzenlenen bir önbellek girdisinin eski haliyle gönderilmesi düzeltildi.
+- `--cores 1` artık varsayılan işçi sayılarıyla da özel havuzları kapatıyor.
+
+### Yükseltirken
+
+Varsayılan simülasyon mesafesi 6’dan 5’e indi. İşçi ayarları 4 çekirdek, 2 chunk, 1 ağ ve 1 fizik işçisine ayarlandı. Eski otomatik dağılım için `--cores 0 --chunk-workers 0 --network-workers 0 --physics-workers 0` kullanabilirsiniz.
+
+Yeni dünya üretimi, kayıtlı ve yeni chunk’ların birleştiği yerlerde görünüm farkı oluşturabilir. Mevcut kayıtlarınızı yedekleyin. Gerçek 26.1 istemcisinde bu sürümün uçtan uca kontrolü bekliyor.
+
+## Önceki sürümler
+
+<details>
+<summary>0.9.0 ve öncesinin ayrıntılı notlarını göster</summary>
+
 ## 0.9.0 — 2026-12-07
 
 - **Klasik Overworld Yapıları & Ganimetler (`classic_structures.py`, `structures.py`, `villages.py`, `commands.py`)**: `desert_pyramid` (TNT/basınç plakası tuzağı, 4 sandık, `suspicious_sand` arkeoloji çukuru), `jungle_temple` (tuzak ipleri, 16 oklu `dispenser`, 3 şalterli bulmaca ve gizli oda sandıkları), `woodland_mansion` (`evoker`, `vindicator`, kafesli `allay`, sandıklar), `pillager_outpost` (`pillager`, demir golem kafesi, hedef bloğu, `crossbow`/`goat_horn`/`ominous_bottle` sandığı), `igloo` (%50 gizli bodrum, `brewing_stand`, kazan, köylü/zombi köylü, `golden_apple` + zayıflık iksiri), `trail_ruins` (`suspicious_gravel`), `ocean_monument` (su altı `elder_guardian`/`guardian` + sünger/altın hazine odası), `shipwreck` (okyanus & sahil varyantları, harita/erzak/hazine sandıkları), `ocean_ruin` (sıcak/soğuk varyant + `drowned`), `buried_treasure` (`heart_of_the_sea`) ve `dungeon` (canavar spawner’ı + 2 sandık) eklendi; `/locate` 17 yapının tamamını destekler.
@@ -125,7 +154,4 @@
 - Haftalık toplu commit ve 0.x sürüm düzeni, 1.0 doğrulama ölçütleri.
 - Python çalışma ve test hedefi 3.15+.
 
-Güncel sürüm 0.4.0’dır. Bu bölüm GitHub’da yayımlanmış bir etiket veya
-sürüm olduğunu belirtmez. Haftalık yayında doğrulanan değişiklikler tarihli
-sürüm başlığına taşınır. Ayrıntılı kapsam `README.md`, `GAMEPLAY_ROADMAP.md`
-ve `BENCHMARK.md` içindedir.
+</details>

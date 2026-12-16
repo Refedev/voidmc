@@ -291,6 +291,19 @@ class LightningTCPTests(unittest.IsolatedAsyncioTestCase):
         await remote.barrier()
         self.assertFalse(any(name == 'spawn_entity' and expected(body) for name, body in remote.packets))
 
+    async def test_distance_change_replaces_pending_storm_slot(self):
+        await self.login('Storm')
+        await self.server.set_simulation_distance(2)
+        self.random.propose(24)
+        await self.weather.set_weather(self.world, 'thunder', immediate=True)
+        self.assertEqual(self.lightning._storms[self.world].slot, 24)
+        self.random.propose(4)
+        await self.server.set_simulation_distance(1)
+        self.assertEqual(self.lightning._area, 9)
+        self.assertEqual(self.lightning._storms[self.world].slot, 4)
+        await self.step()
+        self.assertIsNone(self.lightning.queue.error)
+
     async def test_natural_storm_deduplicates_acknowledged_chunks_and_targets_rod(self):
         world, lightning = self.world, self.lightning
         rod_pos = (1, 64, 0)

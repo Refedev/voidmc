@@ -2,12 +2,17 @@
 
 [VoidMC](../README.md) · [Geliştirici rehberi](developer-guide.md) · [Dünya](world.md)
 
-- [Creative ve blok etkileşimleri](#creative-oynanış-ve-hızlı-dünya)
-- [Sandıklar ve kişisel Ender deposu](#container-ekranları-ve-ortak-depolar)
-- [Envanter ve Survival](#ortak-envanter-ve-temel-survival)
-- [Crafting ve çalışma masası](#oyuncu-crafting-alanı-ve-çalışma-masası)
-- [Redstone](#temel-redstone), [tabelalar](#tabelalar) ve [oyun kuralları](#oyun-kuralları)
-- [Ateş, savunma ve saldırı](#ateş-savunma-ve-saldırı)
+Bu rehberdeki örnekler `server` ve `instance` nesnelerinin hazır olduğunu varsayar. Kurulum için [kendi sunucunuzu oluşturun](developer-guide.md#kendi-sunucunu-yaz) veya [demo profilindeki sırayı](../mcserver/presets.py) izleyin.
+
+| Konu | Bölümler |
+| --- | --- |
+| Oyuncu | [Görünürlük](#oyuncu-görünürlüğü-ve-tab) · [Konum çubuğu](#oyuncu-konum-çubuğu) · [Oyun kuralları](#oyun-kuralları) · [İstatistikler](#oyuncu-istatistikleri) |
+| Bloklar | [Creative](#creative-oynanış-ve-hızlı-dünya) · [Survival](#ortak-envanter-ve-temel-survival) · [Su akışı](#saldırılabilir-entity-ve-su-akışı) · [Tabelalar](#tabelalar) |
+| Eşyalar | [Depolar](#container-ekranları-ve-ortak-depolar) · [Crafting](#oyuncu-crafting-alanı-ve-çalışma-masası) · [Fırın](#fırın-yüksek-fırın-ve-tütsüleyici) · [XP](#xp-küreleri-ve-fırın-ödülleri) |
+| Hayatta kalma | [Sağlık ve ölüm](#sağlık-ölüm-yeniden-doğma-ve-yakın-dövüş) · [Uyku](#yatak-uyku-ve-doğma-noktası) · [Çapa](#yeniden-doğma-çapası) · [Balıkçılık](#balık-avlama) |
+| Mekanizmalar | [Redstone](#temel-redstone) · [Piston](#piston) · [Huni](#huni) · [TNT](#tnt) |
+| Canlılar | [Çiftlik hayvanları](#doğal-çiftlik-hayvanları) · [Düşmanlar](#doğal-düşman-doğması-ışık-sorgusu-ve-dünya-saati) · [Savaş](#ateş-savunma-ve-saldırı) |
+| Yolculuk | [Nether](#dünyalar-arası-geçiş-ve-nether-portalı) · [Ender Gözü](#ender-gözü) · [End portalı](#end-portalı) · [Geçitler](#end-geçitleri) · [Araçlar](#tekne-sal-ve-vagonlar) |
 
 ## Creative oynanış ve hızlı dünya
 
@@ -58,7 +63,7 @@ Su şişesi `inventory.item('potion', potion='water')` ile oluşturulabilir.
 `ItemStack.is_potion('water')` yerel 26.1 eşlemesini kullanır. Renk veya
 özel ad suyu değiştirmez. Ek efekt taşıyan şişe kazana su olarak dökülmez.
 
-Canlı taşıyan kovalar, kazanların yağmur ve damlataşla dolması, özel blok güncellemeleri, kalan sıvı
+Kazanların [yağışla dolması](world.md#kar-buz-ve-kazanlar) hava durumu modüllerine bağlıdır. Damlataş, kalan sıvı
 kuralları ve kırılgan hedeflerin doğrudan kova kullanımındaki ganimeti
 [GAMEPLAY_ROADMAP.md](../GAMEPLAY_ROADMAP.md) içinde izlenir. Creative'de boş
 kova korunur ve envanterde yoksa dolu kova eklenir. Yer yoksa isteğe bağlı
@@ -232,7 +237,7 @@ async def hit(player):
 - Commit edilmiş ölüm `PlayerDeathEvent` ile bildirilir; `message` ölüm ekranı yazısını değiştirebilir. Sağlık/ölüm metadata'sı, hasar/yön animasyonu ve entity status; visibility servisiyle yalnızca gerçekten spawn edilmiş aynı-instance izleyicilere gider. Visibility kurarken `health=vitals.status` verilmelidir. Sağlık sahibi kendi HUD paketlerini visibility olmadan da alır.
 - Ölümde hareket, saldırı, blok ve envanter eylemleri ile toplama durur. Taşıma ACK, keep-alive ve sohbet akışı sürer. Sağlık modülü tek başına envanteri ve XP'yi korur. Demo, aşağıdaki ölüm politikasını da kurar.
 - İstemcinin `ClientCommand.perform_respawn` isteği ve `vitals.respawn` aynı yolu kullanır. `respawn` kabul bilgisini döndürür. Oyuncu başına en fazla bir geçici görev mevcut chunk grubunun ACK’ini bekler. Ardından `Respawn` gönderilir ve hedef dünya yüklenmeye başlar. `PlayerRespawnEvent` hedef instance’ı, konumu ve bakış yönünü seçebilir veya işlemi iptal edebilir. `PlayerRespawnedEvent` taşıma sıfırlaması sonrasında, normal chunk onaylarından bağımsız gelir.
-- Oyuncu aynı instance içinde yeniden doğar. Can ve yiyecek yenilenir. İstemci ölüm politikasından sonra kalan envanter ve XP'yi alır. Gözlemcilerde beden yenilenir ve chunk ACK'inden sonra yerdeki eşyalar görünür. Tab profilleri korunur. Yatak, yeniden doğma çapası ve dünyalar arası geçiş ayrıca uygulanmalıdır.
+- Oyuncu kayıtlı doğma noktasının dünyasına dönebilir. Can ve yiyecek yenilenir. İstemci ölüm politikasından sonra kalan envanter ve XP'yi alır. Gözlemcilerde beden yenilenir ve chunk ACK'inden sonra yerdeki eşyalar görünür. Tab profilleri korunur.
 
 Demo kurulumunda oyuncu ölünce taşıdığı eşyalar yere düşer. Zırh, ikinci el, imleç, bekleyen menü iadeleri ve kişisel üretim girdileri buna dahildir. Ortak sandıktaki eşyalar sandıkta kalır. Üretim önizlemesi eşya üretmez. Kaybolma Laneti taşıyan eşyalar yok olur. Yerdeki eşyalar iki saniye sonra toplanabilir. Oyuncunun deneyimi sıfırlanır ve normal seviyelerde toplam `min(seviye × 7, 100)` puan değerinde XP küreleri düşer. Seyirci veya `--keep-inventory` ile oynayan oyuncu eşyalarını ve deneyimini korur.
 
@@ -591,10 +596,6 @@ Runtime Java veya dış bağımlılık kullanmaz. Native davranış için kurulu
 içindedir. Menü kimlikleri 14/10/22; `craft_progress_bar` 0x13, VarInt ekran
 kimliği + iki short alanıdır. 26.1 section block-count/fluid-count sırası korunur.
 
-Pişirme aşaması son doğrulaması: asıl klasörde 490 test 48.117s içinde geçti;
-110 kayıtlı codec / 257 tablo girdisi. Ölçüm kapsamı ve kalan işler BENCHMARK.md
-ve PROTOCOL_COVERAGE.md içindedir. GUI etkileşimi bu sonuca dahil değildir.
-
 ## XP küreleri ve fırın ödülleri
 
 `ExperienceModule` VitalsModule ile açıkça seçilir; inventory bağımlılığı yoktur.
@@ -666,10 +667,6 @@ uygulanmış değildir. Fizik şu an normal .6-friction yüzeyleri ve standing p
 ölçülerini kullanır; küçük hız eşiğinde uyuma ve gecikmede en fazla dört fizik
 adımı framework iş bütçesidir. `physics=False` açık uygulama politikası olabilir.
 GUI etkileşimi ayrıca doğrulanmalıdır. Bu kapsam geniş vanilla hedefini bitirmez.
-
-XP aşaması son doğrulaması: asıl klasörde531 test 50.637s içinde geçti;
-110 codec/257 tablo girdisi. Ölçüm sınırları BENCHMARK.md içindedir. Yeni GUI
-etkileşimi bu sonuca dahil değildir; geniş hedef devam eder.
 
 ## Temel redstone
 
@@ -824,6 +821,33 @@ front = signs.get(world, (2, 64, 1)).front.lines
 dünya ve sunucu oturumu boyunca bellekte tutulur. Tabelayı kırmak
 veya ait olduğu düzenlenmiş chunk'ı sıfırlamak metni temizler.
 
+## Oyuncu konum çubuğu
+
+Demo profilinde oyuncu görünürlüğü açıksa konum çubuğu da açıktır.
+Özel bir sunucuda `PlayerVisibilityModule(locator_bar=True)` ile etkinleştirin.
+Mevcut görünürlük modülünün kurulumuna bu seçeneği eklemek yeterli.
+Dünya başına geçiş için kurulu `GameRulesModule` üzerinde
+`await rules.set(world, "locator_bar", False)` kullanın. Tekrar açmak için
+`True` verin.
+
+İzleyici aynı dünyadaki diğer oyuncuları görür. İstemcinin onayladığı
+chunk içinde blok koordinatı, görüş dışında chunk koordinatı gönderilir.
+Üç boyutlu mesafe 332 bloğu aşarsa yalnız yatay yön iletilir. Yön
+değişikliği yarım dereceyi geçmedikçe yeni yön paketi gönderilmez.
+
+Eğilen veya görünmez olan oyuncunun işareti kaldırılır. Baş yuvasındaki
+oyulmuş balkabağı ve yedi kafa veya kafatası da işareti gizler.
+Özel sunucuda ekipman için `equipment=inventory.equipment`, görünmezlik
+için `extra_flags=effects.flags` sağlayın. Seyirciyi yalnız diğer seyirciler
+görebilir. Oyun kuralını kapatma, dünya değişimi, bağlantı kesme ve
+`await handle.aclose()` işaretleri temizler.
+
+Bu aşama varsayılan oyuncu menzilini ve simgesini kullanır. Özel menzil
+değiştiricileri, takım renkleri ve oyuncu dışı hedefler desteklenmiyor.
+Yön açısı Python `math.atan2` ile hesaplanır. Java'nın yaklaşık açı
+hesabıyla küçük farklar olabilir. Java 26.1 tarafından üretilmiş paketler
+ve başlık listesi `tests/data/waypoints_native.json` içindedir.
+
 ## Oyun kuralları
 
 `GameRulesModule` kuralları dünya başına uygular. Demo ve Survival
@@ -966,8 +990,32 @@ iptal edilebilir. `await sleep.wake(player)` oyuncuyu uyandırır.
 Doğma kayıtları sunucu çalıştığı sürece UUID’ye göre sınırlı bellekte
 tutulur. Yeniden doğma aynı dünya içinde güvenli yatak konumunu seçer.
 Yatak kullanılamazsa varsayılan doğma konumuna dönülür ve istemciye
-bildirim gider. Yatak patlamaları, respawn anchor ve disk kaydı ayrı
-işlerdir.
+bildirim gider. Doğma kayıtları diske yazılmaz.
+
+## Yeniden doğma çapası
+
+`PlayerInventoryModule` kurulduktan sonra `MechanismsModule(inventory)`
+çapayı etkinleştirir. Ölümden dönüş için `VitalsModule` gerekir. Çapa
+`SleepModule` olmadan da çalışır. İkisi birlikte kurulduğunda son kaydedilen
+yatak veya çapa geçerlidir.
+
+Nether’da bir çapaya ışık taşıyla en fazla dört yük ekleyin. Yüklü çapayı
+boş elle kullanarak doğma noktanızı kaydedin. Dağıtıcı da her yeni
+kızıltaş darbesinde bir yük ekleyebilir. Çapa doluysa eşya dağıtıcıda
+kalır. Karşılaştırıcı sırasıyla 0, 3, 7, 11 ve 15 sinyal verir.
+
+Ölümde oyuncunun eski chunk grubunu onaylaması beklenir. Çapa hâlâ
+yüklüyse Java 26.1’in konum sırasıyla güvenli bir yer aranır. Başarılı
+dönüş bir yük harcar. Son yük harcandıktan sonra çapa tekrar yüklenirse
+kayıt kullanılabilir. Çapa kırılmışsa, boşsa veya çıkış kapalıysa oyuncu
+normal başlangıç konumuna döner, geçersiz kayıt silinir ve istemciye
+bildirim gider. End dönüşü yük harcamaz.
+
+`max_spawn_points` varsayılan olarak 1.024 UUID ile sınırlıdır. Sınır
+dolduğunda yeni kayıt mevcut bir yatağı veya başka oyuncunun kaydını
+silmez. Kayıtlar bellektedir. Standart boyut kuralları kullanılır.
+Nether dışındaki yüklü çapa kullanıldığında blok kaldırılır. Patlama
+ve ateş etkileri için ilgili modüllerin kurulu olması gerekir.
 
 ## Balık avlama
 
@@ -1272,7 +1320,7 @@ bilgisi döndürür. Konum verilmezse hedefin doğma noktası kullanılır.
 Canlı geçişte oyuncunun envanteri, sağlığı, XP’si ve etkileri taşınır.
 Yaşam modülü ölümde başlangıç dünyasına dönüp kayıtlı yatağı değerlendirir.
 
-`python run.py --nether` doğma noktasının yakınına bir portal yerleştirir
+`python run.py --nether --demo-portals` doğma noktasının yakınına bir portal yerleştirir
 ve biyomlu Nether arazisini açar. Oyuncular 2×3 ile 21×21
 arasında bir obsidiyen iç alanını çakmak veya ateş topuyla tutuşturabilir.
 Survival’da bekleme varsayılan olarak 80 tik, Creative’de 0 tiktir.
@@ -1284,16 +1332,30 @@ kaynak dünyada kalır.
 
 `GameRulesModule(extra_rules=PORTAL_RULES)` portal girişine ve bekleme
 sürelerine ait kuralları sunar. `--nether` bu kuralları demoda ekler.
-Boyutlar ilk girişten önce oluşturulabilir. Respawn anchor,
-yaratık geçişi ve Vanilla’nın tam Nether çıkış yerleşimi sonraki çalışmalardır.
+Boyutlar ilk girişten önce oluşturulabilir. Yaratık geçişi ve Vanilla’nın tam Nether çıkış yerleşimi sonraki çalışmalardır.
+
+## Ender Gözü
+
+`ThrowablesModule(inventory, vitals)` kurulu bir dünyada Ender Gözü’nü
+havaya fırlatabilirsiniz. `LandscapeGenerator` üzerindeki en yakın doğal
+kalenin portal odasını gösterir. Yakında hedefe doğru alçalır. Uzakta
+12 blok ileri ve 8 blok yukarı yönelir. Göz çerçeveye bakarken havaya
+fırlatılmaz. Boş çerçeveye göz takmak için ayrıca `EndPortalModule` ve
+ilgili blok etkileşimi modülü gerekir.
+
+Hedef bulunamadığında veya uçuş sınırı dolduğunda eşya harcanmaz.
+Creative’de sayı korunur. Göz 81. adımda %20 olasılıkla kırılır.
+Diğer durumda gözün toplanabilmesi için `ItemEntitiesModule` kurun.
+Bu modül varsa uçuş başlamadan önce bir eşyalık yer ayrılır. Yer yoksa
+envanter değişmez. İstatistik modülü başarılı kullanımı sayar.
 
 ## End portalı
 
-`python run.py --end` doğma noktasının yakınında bir çerçeve kurar.
+`python run.py --end --demo-portals` doğma noktasının yakınında uygun alan bulursa bir çerçeve kurar.
 Envanter açıkken dokuzuncu hızlı erişim yuvasındaki Ender Gözü’nü boş
 çerçeveye takın ve halkanın ortasına atlayın. End’de iniş platformundan batıya
 gidince dönüş portalı bulunur. İlk dönüşte Minecraft jeneriği açılır.
-Jenerik kapanınca oyuncu kayıtlı yatağına veya doğma noktasına döner.
+Jenerik kapanınca oyuncu geçerli çapasına, yatağına veya başlangıç noktasına döner.
 
 ```python
 from mcserver.modules.end_portals import EndPortalModule
@@ -1307,8 +1369,92 @@ Uygulama `open_exit` ile dönüş portalının ne zaman açılacağını seçer.
 On iki gözü olan içe bakan bir çerçeveyi `open_ring` ile de açabilir.
 Survival’da göz harcanır ve portal alanındaki sıradan blokların ganimeti
 kurulu eşya modülüyle düşer. Blok varlıkları korunur. İniş platformu
-kapandığında oyuncu kaynak dünyada kalır. Demo, Ender Dragon karşılaşması,
-gateway ve fırlatılan Ender Gözü için genişletilebilir.
+kapandığında oyuncu kaynak dünyada kalır.
+
+## End geçitleri
+
+End açıkken demo, ejderha yenildiğinde merkezdeki dönüş portalını etkinleştirir
+ve ana adanın çevresinde bir geçit açar. Dört kristalle ejderha yeniden
+çağrılınca merkez portalı kapanır. Önceki dış geçitler açık kalır.
+`/locate end_gateway` bulunduğunuz End dünyasına kayıtlı en yakın geçidi bulur.
+
+Geçide girdiğinizde veya içinden Ender incisi attığınızda dönüş ucu ilk kez
+üretilir. Oyuncu bakış yönünü ve hızını korur. İnci hedefte durur ve yere
+değdiğinde sahibini taşır. Kullanılan uç 40 oyun adımı boyunca bekler.
+İniş için çevredeki beş blok içinde güvenli zemin, ardından geçidin üstü
+denenir. Güvenli alan bulunamazsa geçiş yapılmaz.
+
+Özel bir End dünyasında iki boş konumu elle bağlayabilirsiniz. Bu örnek
+yalın bir sunucuda, `end` oluşturulduktan sonra çalışır.
+
+```python
+from mcserver.modules.end_gateways import EndGatewayModule
+
+gateways = EndGatewayModule(max_pairs=20)
+handle = server.install(gateways)
+opened = await gateways.open_pair(end, (16, 105, 16), (512, 105, 512))
+```
+
+Demo profilinde mevcut modüle `server.service("end_gateways")` ile erişin.
+Her iki çerçevenin 3×5×3 alanı da boş olmalıdır. Konumlar çakışırsa,
+dünya sınırı aşılırsa veya depoda yer kalmazsa `open_pair` hiçbir blok
+değiştirmeden `False` döndürür. Bir uç silindiğinde bağlantı kaydı iki
+yönde kalkar. Diğer uçtaki bloklar yerinde kalır.
+
+Özel bağlantılar ve ejderhayla açılan geçitler aynı kapasiteyi paylaşır.
+Bağlantılar bellekte tutulur. Boşta yinelenen ışın efekti henüz uygulanmadı.
+
+### Canlılar ve eşyalar
+
+Aynı End dünyasındaki iki uç arasında canlılar, düşen eşyalar ve deneyim
+küreleri de geçebilir. Ejderha ve Wither geçemez. İniş yerinde varlığın
+gövdesine göre boşluk aranır. Yön, hız, eşya miktarı, toplama gecikmesi,
+kalan ömür ve deneyim değeri korunur. Geçişten sonra varlık için 300,
+oyuncu taşıyan canlı binek için 10 oyun adımı beklenir. Geçidin kendi
+40 adımlık bekleme süresi ayrıca uygulanır.
+
+`VehiclesModule` kuruluysa canlı binek, sürücüsü ve varsa ikinci yolcusu
+birlikte taşınır. Yolcular için de baş mesafesi kontrol edilir. Hedefte
+bineği ilk kez gören istemci biniş sırasını da alır. Geçitler aynı End dünyasında çalışır.
+Yaratıkların farklı dünyalar arasındaki portal geçişi henüz uygulanmadı.
+
+`await living.spawn(...)` ve `await living.move(...)` geçişi kendi
+yayınlarında tamamlar. `living.create(...)` ile toplu oluşturma yaparken
+`await living.refresh(instance=end)` çağrısı bekleyen temasları işler.
+
+### Tekne, sal ve vagonlar
+
+`VehiclesModule` ile normal tekne ve sallara iki oyuncu, sandıklı olanlara
+bir oyuncu binebilir. Binilebilir vagon tek kişiliktir. End geçidinden
+geçen araç kendi kimliğini, hızını, yönünü, yükünü ve yolcu sırasını
+korur. Tekne sürücüsü göreli hız ve dönüş paketi alır. İkinci yolcu ve
+raylı vagon yolcusu mutlak değerleri alır. Kaynak tarafta kalan oyuncunun
+araç menüsü kapanır. Hedefteki izleyiciler aracı yalnız ilgili chunk'ı
+aldıklarını onayladıktan sonra görür.
+
+```python
+from mcserver.modules.vehicles import VehiclesModule
+
+vehicles = VehiclesModule(inventory, items=items)
+server.install(vehicles)
+cart = await vehicles.spawn_vehicle(end, "chest_minecart", (3.5, 64.0, 5.5))
+```
+
+Örnekte `inventory` ve `items` önceden kuruludur. Hazır demoda mevcut
+modüle `server.service("vehicles")` ile erişebilirsiniz. Blok hunileri
+sandıklı vagon ve huni vagonunun gerçek envanterine erişir. Otomatik
+aktarımda açık menüler aynı miktarı gösterir. Eski pencere durumu ile
+gelen tıklamada istemci güncel içeriği tekrar alır.
+
+Otomatik modda sabit araçlar hareket döngüsünden çıkar. Zemin veya ray
+değişikliği, yakındaki düşen eşya ve sürücü girişi ilgili aracı yeniden
+harekete geçirir. Kodunuz bekleyen bir araca doğrudan hız verdiğinde
+`vehicles.wake(cart)` çağırın. `auto_tick=False` kullanan uygulama
+`await vehicles.step()` çağrılarını kendisi yönetir.
+
+Düşüş kontrolü aracın merkezinin altındaki çarpışma yüzeyini esas alır.
+Tam yan çarpışma, ray eğrileri ve su fiziği yaklaşık düzeydedir. Komut
+bloklu vagon ve yaratık üreticili vagon desteklenmiyor.
 
 ## TNT
 
@@ -1381,8 +1527,6 @@ Yeni GUI kontrolü yapılmadı.
 
 Kara fiziği son doğrulaması: asıl kaynakta 617 test 57.450s; 111 codec/257 tablo girdisi. Ölçüm kapsamı BENCHMARK.md içinde; yeni GUI ve geniş hedef sürer.
 
-Zombi aşaması son doğrulaması: asıl kaynakta 642 test 60.207s; 111 codec/257 tablo girdisi. Ölçüm kapsamı BENCHMARK.md içinde; doğal spawn, yeni GUI ve geniş hedef sürer.
-
 ## Doğal düşman doğması, ışık sorgusu ve dünya saati
 
 ```python
@@ -1445,8 +1589,6 @@ sıfırlanmaz. Bu bir native global simulation tick döngüsü değildir.
 
 Runtime yalnız stdlib/Python; Java sadece geliştirme verisi çıkarmada kullanılır.
 Yeni davranışların gerçek Minecraft GUI kontrolü henüz yapılmadı.
-
-Doğma/saat aşaması: asıl kaynakta 685 test 151.007s; 111 codec/257 tablo girdisi. Ölçüm sınırları BENCHMARK.md içinde; yeni GUI ve geniş hedef sürer.
 
 
 ## Oyuncu hareketi, zemin ve iniş hasarı

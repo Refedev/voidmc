@@ -2003,18 +2003,22 @@ class CommandModule:
             dist = round(math.hypot(tx - px, tz - pz))
             await ctx.reply(f"The nearest fortress is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
             return
+        if target == "end_gateway" and inst.encoder.dimension == "minecraft:the_end":
+            gateways = ctx.server.service("end_gateways")
+            gw = gateways.nearest(inst, px, pz) if gateways is not None else None
+            if gw is None:
+                await ctx.error("No active End gateway in this world.")
+                return
+            tx, ty, tz = gw
+            dist = round(math.hypot(tx - px, tz - pz))
+            await ctx.reply(f"The nearest end_gateway is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
+            return
         if isinstance(gen, EndGenerator):
             bosses = ctx.server.service("bosses")
             if target == "exit_portal":
                 tx, ty, tz = bosses._exit_portals.get(inst, (0, 60, 0)) if bosses is not None else (0, 60, 0)
                 dist = round(math.hypot(tx - px, tz - pz))
                 await ctx.reply(f"The nearest exit_portal is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
-                return
-            if target == "end_gateway":
-                gw = bosses._gateways.get(inst) if bosses is not None else None
-                tx, ty, tz = gw if gw is not None else (76, 75, 0)
-                dist = round(math.hypot(tx - px, tz - pz))
-                await ctx.reply(f"The nearest end_gateway is at [{tx}, {ty}, {tz}] ({dist} blocks away).", color="green")
                 return
             await ctx.error("In The End you can locate: exit_portal, end_gateway.")
             return

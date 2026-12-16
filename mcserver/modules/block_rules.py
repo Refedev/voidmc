@@ -18,7 +18,11 @@ DIRECTION={'down':0,'up':1,'north':2,'south':3,'west':4,'east':5}
 NAMES=tuple(DIRECTION)
 OPPOSITE={'down':'up','up':'down','north':'south','south':'north','west':'east','east':'west'}
 LEFT={'north':'west','west':'south','south':'east','east':'north'}
-DOUBLE_PLANTS=frozenset(('sunflower','lilac','tall_grass','large_fern','rose_bush','peony','pitcher_plant'))
+_KELP = frozenset(('kelp', 'kelp_plant'))
+_SUBMERGED = _KELP | {'seagrass', 'tall_seagrass'}
+_REEF_COVERS = frozenset(color + suffix for color in ('tube','brain','bubble','fire','horn')
+                         for suffix in ('_coral', '_coral_fan')) | {'sea_pickle'}
+DOUBLE_PLANTS=frozenset(('tall_seagrass','sunflower','lilac','tall_grass','large_fern','rose_bush','peony','pitcher_plant'))
 SOIL=frozenset(('grass_block','dirt','coarse_dirt','rooted_dirt','podzol','mycelium','moss_block','pale_moss_block','farmland','mud','muddy_mangrove_roots'))
 CANE_SOIL=SOIL-{'farmland'}|{'sand','red_sand','suspicious_sand'}
 LILY_ICE=frozenset(('ice','frosted_ice'))
@@ -247,7 +251,7 @@ class BlockInteractionRules(BlockRay):
     def _remove(self,ctx,pos):
         state=ctx.read(pos);block=self.data.block(state);props=block.properties(state)
         partner=self._partner(pos,state)
-        ctx.put(pos,self.water if props.get('waterlogged',False) else 0)
+        ctx.put(pos,self.water if block.name in _SUBMERGED or props.get('waterlogged',False) else 0)
         if block.name in ('piston', 'sticky_piston', 'piston_head'):
             redstone = getattr(getattr(ctx.instance, 'server', None), '_redstone', None)
             if redstone is not None:
@@ -261,7 +265,7 @@ class BlockInteractionRules(BlockRay):
                 other_props=block.properties(other)
                 part='part' if self.bed(block) else 'half'
                 if other_props.get(part)!=props.get(part):
-                    ctx.put(partner,self.water if other_props.get('waterlogged',False) else 0)
+                    ctx.put(partner,self.water if block.name in _SUBMERGED or other_props.get('waterlogged',False) else 0)
         return partner
 
     def _supported(self,ctx,pos,state):
@@ -269,6 +273,20 @@ class BlockInteractionRules(BlockRay):
         if name=='snow':
             below=ctx.read(relative(pos,'down'))
             return bool(precipitation_data().state_flags(below)&SUPPORT)
+        if name in _SUBMERGED:
+            if name == 'tall_seagrass':
+                if not self._pair_matches(ctx, pos, state):
+                    return False
+                if p['half'] == 'upper':
+                    return True
+            below = ctx.read(relative(pos, 'down'))
+            support = self.data.block(below).name
+            if name in _KELP and support in _KELP:
+                return True
+            # Both cannot_support_kelp and cannot_support_seagrass contain magma.
+            return support != 'magma_block' and self.data.supports(below, 1)
+        if name in _REEF_COVERS:
+            return self.data.supports(ctx.read(relative(pos, 'down')), 1)
         if name=='lily_pad':
             below=ctx.read(relative(pos,'down'))
             return (self.still_water(below) or self.data.block(below).name in LILY_ICE) and not self.basic.fluid(ctx.read(pos))
@@ -382,6 +400,12 @@ class BlockInteractionRules(BlockRay):
                 before=dict(ctx.changes);self._remove(ctx,pos)
                 for changed,value in ctx.changes.items():
                     if before.get(changed)!=value:schedule(changed)
+            elif block.name in _KELP:
+                above = self.data.block(ctx.read(relative(pos, 'up'))).name
+                if (above in _KELP) != (block.name == 'kelp_plant'):
+                    kind = 'kelp_plant' if above in _KELP else 'kelp'
+                    ctx.put(pos, self.data.by_name[kind].default)
+                    schedule(pos)
             elif block.name in self.crops.attached:
                 changed=self.crops.detached_state(ctx.read,pos,block.name,state)
                 if changed!=state:ctx.put(pos,changed);schedule(pos)
@@ -456,6 +480,11 @@ class BlockInteractionRules(BlockRay):
                 ctx.put(target,block.state(current,layers=layers+1))
                 return self.finish(BlockPlan(ctx,'place',(target,)))
         if not self.replaceable(current):raise PlanRejected('target is not replaceable')
+        if block.name in _SUBMERGED:
+            if not self.source_water(current):
+                raise PlanRejected('underwater plants need source water')
+            if block.name == 'tall_seagrass' and not self.source_water(ctx.read(relative(target, 'up'))):
+                raise PlanRejected('both halves need source water')
         if is_chest(block.name):
             placed, partner = chest_placement(ctx.read, target, self.data, state, OPPOSITE[forward], face,
                                               wet=self.source_water(current), sneaking=sneaking)

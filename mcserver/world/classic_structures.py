@@ -8,6 +8,7 @@ from functools import lru_cache
 import math
 
 from ..interaction_data import interaction_data
+from .structure_blocks import StructureBlocks
 
 
 _PLAIN, _FOREST, _DESERT, _TAIGA, _SNOW = 0, 1, 2, 3, 4
@@ -27,11 +28,14 @@ class StructureInfo:
     kind: str
     center: tuple[int, int, int]
     bbox: tuple[int, int, int, int, int, int]
-    blocks: dict[tuple[int, int, int], int]
-    fluids: frozenset[tuple[int, int, int]]
+    blocks: StructureBlocks
     spawns: tuple[tuple[int, int, int, str, str | None], ...]
     chests: tuple[tuple[int, int, int, str], ...]
     spawners: tuple[tuple[int, int, int, str], ...] = ()
+
+    @property
+    def fluids(self):
+        return frozenset(self.blocks.positions(fluid_only=True))
 
 
 def _splitmix64(x: int) -> int:
@@ -135,8 +139,7 @@ def _pack_info(
         kind=kind,
         center=center,
         bbox=(min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)),
-        blocks=out,
-        fluids=frozenset(fluids),
+        blocks=StructureBlocks(out, fluids),
         spawns=tuple(spawns),
         chests=tuple(chests),
         spawners=tuple(spawners),

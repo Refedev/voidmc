@@ -74,9 +74,10 @@ class SurfaceDetailTests(unittest.TestCase):
                             self.assertEqual(forward.get_block(wx, y, wz, encoder), chunk.get_block(x, y, z),
                                              (sea, wx, y, wz))
 
-    def test_disable_features_preserves_biomes_fluids_terrain_and_standing_trunks(self):
+    def test_disable_details_preserves_biomes_water_except_reef_rock_and_standing_trunks(self):
         encoder = self.encoder
         generator = LandscapeGenerator(42, surface_details=False)
+        reefs = {state for name, state in generator.materials.items() if name.endswith('_coral_block')}
         trunks = {generator.materials[tree + '_log'] for tree in ('oak', 'birch', 'spruce', 'acacia')}
         for cx, cz in ((-1, -2), (-1, -1), (10, -9), (10, -10), (8, 2), (2, -10)):
             original = generator.generate(cx, cz, encoder)
@@ -84,7 +85,9 @@ class SurfaceDetailTests(unittest.TestCase):
             self.assertEqual(original.biomes, decorated.biomes)
             for i in range(encoder.section_count):
                 old, new = original._sections.get(i), decorated._sections.get(i)
-                self.assertEqual(old.fluids if old else 0, new.fluids if new else 0)
+                displaced = sum(count for state, count in zip(new.palette, new.counts)
+                                if (state >> 1) in reefs) if new else 0
+                self.assertEqual(old.fluids if old else 0, (new.fluids if new else 0) + displaced)
             for z in range(16):
                 for x in range(16):
                     ground = generator.height_at(cx * 16 + x, cz * 16 + z)

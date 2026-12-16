@@ -1,18 +1,32 @@
-# VoidMC 0.9.0
+# VoidMC 0.10.0
 
-Minecraft Java 26.1 (protokol 775) için Python ile yazılmış hafif, modüler sunucu framework’ü. Kendi oyun kurallarınızı ve dünyanızı oluşturun; oynanış modüllerini ihtiyacınız oldukça ekleyin.
+**Minecraft Java 26.1 · Protokol 775 · Python 3.15+**
 
-**Python 3.15+ · Yalnız standart kütüphane · asyncio**
+VoidMC, Python ile Minecraft sunucusu ve özel oyunlar geliştirmek için modüler bir kütüphanedir.
+Çekirdek bağlantıları ve dünya aktarımını yönetir. Envanter, fizik, canlılar ve kayıt gibi oyun kurallarını siz seçersiniz. Çalışma zamanında yalnızca Python standart kütüphanesini kullanır.
+
+[Hızlı başlangıç](#hızlı-başlangıç) · [Geliştirici rehberi](docs/developer-guide.md) · [Oynanış](docs/gameplay.md) · [Dünya üretimi](docs/world.md) · [Sürüm notları](CHANGELOG.md)
+
+| Başlangıç kıyısı | Orman ve kiraz ağaçları | Mercan resifi |
+| :---: | :---: | :---: |
+| ![Kumluk kıyı ve ada](docs/maps/spawn.png) | ![Ormandan geçen nehir ve pembe ağaçlar](docs/maps/forest.png) | ![Sıcak okyanusun deniz tabanı](docs/maps/reef.png) |
+
+*Seed 42 ile üretilen blokların üstten görünümü. [Haritaları kendiniz üretin](docs/world.md#örnek-haritalar).*
 
 ## Hızlı başlangıç
 
 ```bash
-git clone https://github.com/BestMarker/voidmc.git
+git clone https://github.com/Refedev/voidmc.git
 cd voidmc
-python run.py
+python run.py --host 127.0.0.1
 ```
 
-Minecraft Java 26.1 istemcisinden `localhost:25565` adresine bağlanın. Demo çevrimdışı giriş ve Creative oyun kipiyle açılır. Ayarları `voidmc.toml` dosyasından yapabilir veya `python run.py --help` ile seçenekleri görebilirsiniz.
+Minecraft Java **26.1** ile `localhost:25565` adresine bağlanın. Demo Creative modunda açılır.
+Survival için `python run.py --host 127.0.0.1 --gamemode 0` kullanın.
+
+> [!IMPORTANT]
+> Demo çevrimdışı giriş kullanır. Oyuncu adları Mojang üzerinden doğrulanmaz.
+> Dünya kaydını açmak için `--save-dir world-data` ekleyin.
 
 ## Kendi sunucunuzu kurun
 
@@ -25,25 +39,10 @@ server.default_instance = server.create_instance("lobby", PlatformGenerator())
 asyncio.run(server.run())
 ```
 
-Daha fazla örnek: [özel sunucu](examples/custom_server.py) · [iki dünya](examples/two_instances.py) · [Survival](examples/survival_server.py)
+[Özel sunucu](examples/custom_server.py) · [İki dünya](examples/two_instances.py) · [Survival](examples/survival_server.py)
 
-## Neler var?
+## Projenin durumu
 
-- Java protokolü, giriş, yapılandırma, chunk aktarımı ve çoklu dünya
-- Modüler olaylar, eklentiler, generator API’si ve değiştirilebilir blok deposu
-- İsteğe bağlı envanter, crafting, redstone, canlılar ve Survival sistemleri
-- Sınırlı önbellekler ve kuyruklar; boşta çalışan genel tick döngüsü yok
+0.10.0 geliştirme sürümüdür. [Oynanış kapsamı ve bilinen eksikler](GAMEPLAY_ROADMAP.md) ile [paket envanteri](PROTOCOL_COVERAGE.md) ayrı tutulur.
 
-Özelliklerin ayrıntılı durumu için [oynanış yol haritasına](GAMEPLAY_ROADMAP.md) ve [protokol envanterine](PROTOCOL_COVERAGE.md) bakın.
-
-## Belgeler
-
-[Geliştirici rehberi](docs/developer-guide.md) · [Oynanış modülleri](docs/gameplay.md) · [Dünya üretimi](docs/world.md) · [Mimari](ARCHITECTURE.md) · [Bellek ölçümleri](BENCHMARK.md) · [Sürüm notları](CHANGELOG.md)
-
-## Testler
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-Hedef Python sürümü 3.15’tir. Bellek ölçüm yöntemi ve kapsamı [BENCHMARK.md](BENCHMARK.md) içinde açıklanır.
+[Mimari](ARCHITECTURE.md) · [Testler ve performans](BENCHMARK.md) · [Sürüm politikası](RELEASE_POLICY.md)

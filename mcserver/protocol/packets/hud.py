@@ -205,3 +205,39 @@ class ResetScore(Packet):
         w.write_bool(self.objective_name is not None)
         if self.objective_name is not None:
             w.write_string(self.objective_name)
+
+
+@register(State.PLAY, Direction.CLIENTBOUND, "tracked_waypoint")
+@dataclass(frozen=True, slots=True)
+class TrackedWaypoint(Packet):
+    """26.1 player UUID variant. Coordinates are signed VarInts, not packed positions."""
+    TRACK = 0
+    UNTRACK = 1
+    UPDATE = 2
+
+    operation: int
+    target: UUID
+    position: tuple[int, int, int] | tuple[int, int] | float | None = None
+    style: str = "minecraft:default"
+    color: int | None = None
+
+    def write(self, w: PacketWriter):
+        if self.operation not in (self.TRACK, self.UNTRACK, self.UPDATE):
+            raise ValueError("invalid waypoint operation")
+        pos = self.position
+        if (pos is None) != (self.operation == self.UNTRACK):
+            raise ValueError("only waypoint removal has an empty position")
+        w.write_varint(self.operation).write_bool(True).write_uuid(self.target)
+        w.write_string(self.style).write_bool(self.color is not None)
+        if self.color is not None:
+            w.write_bytes(self.color.to_bytes(3, 'big'))
+        if pos is None:
+            w.write_varint(0)
+        elif isinstance(pos, float):
+            w.write_varint(3).write_float(pos)
+        elif len(pos) in (2, 3):
+            w.write_varint(1 if len(pos) == 3 else 2)
+            for value in pos:
+                w.write_varint(value)
+        else:
+            raise ValueError("expected block, chunk or azimuth")

@@ -10,7 +10,7 @@ from ..interaction_data import interaction_data
 from .blocks import ChunkBlocks
 from .biomes import BiomeSection
 from .noise import lattice_chunk, lattice_sample
-from . import caves as cave_shapes, geology, structures, surface_details
+from . import aquatic, caves as cave_shapes, geology, structures, surface_details
 
 _BIOMES = (
     'plains', 'forest', 'desert', 'taiga', 'snowy_plains', 'beach', 'ocean', 'river',
@@ -21,6 +21,7 @@ _BIOMES = (
 PLAIN, FOREST, DESERT, TAIGA, SNOW, BEACH, OCEAN, RIVER, ROCK, BIRCH, SAVANNA, SWAMP = range(12)
 JUNGLE, FLOWER_FOREST, CHERRY, MEADOW, DARK_FOREST, BADLANDS, WARM_OCEAN, COLD_OCEAN, MUSHROOM = range(12, 21)
 
+_SUBMERGED = frozenset((OCEAN, COLD_OCEAN, WARM_OCEAN, RIVER))
 _PLANTS = (
     'air', 'short_grass', 'poppy', 'dandelion', 'fern', 'dead_bush', 'snow',
     'short_dry_grass', 'tall_dry_grass', 'pink_petals', 'wildflowers',
@@ -115,6 +116,7 @@ def _terrain_tables():
         'bamboo': b['bamboo'].default,
     }
     materials.update(extra_blocks)
+    fluid_states = aquatic.add_materials(materials, b)
     codes = {name: index for index, name in enumerate(materials)}
     palette = tuple(materials.values())
     runs = tuple(bytes((index,)) * 16 for index in range(len(palette)))
@@ -128,14 +130,48 @@ def _terrain_tables():
         runs,
         plant_codes,
         plant_states,
+        fluid_states,
+        aquatic.Beds(codes),
     )
+
+
+class _CaveColumn:
+    """Single-column view for the same decorators used by chunk generation."""
+
+    __slots__ = ('generator', 'x', 'z', 'encoder', 'h', 'kind', 'writes', 'min_y', 'height')
+
+    def __init__(self, generator, x, z, encoder, h, kind):
+        self.generator, self.x, self.z = generator, x, z
+        self.encoder, self.min_y, self.height = encoder, encoder.min_y, encoder.height
+        self.h, self.kind = h, kind
+        self.writes = {}
+
+    def __getitem__(self, index):
+        # The decorator only visits the requested column.
+        return self.h
+
+    def __iter__(self):
+        # Only a geode or shaft needs the lowest surface in this chunk.
+        return iter(self.generator._heights(self.x >> 4, self.z >> 4))
+
+    def get_block(self, lx, y, lz):
+        if lx != self.x & 15 or lz != self.z & 15:
+            # Shaft bridges only depend on the block directly below them.
+            return 0
+        if y in self.writes:
+            return self.writes[y]
+        return self.generator._ground_block(self.x, y, self.z, self.encoder, self.h, self.kind)
+
+    def set_block(self, lx, y, lz, state, *, fluid=False):
+        if lx == self.x & 15 and lz == self.z & 15:
+            self.writes[y] = state
 
 
 class LandscapeGenerator:
     is_flat = False
     __slots__ = (
         '_seed', '_sea_level', 'materials', 'geology', 'rock_boundary',
-        '_palette', '_codes', '_runs', '_plant_codes', '_plant_states',
+        '_palette', '_codes', '_runs', '_plant_codes', '_plant_states', '_fluid_states', '_beds',
         '_samples', 'sample_cache_bytes', 'sample_cache_entries',
         'caves', '_cave_key', '_passages', '_deposits',
         'surface_details', '_detail_cell', '_detail', 'structures',
@@ -170,6 +206,8 @@ class LandscapeGenerator:
             self._runs,
             self._plant_codes,
             self._plant_states,
+            self._fluid_states,
+            self._beds,
         ) = _terrain_tables()
         self.sample_cache_bytes = sample_cache_bytes
         self.sample_cache_entries = sample_cache_entries
@@ -408,12 +446,22 @@ class LandscapeGenerator:
         if kind == ROCK:
             return 'stone'
         if kind == BADLANDS:
-            if y is not None and (h - y) >= 2:
+            if y is not None and (h - y) >= 3:
                 return ('terracotta', 'orange_terracotta', 'yellow_terracotta', 'terracotta')[y & 3]
             return 'red_sand'
         if kind != SWAMP and (kind == DESERT or h <= self.sea_level + 1):
             return 'sand'
         return 'dirt'
+
+    def _seabed(self, x, z, h, kind, reefs=None):
+        if not self.surface_details or kind not in _SUBMERGED:
+            return b''
+        depth = self.sea_level - h
+        if kind == WARM_OCEAN:
+            density = (reefs[((z & 15) << 4) | (x & 15)] if reefs is not None
+                       else self._noise(x, z, 8, 187))
+            return self._beds.reef(self._hash, x, z, depth, density)
+        return self._beds.column(self._hash, x, z, depth, cold=kind == COLD_OCEAN, river=kind == RIVER)
 
     def _shore_plant(self, x, z, h, kind, surface, nearby_height):
         sea = self.sea_level
@@ -586,29 +634,22 @@ class LandscapeGenerator:
             if st is not None:
                 return st
         h, kind = self._column(x, z)
-        if y < self.sea_level - 14:
-            if self._carved(x, y, z, h):
-                return m['lava'] if y <= cave_shapes.lava_level(self.sea_level, encoder.min_y) else 0
-            state = geology.state_at(self, x, y, z)
-            if self.caves and self.sea_level - 70 <= y <= self.sea_level - 18 and state in (
-                m['stone'],
-                self.geology['deepslate'],
-            ):
-                for px, py, pz, rock in self._deposits:
-                    if abs(y - py) <= 1 and abs(y - py) <= cave_shapes.seam_half_height(x % 64 - px, z % 64 - pz):
-                        return rock
-            return state
         if y <= h:
-            if self._carved(x, y, z, h):
-                return m['lava'] if y <= cave_shapes.lava_level(self.sea_level, encoder.min_y) else 0
-            if y == h:
-                return m[self._surface(x, z, h, kind)]
-            if y >= h - 3:
-                return m[self._soil(h, kind, y)]
-            if kind == BADLANDS and y >= h - 10:
-                return m[('terracotta', 'orange_terracotta', 'yellow_terracotta', 'terracotta')[y & 3]]
-            return m['sandstone' if kind == DESERT and y == h - 4 else 'stone']
+            if self.caves and y < h and y > cave_shapes.lava_level(self.sea_level, encoder.min_y):
+                spans = cave_shapes.nearby_spans(self, x, y, z, encoder.min_y, h)
+                cx, cz = x >> 4, z >> 4
+                if spans or self._hash(cx, cz, 941) % 14 == 0 or self._hash(cx >> 2, cz >> 2, 971) % 6 == 0:
+                    column = _CaveColumn(self, x, z, encoder, h, kind)
+                    target = x & 15, z & 15
+                    runs = {(target[1] << 4) | target[0]: spans} if spans else {}
+                    cave_shapes.decorate_chunk(self, column, cx, cz, column, runs, target=target)
+                    return column.get_block(target[0], y, target[1])
+            return self._ground_block(x, y, z, encoder, h, kind)
         if y <= self.sea_level:
+            if y < self.sea_level:
+                stack = self._seabed(x, z, h, kind)
+                if y - h <= len(stack):
+                    return self._palette[stack[y - h - 1]]
             return m['water']
         result = 0
         above = y - h - 1
@@ -641,9 +682,33 @@ class LandscapeGenerator:
                         break
         return result
 
-    def _carve(self, chunk, cx, cz, bottom, heights, kinds, column):
-        deep = {}
-        low = chunk.min_y
+    def _ground_block(self, x, y, z, encoder, h, kind):
+        m = self.materials
+        if y <= encoder.min_y + 4 and self._hash(x, z, 271 + y) % 5 < encoder.min_y + 5 - y:
+            return m['bedrock']
+        if self._carved(x, y, z, h):
+            return m['lava'] if y <= cave_shapes.lava_level(self.sea_level, encoder.min_y) else 0
+        if y == h:
+            state = m[self._surface(x, z, h, kind)]
+        elif y >= h - 3:
+            state = m[self._soil(h, kind, y)]
+        elif kind == BADLANDS and y >= h - 10:
+            state = m[('terracotta', 'orange_terracotta', 'yellow_terracotta', 'terracotta')[y & 3]]
+        elif kind == DESERT and y == h - 4:
+            state = m['sandstone']
+        else:
+            state = m['stone']
+        if state != m['stone']:
+            return state
+        state = geology.state_at(self, x, y, z, encoder)
+        if self.caves and state in (m['stone'], self.geology['deepslate']):
+            self._region(x, z)
+            for px, py, pz, rock in self._deposits:
+                if abs(y - py) <= 1 and abs(y - py) <= cave_shapes.seam_half_height(x % 64 - px, z % 64 - pz):
+                    return rock
+        return state
+
+    def _carve(self, deep, low, cx, cz, bottom, heights, kinds, column):
         x0, z0 = cx * 16, cz * 16
         sea = self.sea_level
         lava_y = cave_shapes.lava_level(sea, low)
@@ -679,8 +744,6 @@ class LandscapeGenerator:
                 section = deep.get(si)
                 if section is None:
                     section = deep[si] = bytearray(4096)
-                    if si == 0:
-                        section[:256] = b'\1' * 256
                 at = (ly * 16 + lz) * 16 + lx
                 if start <= lava_y:
                     lcnt = min(count, lava_y - start + 1)
@@ -700,14 +763,20 @@ class LandscapeGenerator:
             for lx, lz, start, end in passage.columns(x0 % 64, z0 % 64):
                 apply_span(lx, lz, start, end)
 
-        lava_state = self.materials['lava']
-        bedrock_state = self.materials['bedrock']
-        stone_state = self.materials['stone']
-        deepslate_state = self.geology['deepslate']
-        for si, section in deep.items():
-            rock = deepslate_state if low + 16 * si < self.rock_boundary else stone_state
-            chunk.set_section(si, (rock, bedrock_state, 0, lava_state), section, fluid_states=(lava_state,))
         return carved_spans
+
+    def _heights(self, cx, cz, *, with_kinds=False):
+        continental = self._grid(cx, cz, 512, 101)
+        coarse = self._grid(cx, cz, 64, 1)
+        detail = self._grid(cx, cz, 16, 2)
+        rivers = self._grid(cx, cz, 128, 104)
+        heights = [self._height(continental[i], coarse[i], detail[i], rivers[i]) for i in range(256)]
+        if not with_kinds:
+            return heights
+        heat = self._grid(cx, cz, 256, 105)
+        moisture = self._grid(cx, cz, 256, 106)
+        kinds = [self._kind(heights[i], heat[i], moisture[i], rivers[i], continental[i]) for i in range(256)]
+        return heights, kinds
 
     def generate(self, cx, cz, encoder):
         self._validate(encoder)
@@ -715,27 +784,13 @@ class LandscapeGenerator:
         m = self.materials
         codes = self._codes
         x0, z0 = cx * 16, cz * 16
-        continental = self._grid(cx, cz, 512, 101)
-        coarse = self._grid(cx, cz, 64, 1)
-        detail = self._grid(cx, cz, 16, 2)
-        rivers = self._grid(cx, cz, 128, 104)
-        heat = self._grid(cx, cz, 256, 105)
-        moisture = self._grid(cx, cz, 256, 106)
-        heights = [self._height(continental[i], coarse[i], detail[i], rivers[i]) for i in range(256)]
-        kinds = [self._kind(heights[i], heat[i], moisture[i], rivers[i], continental[i]) for i in range(256)]
+        heights, kinds = self._heights(cx, cz, with_kinds=True)
         chunk = ChunkBlocks(low, encoder.height)
         floor = max(0, (min(heights) - 11 - low) // 16)
         bottom = low + floor * 16
         raw = [None] * (encoder.height // 16)
         runs, plant_codes = self._runs, self._plant_codes
-        for si in range(floor):
-            rock = self.geology['deepslate'] if low + 16 * si < self.rock_boundary else m['stone']
-            chunk.fill_section(si, rock)
-        if floor:
-            base = bytearray(4096)
-            base[:256] = b'\1' * 256
-            rock = self.geology['deepslate'] if low < self.rock_boundary else m['stone']
-            chunk.set_section(0, (rock, m['bedrock']), base)
+        deep = {}
 
         def column(index, start, end, code):
             start = max(start, bottom)
@@ -774,6 +829,7 @@ class LandscapeGenerator:
             codes['yellow_terracotta'],
             codes['terracotta'],
         )
+        reefs = self._grid(cx, cz, 8, 187) if self.surface_details and WARM_OCEAN in kinds else None
         for i, (h, kind) in enumerate(zip(heights, kinds)):
             wx, wz = x0 + (i & 15), z0 + (i >> 4)
             surface = self._surface(wx, wz, h, kind)
@@ -791,6 +847,10 @@ class LandscapeGenerator:
             put(i, h, codes[surface])
             if h < sea:
                 column(i, h + 1, sea, water)
+                stack = self._seabed(wx, wz, h, kind, reefs)
+                if stack:
+                    for wy, code in enumerate(stack, h + 1):
+                        put(i, wy, code)
             if h == sea or kind == SWAMP:
                 plant = self._shore_plant(wx, wz, h, kind, surface, nearby_height)
                 if plant is not None:
@@ -803,7 +863,7 @@ class LandscapeGenerator:
 
         carved_spans = {}
         if self.caves:
-            carved_spans = self._carve(chunk, cx, cz, bottom, heights, kinds, column)
+            carved_spans = self._carve(deep, low, cx, cz, bottom, heights, kinds, column)
         if self.surface_details:
             detail_obj = self._surface_detail(cx >> 1, cz >> 1)
             if detail_obj is not None:
@@ -835,11 +895,28 @@ class LandscapeGenerator:
                 if 0 <= nlx < 16 and 0 <= nlz < 16 and ny > heights[nlz * 16 + nlx]:
                     put(nlz * 16 + nlx, ny, codes[ncode])
 
-        if not floor:
+        if floor:
+            if 0 not in deep:
+                deep[0] = bytearray(4096)
+            base, bedrock_code = deep[0], 1
+        else:
             if raw[0] is None:
                 raw[0] = bytearray(4096)
-            raw[0][:256] = runs[codes['bedrock']][:1] * 256
-        fluid_states = (m['water'], m['lava'])
+            base, bedrock_code = raw[0], codes['bedrock']
+        geology.blend_rock(self, cx, cz, low, deep, base, bedrock_code)
+        deepslate = self.geology['deepslate']
+        for si in range(floor):
+            y = low + 16 * si
+            rock = deepslate if y < self.rock_boundary else m['stone']
+            section = deep.get(si)
+            if section is None:
+                chunk.fill_section(si, rock)
+            else:
+                palette = (rock, m['bedrock'], 0, m['lava'])
+                if y == self.rock_boundary:
+                    palette += (deepslate,)
+                chunk.set_section(si, palette, section, fluid_states=(m['lava'],))
+        fluid_states = self._fluid_states
         for si, section in enumerate(raw):
             if section is not None:
                 chunk.set_section(si, self._palette, section, fluid_states=fluid_states)

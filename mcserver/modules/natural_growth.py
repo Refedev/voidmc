@@ -5,7 +5,8 @@ import random
 import time
 
 from ..deadlines import DeadlineQueue
-from ..events import BlocksChangedEvent, ChunkPreparedEvent, GameRulesChangedEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldResetEvent
+from ..events import (BlocksChangedEvent, ChunkPreparedEvent, GameRulesChangedEvent, PlayerLeaveEvent,
+                      PlayerViewEvent, PlayerWorldResetEvent, ServerDistancesChangedEvent)
 from ..gamerules import world_game_rule
 from ..log import get_logger
 from ..protocol.buffer import ProtocolError
@@ -75,6 +76,7 @@ class NaturalGrowthModule:
         self.server._natural_growth = self
         if self.speed:
             context.on(ChunkPreparedEvent, self._on_prepared)
+            context.on(ServerDistancesChangedEvent, self._on_distances, priority=-100)
             context.on(PlayerViewEvent, self._on_view)
             context.on(PlayerLeaveEvent, self._on_leave)
             context.on(PlayerWorldResetEvent, self._on_leave)
@@ -188,6 +190,10 @@ class NaturalGrowthModule:
         for chunk in self._waiting.pop(player, ()):
             self._wait_count -= 1
             chunk.waiting -= 1
+            self._refresh(chunk)
+
+    def _on_distances(self, event):
+        for chunk in tuple(self._chunks.values()):
             self._refresh(chunk)
 
     def _on_view(self, event):

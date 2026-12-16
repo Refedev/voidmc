@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from ..interaction_data import interaction_data
+from .structure_blocks import StructureBlocks
 
 REGION_CHUNKS = 16  # 256x256 blocks per region
 REGION_BLOCKS = REGION_CHUNKS * 16
@@ -15,11 +16,14 @@ MARGIN = 40
 class FortressInfo:
     center: tuple[int, int, int]
     bbox: tuple[int, int, int, int, int, int]
-    blocks: dict[tuple[int, int, int], int]
-    fluids: frozenset[tuple[int, int, int]]
+    blocks: StructureBlocks
     spawns: tuple[tuple[int, int, int, str, str | None], ...]
     chests: tuple[tuple[int, int, int, str], ...]
     spawners: tuple[tuple[int, int, int, str], ...]
+
+    @property
+    def fluids(self):
+        return frozenset(self.blocks.positions(fluid_only=True))
 
 
 def _splitmix64(x: int) -> int:
@@ -202,8 +206,7 @@ def _region_fortress(seed: int, rx: int, rz: int) -> FortressInfo | None:
     return FortressInfo(
         center=(cx, y + 1, cz),
         bbox=(min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)),
-        blocks=out,
-        fluids=frozenset(fluids),
+        blocks=StructureBlocks(out, fluids),
         spawns=tuple(spawns),
         chests=tuple(chests),
         spawners=tuple(spawners),
@@ -230,16 +233,7 @@ def decorate_chunk(gen, chunk, cx: int, cz: int) -> None:
     entry = _get(gen, cx // REGION_CHUNKS, cz // REGION_CHUNKS)
     if entry is None:
         return
-    x0, z0 = cx * 16, cz * 16
-    x1, z1 = x0 + 15, z0 + 15
-    bx0, _, bz0, bx1, _, bz1 = entry.bbox
-    if bx1 < x0 or bx0 > x1 or bz1 < z0 or bz0 > z1:
-        return
-    low, high = chunk.min_y + 1, chunk.min_y + chunk.height - 1
-    fluids = entry.fluids
-    for (wx, wy, wz), state in entry.blocks.items():
-        if x0 <= wx <= x1 and z0 <= wz <= z1 and low <= wy <= high:
-            chunk.set_block(wx - x0, wy, wz - z0, state, fluid=(wx, wy, wz) in fluids)
+    entry.blocks.stamp(chunk, cx, cz)
 
 
 def spawns_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str, str | None], ...]:

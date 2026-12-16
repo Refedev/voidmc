@@ -11,7 +11,7 @@ class ServerConfig:
     brand: str = "pyframework"
     max_players: int = 20
     view_distance: int = 8
-    simulation_distance: int = 6
+    simulation_distance: int = 5
     compression_threshold: int = 256
     compression_level: int = 1
     chunk_batch_size: int = 16
@@ -26,10 +26,10 @@ class ServerConfig:
     lighting_cache_entries: int = 2048
     lighting_prepared_bytes: int = 32 * 1024 * 1024
     lighting_prepared_entries: int = 2048
-    worker_cores: int = 0
-    chunk_workers: int = 0
-    network_workers: int = 0
-    physics_workers: int = 0
+    worker_cores: int = 4
+    chunk_workers: int = 2
+    network_workers: int = 1
+    physics_workers: int = 1
     keepalive_interval: float = 10.0
     keepalive_timeout: float = 30.0
     read_timeout: float = 30.0

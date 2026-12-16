@@ -14,3 +14,9 @@ dist/
 *.egg-info/
 *.jar
 *.class
+
+# Local server configuration, demo saves and working notes
+/voidmc.toml
+/world-data/
+/HANDOFF.md
+/docs/maps/*.json

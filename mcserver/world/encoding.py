@@ -45,6 +45,57 @@ def _section_values(data, offset, bits):
             word >>= bits
 
 
+class PackedSnapshot:
+    """Read a worker's immutable sections without unpacking 4096 cells per section.
+
+    Only used for built-in generators. On the first edit we need the native
+    generator's fluid flags, which the wire's aggregate counts cannot restore.
+    """
+    __slots__ = ('data', 'min_y', '_rows', '_values', 'byte_size')
+
+    def __init__(self, data, encoder):
+        self.data = data
+        self.min_y = encoder.min_y
+        reader = PacketReader(data)
+        rows = self._rows = array('I')
+        values = self._values = array('H')
+        for _ in range(encoder.section_count):
+            _section_counts(reader)
+            for palette, offset, bits in (_read_palette(reader, 4096, 4, 8, 15),
+                                          _read_palette(reader, 64, 1, 3, encoder.biome_bits)):
+                rows.extend((offset, bits, len(values), len(palette) if palette else 0))
+                if palette:
+                    values.extend(palette)
+        if reader.remaining():
+            raise ProtocolError('trailing chunk section bytes')
+        # Instance._remember_snapshot already charges for the shared data.
+        self.byte_size = sys.getsizeof(self) + sys.getsizeof(rows) + sys.getsizeof(values)
+
+    def _value(self, row, index):
+        rows = self._rows
+        i = row * 4
+        bits = rows[i + 1]
+        if not bits:
+            return self._values[rows[i + 2]]
+        word, slot = divmod(index, 64 // bits)
+        packed = struct.unpack_from('>Q', self.data, rows[i] + 8 * word)[0]
+        value = (packed >> (slot * bits)) & ((1 << bits) - 1)
+        count = rows[i + 3]
+        if not count:
+            return value
+        if value >= count:
+            raise ProtocolError('palette index out of bounds')
+        return self._values[rows[i + 2] + value]
+
+    def get_block(self, x, y, z):
+        si, ly = divmod(y - self.min_y, 16)
+        return self._value(si * 2, (ly << 8) | (z << 4) | x)
+
+    def get_biome(self, x, y, z, default):
+        si, ly = divmod(y - self.min_y, 16)
+        return self._value(si * 2 + 1, ((ly >> 2) << 4) | ((z >> 2) << 2) | (x >> 2))
+
+
 class ChunkEncoder:
     __slots__ = ("dimension", "dimension_type_id", "coordinate_scale", "_biome_name", "biome_id", "biome_ids", "biome_bits", "world_clock_id", "min_y", "height",
                  "section_count", "empty_section", "empty_data", "light_data", "has_skylight")

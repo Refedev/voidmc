@@ -15,7 +15,6 @@ from ..events import (
     PacketReceiveEvent,
     PlayerJoinEvent,
     PlayerLeaveEvent,
-    PlayerPositionEvent,
     PlayerViewEvent,
     PlayerWorldChangedEvent,
     PlayerWorldResetEvent,
@@ -140,7 +139,6 @@ class BossesModule:
         self._end_initialized: set[object] = set()
         self._dragon_killed_once: set[object] = set()
         self._exit_portals: dict[object, tuple[int, int, int]] = {}
-        self._gateways: dict[object, tuple[int, int, int]] = {}
         self._worker = None
 
         self._end_crystal_item = -1
@@ -184,7 +182,6 @@ class BossesModule:
         context.on(PlayerJoinEvent, self._on_player_enter, priority=20)
         context.on(PlayerWorldChangedEvent, self._on_player_enter, priority=20)
         context.on(PlayerViewEvent, self._on_view, priority=20)
-        context.on(PlayerPositionEvent, self._on_player_move, priority=25)
         context.on(PlayerLeaveEvent, self._on_player_leave, priority=-10)
         context.on(PlayerWorldResetEvent, self._on_player_leave, priority=-10)
         context.on(BlocksChangedEvent, self._on_blocks, priority=15)
@@ -203,7 +200,6 @@ class BossesModule:
         self._end_initialized.clear()
         self._dragon_killed_once.clear()
         self._exit_portals.clear()
-        self._gateways.clear()
         self.server = None
         self._context = None
 
@@ -223,7 +219,6 @@ class BossesModule:
         self._end_initialized.discard(inst)
         self._dragon_killed_once.discard(inst)
         self._exit_portals.pop(inst, None)
-        self._gateways.pop(inst, None)
 
     async def _send_to(self, player, pkt) -> bool:
         if player.connection.closing or not player.connection.play_joined:
@@ -293,7 +288,10 @@ class BossesModule:
 
     def _spawn_spire_crystals(self, world, gen: EndGenerator) -> None:
         bedrock = self._interactions.by_name["bedrock"].default
+        occupied = {(c.x, c.y, c.z) for c in self._crystals.values() if c.instance is world}
         for sx, sz, _, top in gen._spires:
+            if (sx + 0.5, float(top + 2), sz + 0.5) in occupied:
+                continue
             world.set_blocks(((sx, top + 1, sz, bedrock, False),))
             self.spawn_crystal(world, (sx + 0.5, float(top + 2), sz + 0.5), placed_by_player=False)
 
@@ -487,52 +485,9 @@ class BossesModule:
         for i in range(0, len(changes), 64):
             world.set_blocks(tuple(changes[i : i + 64]))
         await broadcast_changes(world, changed_map)
-
-    async def _spawn_gateway(self, world) -> None:
-        if world in self._gateways:
-            return
-        gen = getattr(world, "generator", None)
-        gx, gz = 76, 0
-        gy = 75
-        if isinstance(gen, EndGenerator):
-            _, top, _ = gen._column(gx, gz)
-            if top > 10:
-                gy = top + 14
-        b = self._interactions.by_name
-        bedrock = b["bedrock"].default
-        gateway = b["end_gateway"].default
-        changes = (
-            (gx, gy - 1, gz, bedrock, False),
-            (gx, gy - 2, gz, bedrock, False),
-            (gx + 1, gy - 1, gz, bedrock, False),
-            (gx - 1, gy - 1, gz, bedrock, False),
-            (gx, gy + 1, gz, bedrock, False),
-            (gx, gy + 2, gz, bedrock, False),
-            (gx + 1, gy + 1, gz, bedrock, False),
-            (gx - 1, gy + 1, gz, bedrock, False),
-            (gx, gy, gz, gateway, False),
-        )
-        world.set_blocks(changes)
-        await broadcast_changes(world, {(x, y, z): st for x, y, z, st, _ in changes})
-        self._gateways[world] = (gx, gy, gz)
-
-    async def _teleport_outer_end(self, player, world) -> None:
-        gen = getattr(world, "generator", None)
-        tx, ty, tz = 320.5, 64.0, 0.5
-        if isinstance(gen, EndGenerator):
-            found = False
-            for wx in range(240, 480, 4):
-                for wz in range(-64, 65, 4):
-                    _, top, _ = gen._column(wx, wz)
-                    if top >= 35:
-                        tx, ty, tz = wx + 0.5, float(top + 1), wz + 0.5
-                        found = True
-                        break
-                if found:
-                    break
-        await world.chunks_async(((int(tx) // 16, int(tz) // 16),))
-        await player.teleport(tx, ty, tz, *player.rotation)
-        await broadcast_block_sound(world, (int(tx), int(ty), int(tz)), ("minecraft:entity.enderman.teleport", 8, 1.0, 1.0, 32.0))
+        portals = getattr(world.server, "_end_portals", None)
+        if active_portal and portals is not None and portals.end is world:
+            await portals.register_exit((fx, fy, fz))
 
     async def _check_dragon_respawn(self, world) -> bool:
         if any(dst.instance is world and not ent.dead for ent, dst in self._dragons.items()):
@@ -615,17 +570,6 @@ class BossesModule:
                 pkt = SpawnEntity(crystal.entity_id, crystal.uuid, END_CRYSTAL_TYPE, crystal.x, crystal.y, crystal.z, 0, 0, object_data=1)
                 if await self._send_to(player, pkt):
                     crystal.viewers.add(player)
-
-    async def _on_player_move(self, event: PlayerPositionEvent) -> None:
-        if not self._active:
-            return
-        player = event.player
-        world = player.instance
-        gw = self._gateways.get(world)
-        if gw is not None:
-            gx, gy, gz = gw
-            if math.dist(player.position, (gx + 0.5, gy + 0.5, gz + 0.5)) <= 1.25:
-                await self._teleport_outer_end(player, world)
 
     async def _on_player_leave(self, event) -> None:
         player = event.player
@@ -828,7 +772,15 @@ class BossesModule:
                     await self._send_to(v, NamedSound("minecraft:entity.ender_dragon.death", 6, ent.position, 4.0, 1.0))
             await self._award_big_xp(dst.instance, ent.position, 12000 if first else 500)
             await self._build_exit_portal(dst.instance, active_portal=True, with_egg=first)
-            await self._spawn_gateway(dst.instance)
+            if not self._active or self.server.instances.get(dst.instance.name) is not dst.instance:
+                return
+            gateways = self.server.service("end_gateways")
+            if gateways is None and isinstance(dst.instance.generator, EndGenerator):
+                from .end_gateways import EndGatewayModule
+                gateways = EndGatewayModule(clock=self.clock)
+                gateways.setup(self._context)
+            if gateways is not None:
+                await gateways.spawn_next(dst.instance)
             return
 
         if ent in self._withers:

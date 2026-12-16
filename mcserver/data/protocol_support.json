@@ -1,7 +1,7 @@
 {
   "play/clientbound/world_event": {
     "status": "partial",
-    "behavior": "Block destruction and sheep grazing use event 2001. Portal travel uses 1032. End eyes and activation use 1503 and 1038. Lava fizz uses 1501, torch burnout 1502, lightning rod and copper 3002, and sign waxing 3003",
+    "behavior": "Block destruction and sheep grazing use event 2001. Portal travel uses 1032. End gateway creation uses 3000. End frame insertion, activation and thrown eye shattering use 1503, 1038 and 2003. Lava fizz uses 1501, torch burnout 1502, lightning rod and copper 3002, and sign waxing 3003",
     "limits": "Application code can send other event types. General world event simulation remains open"
   },
   "handshake/serverbound/set_protocol": {
@@ -116,8 +116,8 @@
   },
   "play/serverbound/settings": {
     "status": "transport",
-    "behavior": "Play position/rotation, view, teleport and keep-alive transport",
-    "limits": "Movement physics/anti-cheat are not implemented"
+    "behavior": "Client view requests are clamped to the server limit. Settings changes emit PlayerSettingsEvent",
+    "limits": "Minimum radius of two chunks"
   },
   "play/serverbound/keep_alive": {
     "status": "transport",
@@ -146,8 +146,8 @@
   },
   "play/serverbound/chunk_batch_received": {
     "status": "transport",
-    "behavior": "Play position/rotation, view, teleport and keep-alive transport",
-    "limits": "Movement physics/anti-cheat are not implemented"
+    "behavior": "ACK after batch write unlocks confirmed visibility and the next bounded group",
+    "limits": "One outstanding batch per connection"
   },
   "play/serverbound/tick_end": {
     "status": "partial",
@@ -186,7 +186,7 @@
   },
   "play/serverbound/block_place": {
     "status": "partial",
-    "behavior": "Common placement and toggles, double chests, beds, cauldrons, spawn eggs, redstone dust, diode settings, signs, Nether ignition and End eyes. Survival consumes placed items. Creative preserves them. Isolated wire supports dot/cross toggling",
+    "behavior": "Common placement and toggles, double chests, beds, cauldrons, spawn eggs, redstone dust, diode settings, signs, Nether ignition, respawn anchor charging and binding, and End eyes. Survival consumes placed items. Creative preserves them. Isolated wire supports dot/cross toggling",
     "limits": "Specialized placement rules are partial. Adventure block edits require application support."
   },
   "play/serverbound/set_creative_slot": {
@@ -246,7 +246,7 @@
   },
   "play/serverbound/use_item": {
     "status": "partial",
-    "behavior": "Optional buckets, timed food/drink including two base Water Breathing potions, shields, ordinary bows, fishing and spawn eggs on source fluids. Sequence ACK and active-hand metadata",
+    "behavior": "Optional buckets, timed food/drink including two base Water Breathing potions, shields, ordinary bows, fishing, guided Ender Eyes in generated stronghold worlds and spawn eggs on source fluids. Sequence ACK and active-hand metadata",
     "limits": "Bows use ordinary ammunition. Flame requires the fire policy. Special arrows and crossbows remain open"
   },
   "play/clientbound/login": {
@@ -266,12 +266,12 @@
   },
   "play/clientbound/position": {
     "status": "transport",
-    "behavior": "Play session, chunk and message transport",
+    "behavior": "Position synchronization including same-world End gateway travel with preserved client velocity",
     "limits": "No automatic vanilla simulation or physical light calculation"
   },
   "play/clientbound/game_state_change": {
     "status": "partial",
-    "behavior": "Play and chunk bootstrap, first End exit credits, missing respawn bed notification, and optional per-instance rain toggles and rain/thunder levels",
+    "behavior": "Play and chunk bootstrap, first End exit credits, missing bed or respawn anchor notification, and optional per-instance rain toggles and rain/thunder levels",
     "limits": "Other game event policies remain open"
   },
   "play/clientbound/update_view_position": {
@@ -341,7 +341,7 @@
   },
   "play/clientbound/window_items": {
     "status": "partial",
-    "behavior": "Canonical inventory and shared container contents. Double chests serialize 54 storage slots in native right-to-left order. Hopper screens serialize five storage slots and reflect automatic transfers. Damage, enchantment, block state, food and potion components are supported",
+    "behavior": "Canonical inventory and shared container contents. Double chests serialize 54 storage slots in native right-to-left order. Hopper screens serialize five storage slots and reflect automatic transfers. Vehicle inventories synchronize viewers after hopper transfers and reject stale clicks. Damage, enchantment, block state, food and potion components are supported",
     "limits": "Not all components, enchantment effects or specialized screens"
   },
   "play/clientbound/set_slot": {
@@ -361,17 +361,17 @@
   },
   "play/clientbound/spawn_entity": {
     "status": "partial",
-    "behavior": "Optional players, living entities, items, XP, TNT, arrows, fishing bobbers and lightning bolts. Projectile and primed TNT spawns carry velocity",
+    "behavior": "Optional players, living entities, items, XP, TNT, arrows, fishing bobbers, Ender Eyes and lightning bolts. Projectile and primed TNT spawns carry velocity",
     "limits": "Natural spawning and AI are limited to supported policies such as zombies"
   },
   "play/clientbound/entity_destroy": {
     "status": "partial",
-    "behavior": "Optional ACK-view player, item, living-entity, primed TNT and lightning cleanup with instance isolation",
+    "behavior": "Optional ACK-view player, item, living-entity, Ender Eye, primed TNT and lightning cleanup with instance isolation",
     "limits": "No generic mob behavior, online skins or every metadata type; item physics is bounded and approximate"
   },
   "play/clientbound/sync_entity_position": {
     "status": "partial",
-    "behavior": "Optional player/item absolute motion and application-owned living-entity move API",
+    "behavior": "Optional player/item absolute motion, guided Ender Eye flight, living entity movement and same-world gateway travel for mobs, items, XP orbs, boats, rafts and minecarts",
     "limits": "No generic mob behavior, online skins or every metadata type; item physics is bounded and approximate"
   },
   "play/clientbound/rel_entity_move": {
@@ -421,8 +421,8 @@
   },
   "play/clientbound/open_window": {
     "status": "implemented",
-    "behavior": "OpenScreen menus for chest/double chest/barrel/ender chest, workbench, furnace family, hopper, anvil, stonecutter, grindstone, smithing table and villager merchant",
-    "limits": "Enchanting, loom, brewing, beacon and lectern menus remain open"
+    "behavior": "OpenScreen menus for chest/double chest/barrel/ender chest, workbench, furnace family, hopper, anvil, stonecutter, grindstone, smithing table, villager merchant, enchanting, loom, brewing, cartography, beacon and lectern",
+    "limits": "Individual menu mechanics depend on installed modules"
   },
   "play/clientbound/close_window": {
     "status": "partial",
@@ -446,7 +446,7 @@
   },
   "play/serverbound/client_command": {
     "status": "implemented",
-    "behavior": "Optional EndPortalModule handles returning from credits, VitalsModule handles death and home respawn, StatisticsModule handles request_stats, and GameRulesModule authorizes request_gamerule_values",
+    "behavior": "Optional EndPortalModule handles returning from credits, VitalsModule handles death and post-ACK home, bed or charged anchor respawn, StatisticsModule handles request_stats, and GameRulesModule authorizes request_gamerule_values",
     "limits": "World view is replaced after the pending chunk batch acknowledgement."
   },
   "play/clientbound/update_health": {
@@ -456,8 +456,8 @@
   },
   "play/clientbound/experience": {
     "status": "partial",
-    "behavior": "Manual state, native float32 point gain, orb collection and optional player death XP loss or retention; serialized HUD repair",
-    "limits": "Optional ore, unequipped adult/baby zombie, default adult farm-animal and breeding policies award XP; Mending and other mob rewards remain open"
+    "behavior": "Manual state, native float32 point gain, orb collection, Mending XP gear repair, and optional player death XP loss or retention; serialized HUD repair",
+    "limits": "Optional ore, unequipped adult/baby zombie, default adult farm-animal and breeding policies award XP; Other mob rewards remain open"
   },
   "play/clientbound/entity_update_attributes": {
     "status": "partial",
@@ -466,8 +466,8 @@
   },
   "play/clientbound/respawn": {
     "status": "partial",
-    "behavior": "Live cross-instance transfer with preserved state, death and optional bed selection, post-ACK resynchronization, and Nether and End portals",
-    "limits": "End gateways and respawn anchors remain open"
+    "behavior": "Live cross-instance transfer with preserved state, death and optional bed or respawn anchor selection, post-ACK resynchronization, and Nether and End portals",
+    "limits": "Persistent spawn records remain open. End gateways use same-world position updates"
   },
   "play/clientbound/death_combat_event": {
     "status": "partial",
@@ -571,7 +571,7 @@
   },
   "play/clientbound/sound_effect": {
     "status": "partial",
-    "behavior": "Inline named sound holder for optional consumables, projectiles, TNT priming, fishing, animals, cauldrons, buckets, signs, chest lids and comparator mode changes",
+    "behavior": "Inline named sound holder for optional consumables, projectiles, TNT priming, fishing, animals, cauldrons, buckets, signs, chest lids, respawn anchors, Ender Eye launch and death, and comparator mode changes",
     "limits": "Optional player/spawned-viewer relay; not full sound registry/audibility/ambient simulation"
   },
   "play/clientbound/craft_progress_bar": {
@@ -616,7 +616,7 @@
   },
   "play/clientbound/tile_entity_data": {
     "status": "partial",
-    "behavior": "Version-native block entity registry ID and unnamed NBT. Signs publish text and style. End portal rendering uses the native empty tag and block entity type",
+    "behavior": "Version-native block entity registry ID and unnamed NBT. Signs publish text and style. End portal rendering uses the native empty tag and block entity type. End gateways publish Age and linked exit_portal",
     "limits": "Additional block entities can be supplied through the block entity provider API"
   },
   "play/clientbound/initialize_world_border": {
@@ -651,8 +651,8 @@
   },
   "play/clientbound/block_action": {
     "status": "partial",
-    "behavior": "Native block registry ID and physical opener count for normal, trapped, copper and Ender chests. ACKed viewers receive the current lid state for both halves of a pair",
-    "limits": "The container policy covers ordinary, trapped and copper chests"
+    "behavior": "Native block registry ID and physical opener count for normal, trapped, copper and Ender chests. ACKed viewers receive the current lid state for both halves of a pair. End gateway cooldown uses event 1 and value 0",
+    "limits": "The container policy covers ordinary, trapped and copper chests. Periodic idle gateway pulses remain open"
   },
   "play/clientbound/advancements": {
     "status": "implemented",
@@ -845,9 +845,9 @@
     "limits": "Returns block ID and integer coordinates; full container/custom NBT tags open"
   },
   "play/serverbound/select_bundle_item": {
-    "status": "codec_only",
-    "behavior": "Decoded in PlayHandler and forwarded to PacketReceiveEvent",
-    "limits": "Bundle inventory item selection policy open"
+    "status": "implemented",
+    "behavior": "Decoded in PlayHandler and handled by SpecialItemsModule for bundle item selection",
+    "limits": ""
   },
   "play/serverbound/set_difficulty": {
     "status": "implemented",
@@ -865,9 +865,9 @@
     "limits": ""
   },
   "play/serverbound/set_slot_state": {
-    "status": "codec_only",
-    "behavior": "Crafter slot toggle decoded and dispatched to PacketReceiveEvent",
-    "limits": "Crafter block automation open"
+    "status": "partial",
+    "behavior": "MechanismsModule toggles empty slots in the current crafter menu and sends window property updates",
+    "limits": "Full crafting parity unverified"
   },
   "play/serverbound/cookie_response": {
     "status": "implemented",
@@ -875,9 +875,9 @@
     "limits": ""
   },
   "play/serverbound/edit_book": {
-    "status": "codec_only",
-    "behavior": "Book page/title edit decoded with length validation and forwarded to PacketReceiveEvent",
-    "limits": "Book persistence policy open"
+    "status": "implemented",
+    "behavior": "Book page/title edit and signing handled by SpecialItemsModule",
+    "limits": ""
   },
   "play/serverbound/query_entity_nbt": {
     "status": "implemented",
@@ -910,9 +910,9 @@
     "limits": ""
   },
   "play/serverbound/set_beacon_effect": {
-    "status": "codec_only",
-    "behavior": "Beacon primary/secondary effect packet decoded and dispatched to PacketReceiveEvent",
-    "limits": "Beacon block pyramid/effect policy open"
+    "status": "partial",
+    "behavior": "Optional beacon menu validates one payment, pyramid tiers, beam obstruction, primary and secondary effects",
+    "limits": "Requires status effects and a viewer with the chunk confirmed. No beam color sync or persistent selections"
   },
   "play/serverbound/spectate_entity": {
     "status": "implemented",
@@ -950,8 +950,8 @@
     "limits": ""
   },
   "play/clientbound/open_book": {
-    "status": "codec_only",
-    "behavior": "Written book screen trigger codec",
+    "status": "implemented",
+    "behavior": "Book reading UI trigger sent by SpecialItemsModule",
     "limits": ""
   },
   "play/clientbound/ping": {
@@ -1010,9 +1010,9 @@
     "limits": ""
   },
   "play/clientbound/update_view_distance": {
-    "status": "codec_only",
-    "behavior": "Runtime view distance update codec",
-    "limits": ""
+    "status": "implemented",
+    "behavior": "Join and runtime updates advertise the server limit. Each player's chunk stream also respects their requested radius, including changes during ACK waits",
+    "limits": "Square view with radial ordering"
   },
   "play/clientbound/set_cursor_item": {
     "status": "codec_only",
@@ -1020,13 +1020,13 @@
     "limits": ""
   },
   "play/clientbound/attach_entity": {
-    "status": "codec_only",
-    "behavior": "Entity leash attach codec",
+    "status": "implemented",
+    "behavior": "Entity leash attach/detach replication sent by SpecialItemsModule",
     "limits": ""
   },
   "play/clientbound/set_passengers": {
-    "status": "codec_only",
-    "behavior": "Entity passenger list codec",
+    "status": "implemented",
+    "behavior": "Boat, Minecart, and saddled living mount passenger assignment & dismount sync via VehiclesModule & TamingModule. Seats are restored when a living mount, boat, raft or cart spawns after gateway travel",
     "limits": ""
   },
   "play/clientbound/teams": {
@@ -1035,9 +1035,9 @@
     "limits": ""
   },
   "play/clientbound/simulation_distance": {
-    "status": "codec_only",
-    "behavior": "Runtime simulation distance update codec",
-    "limits": ""
+    "status": "partial",
+    "behavior": "Runtime updates notify clients and reschedule optional hopper, growth, precipitation and lightning work",
+    "limits": "No universal vanilla ticket simulation"
   },
   "play/clientbound/entity_sound_effect": {
     "status": "codec_only",
@@ -1065,9 +1065,9 @@
     "limits": ""
   },
   "play/clientbound/entity_teleport": {
-    "status": "codec_only",
-    "behavior": "26.1 EntityTeleport packet codec with relative flags",
-    "limits": ""
+    "status": "partial",
+    "behavior": "End gateways send relative motion and rotation to the living mount or boat controller and an absolute snapshot to secondary passengers and minecart riders",
+    "limits": "Same-world gateway transitions for supported vehicles and living mounts"
   },
   "play/clientbound/set_ticking_state": {
     "status": "implemented",
@@ -1098,5 +1098,35 @@
     "status": "codec_only",
     "behavior": "Play pause menu server links codec",
     "limits": ""
+  },
+  "play/serverbound/vehicle_move": {
+    "status": "implemented",
+    "behavior": "Vehicle steering with speed rollback, teleport confirmation and same-world End gateway contact for boats and living mounts",
+    "limits": ""
+  },
+  "play/serverbound/steer_boat": {
+    "status": "implemented",
+    "behavior": "Left/right paddle impulse handling via VehiclesModule",
+    "limits": ""
+  },
+  "play/clientbound/open_horse_window": {
+    "status": "implemented",
+    "behavior": "Mount saddle/armor/chest inventory screen opened by TamingModule",
+    "limits": ""
+  },
+  "play/clientbound/map": {
+    "status": "implemented",
+    "behavior": "Map 128x128 pixel raster and player icon markers sent by SpecialItemsModule",
+    "limits": ""
+  },
+  "play/clientbound/vehicle_move": {
+    "status": "implemented",
+    "behavior": "Server-authoritative vehicle position/rotation broadcast via VehiclesModule",
+    "limits": ""
+  },
+  "play/clientbound/tracked_waypoint": {
+    "status": "partial",
+    "behavior": "PlayerVisibilityModule tracks same-instance players by UUID. Confirmed blocks, out-of-view chunks and distant azimuths respect locator_bar, crouching, masks, invisibility and spectator visibility.",
+    "limits": "Default player ranges and icons. No custom attribute modifiers, team styles, named or non-player sources. Uses confirmed VoidMC chunk visibility and math.atan2."
   }
 }

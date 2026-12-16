@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from itertools import batched
 import math
 import time
 
 from ..events import (ChatEvent, CommandEvent, CookieResponseEvent, PlayerJoinEvent, PlayerLeaveEvent,
                       PlayerLoginEvent, PlayerMoveEvent, PlayerPositionEvent, PlayerViewEvent, ChunkPreparedEvent, PlayerSettingsEvent,
-                      PlayerWorldResetEvent, PlayerWorldChangedEvent, PlayerMotionEvent,
+                      PlayerWorldResetEvent, PlayerWorldChangedEvent, PlayerMotionEvent, WorldArrival,
                       PlayerGameModeEvent, PlayerGameModeChangedEvent, ResourcePackStatusEvent)
 from ..interaction_data import interaction_data
 from ..player import Player
@@ -46,8 +47,9 @@ from ..protocol.packets.protocol_extra import (
     SetSlotState,
     SpectateEntity,
     SpectateTeleport,
+    UpdateViewDistance, SimulationDistance,
 )
-from ..world.chunk_tracker import ChunkTracker
+from ..world.chunk_tracker import AckMask, ChunkTracker
 from ..protocol.block_updates import section_packet
 from ..protocol.packets.vitals import Respawn, ServerDifficulty
 from .base import Handler
@@ -155,10 +157,13 @@ class PlayHandler(Handler):
         world, cfg = instance.encoder, c.cfg
         c.entity_id = c.server.next_entity_id()
         self.x, self.y, self.z = player.spawn
+        # PlayerList advertises server limits. ChunkMap separately clamps
+        # each player's requested view before selecting the actual chunks.
+        view, simulation = cfg.view_distance, cfg.simulation_distance
         await c.send(JoinGame(
             entity_id=c.entity_id, is_hardcore=False, dimension_names=[level.level_name for level in c.server.instances.values()],
-            max_players=cfg.max_players, view_distance=self._effective_radius(),
-            simulation_distance=cfg.simulation_distance, reduced_debug_info=False,
+            max_players=cfg.max_players, view_distance=view,
+            simulation_distance=simulation, reduced_debug_info=False,
             enable_respawn_screen=True, do_limited_crafting=False,
             dimension_type_id=world.dimension_type_id, dimension_name=instance.level_name,
             hashed_seed=0, game_mode=player.game_mode, previous_game_mode=255,
@@ -172,6 +177,11 @@ class PlayHandler(Handler):
         await self._teleport(*player.spawn)
         await c.send(GameEvent(GAME_EVENT_LEVEL_CHUNKS_LOAD_START, 0.0))
         self.joined = True
+        # A distance can change during initial writes, before play_joined.
+        if view != cfg.view_distance:
+            await c._send_current(lambda: UpdateViewDistance(cfg.view_distance))
+        if simulation != cfg.simulation_distance:
+            await c._send_current(lambda: SimulationDistance(cfg.simulation_distance))
         self._keepalive_task = asyncio.create_task(self._keepalive_loop(), name=f"keepalive-{c.id}")
         await self._update_chunks()
         c.log.info("%s joined instance=%s entity=%d", c.username, instance.name, c.entity_id)
@@ -312,26 +322,23 @@ class PlayHandler(Handler):
         if not self.joined or not t._inside(cx, cz, t.center, t.radius):
             return False
         if self._partial_loaded is not None:
-            return (cx, cz) in self._partial_loaded
+            return self._partial_loaded.contains(cx, cz)
         if t._inside(cx, cz, self._confirmed_center, self._confirmed_radius):
             return True
         return (self._chunk_watermark is not None
                 and t.order_key(cx, cz, t.center, t.radius) <= self._chunk_watermark)
 
-    def _snapshot_loaded_chunks(self) -> set[tuple[int, int]]:
-        if self._partial_loaded is not None:
-            return set(self._partial_loaded)
+    def _snapshot_loaded_chunks(self, center, radius):
+        """Copy only acknowledged overlap before replacing the old tracker."""
+        mask = AckMask(center, radius)
         t = self.tracker
-        if t.center is None:
-            return set()
-        cx, cz = t.center
-        r = t.radius
-        return {
-            (x, z)
-            for x in range(cx - r, cx + r + 1)
-            for z in range(cz - r, cz + r + 1)
-            if self.has_chunk(x, z)
-        }
+        cx, cz = center
+        ox, oz = t.center
+        for x in range(max(ox - t.radius, cx - radius), min(ox + t.radius, cx + radius) + 1):
+            for z in range(max(oz - t.radius, cz - radius), min(oz + t.radius, cz + radius) + 1):
+                if self.has_chunk(x, z):
+                    mask.add(x, z)
+        return mask
 
     def _instance_revision(self) -> tuple[int, int]:
         inst = self.instance
@@ -372,7 +379,7 @@ class PlayHandler(Handler):
         await self.conn.send(SynchronizePlayerPosition(tid, x, y, z, yaw=yaw, pitch=pitch, flags=flags))
         await self._notify_position(previous, teleported=motion_on_ground is None, reset_movement=reset_movement)
 
-    async def teleport(self, x, y, z, yaw=0.0, pitch=0.0):
+    async def teleport(self, x, y, z, yaw=0.0, pitch=0.0, *, preserve_velocity=False):
         if not self.joined:
             raise RuntimeError("teleport requires a joined player; use PlayerLoginEvent.spawn during login")
         if self._transfer_task is not None:
@@ -380,7 +387,7 @@ class PlayHandler(Handler):
         if not _valid_position((x, y, z)) or not all(math.isfinite(v) for v in (yaw, pitch)):
             raise ValueError("invalid teleport position/rotation")
         self.on_ground=False
-        await self._teleport(x, y, z, yaw, pitch)
+        await self._teleport(x, y, z, yaw, pitch, preserve_velocity=preserve_velocity)
         await self._update_chunks()
 
     def _effective_radius(self):
@@ -404,89 +411,80 @@ class PlayHandler(Handler):
             while not c.closing:
                 if self._chunk_reload:
                     return
-                cx, cz, radius = self._desired_view
-                if self._partial_loaded is None:
-                    if self.tracker.center == (cx, cz) and self.tracker.radius == radius:
-                        return
-                    to_load, to_unload = self.tracker.update(cx, cz, radius)
-                else:
-                    new_center = (cx, cz)
-                    loaded = self._partial_loaded
-                    to_unload = [
-                        (x, z) for (x, z) in loaded
-                        if not self.tracker._inside(x, z, new_center, radius)
-                    ]
-                    self.tracker.center = new_center
-                    self.tracker.radius = radius
-                    if to_unload:
-                        loaded.difference_update(to_unload)
-                    to_load = [
-                        (x, z)
-                        for x in range(cx - radius, cx + radius + 1)
-                        for z in range(cz - radius, cz + radius + 1)
-                        if (x, z) not in loaded
-                    ]
-                    to_load.sort(key=lambda pos: self.tracker.order_key(pos[0], pos[1], new_center, radius))
+                view = self._desired_view
+                cx, cz, radius = view
+                previous = self._partial_loaded
+                if previous is None and self.tracker.center == (cx, cz) and self.tracker.radius == radius:
+                    return
+                if previous is not None:
+                    self._partial_loaded = self._snapshot_loaded_chunks((cx, cz), radius)
+                to_load, to_unload = self.tracker.plan(cx, cz, radius, previous)
                 self._view_seq += 1
                 self._prune_block_updates()
                 self._chunk_watermark = None
                 await self._notify_view()  # cull entities before unloading their chunks
                 header = [SetCenterChunk(cx, cz)]
-                if to_unload:
-                    header.extend(UnloadChunk(x, z) for x, z in to_unload)
-                await c.send_packets(header)
-                size = c.cfg.chunk_batch_size
-                batches = [to_load[i:i + size] for i in range(0, len(to_load), size)]
-                prefetch_depth = c.cfg.chunk_prefetch_batches
-                prefetch: dict[int, tuple[tuple[int, int], asyncio.Task]] = {}
+                for x, z in to_unload:
+                    header.append(UnloadChunk(x, z))
+                    if len(header) == 64:
+                        await c.send_packets(header)
+                        header.clear()
+                if header:
+                    await c.send_packets(header)
+                    header.clear()
+                batches = batched(to_load, c.cfg.chunk_batch_size)
+                depth = c.cfg.chunk_prefetch_batches
+                prefetch = deque()
                 interrupted = False
                 try:
-                    for idx, batch in enumerate(batches):
-                        if self._chunk_reload or c.closing:
-                            return
-                        if prefetch_depth > 0:
-                            limit = min(len(batches), idx + prefetch_depth + 1)
-                            for p_idx in range(idx, limit):
-                                if p_idx not in prefetch:
-                                    rev_snap = self._instance_revision()
-                                    prefetch[p_idx] = (
-                                        rev_snap,
-                                        asyncio.create_task(
-                                            self.instance.chunks_async(batches[p_idx]),
-                                            name=f"chunk-prefetch-{c.id}-{p_idx}",
-                                        ),
-                                    )
-                            rev_snap, task = prefetch.pop(idx)
+                    while not self._chunk_reload and not c.closing:
+                        if self._desired_view != view:
+                            interrupted = True
+                            break
+                        if depth:
+                            while len(prefetch) <= depth and (upcoming := next(batches, None)):
+                                prefetch.append((upcoming, self._instance_revision(), asyncio.create_task(
+                                    self.instance.chunks_async(upcoming), name=f"chunk-prefetch-{c.id}")))
+                            if not prefetch:
+                                break
+                            batch, rev_snap, task = prefetch.popleft()
                             packets = await task
                             if self._chunk_reload or c.closing:
                                 return
+                            if self._desired_view != view:
+                                interrupted = True
+                                break
                             if self._instance_revision() != rev_snap:
                                 packets = await self.instance.chunks_async(batch)
                         else:
+                            batch = next(batches, None)
+                            if batch is None:
+                                break
                             packets = await self.instance.chunks_async(batch)
                         if self._chunk_reload or c.closing:
                             return
-                        if idx > 0 and self._desired_view != (cx, cz, radius):
-                            self._partial_loaded = self._snapshot_loaded_chunks()
+                        if self._desired_view != view:
                             interrupted = True
                             break
                         self._biome_batch = batch
-                        self._batch_ack.clear()
-                        self._awaiting_batch = True
                         if c.server.events.has(ChunkPreparedEvent):
                             for (x, z), packet in zip(batch, packets):
                                 event = ChunkPreparedEvent(self.player, self.instance, x, z, packet.section_data)
                                 await c.server.events.emit(event)
                                 if self._chunk_reload or c.closing:
                                     return
-                        await c.send_packets([ChunkBatchStart(), *packets, ChunkBatchFinished(len(batch))])
+                        await c.send_packets([ChunkBatchStart(), *packets, ChunkBatchFinished(len(batch))],
+                                             on_written=self._batch_written)
+                        if c.closing:
+                            return
                         # Reader runs independently; prefetched batches build while awaiting ACK.
                         await asyncio.wait_for(self._batch_ack.wait(), c.cfg.read_timeout)
                         self._awaiting_batch = False
                         if self._chunk_reload:
                             return
                         if self._partial_loaded is not None:
-                            self._partial_loaded.update(batch)
+                            for bx, bz in batch:
+                                self._partial_loaded.add(bx, bz)
                         else:
                             last_x, last_z = batch[-1]
                             self._chunk_watermark = self.tracker.order_key(last_x, last_z, (cx, cz), radius)
@@ -498,13 +496,13 @@ class PlayHandler(Handler):
                                 await self._publish_biomes(self.instance, updates, {})
                         await self._flush_block_updates()
                         await self._notify_view(batch)
-                        if idx + 1 < len(batches) and self._desired_view != (cx, cz, radius):
-                            self._partial_loaded = self._snapshot_loaded_chunks()
-                            interrupted = True
-                            break
+                    if self._chunk_reload or c.closing:
+                        return
+                    if interrupted and self._partial_loaded is None:
+                        self._partial_loaded = self._snapshot_loaded_chunks((cx, cz), radius)
                 finally:
                     if prefetch:
-                        pending = [t for _, t in prefetch.values()]
+                        pending = [t for _, _, t in prefetch]
                         prefetch.clear()
                         for t in pending:
                             t.cancel()
@@ -518,6 +516,8 @@ class PlayHandler(Handler):
             raise
         except asyncio.TimeoutError:
             await c.disconnect("Chunk batch acknowledgement timed out")
+        except ConnectionError:
+            await c.close()
         except Exception:
             c.log.exception("Chunk streaming failed")
             await c.disconnect("Chunk stream error")
@@ -598,7 +598,6 @@ class PlayHandler(Handler):
         try:
             origin = self.instance
             destination = origin if destination is None else destination
-            previous = self._position_snapshot() if destination is not origin else None
             task=self._chunk_task
             if task is asyncio.current_task():raise RuntimeError('cannot reload from the chunk streamer')
             if task is not None and not task.done():
@@ -608,12 +607,21 @@ class PlayHandler(Handler):
             if (self.conn.server.instances.get(destination.name) is not destination or
                     (guard is not None and not guard())):
                 return False
-            notice = None
+            notice = publish = None
             if resolve is not None:
-                position,rotation,notice = resolve(position,rotation)
+                arrival = resolve(position,rotation)
+                if isinstance(arrival, WorldArrival):
+                    destination = arrival.instance
+                    if self.conn.server.instances.get(destination.name) is not destination:
+                        return False
+                    position,rotation = arrival.position,arrival.rotation
+                    notice,publish = arrival.notice,arrival.publish
+                else:
+                    position,rotation,notice = arrival
+            if resolve is not None or destination is not origin:
                 self._validate_arrival(destination,position,rotation)
             if destination is not origin:
-                self._validate_arrival(destination,position,rotation)
+                previous = self._position_snapshot()
                 origin.players.discard(self.player)
                 destination.players.add(self.player)
                 self.instance = destination
@@ -623,6 +631,8 @@ class PlayHandler(Handler):
             self._reset_chunk_view()
             self.on_ground = False
             reset = True
+            if publish is not None:
+                await publish()
             world=self.instance.encoder
             await self.conn.send(Respawn(world.dimension_type_id,self.instance.level_name,self.player.game_mode,
                 self.player.game_mode,getattr(self.instance.generator,'is_flat',True),death_location,
@@ -764,6 +774,12 @@ class PlayHandler(Handler):
         if self._pending_teleports or not self.player.can_interact:return
         previous = self._position_snapshot()
         await self._apply_motion(self.player.position,self.player.rotation,bool(p.flags & 1),previous)
+
+    def _batch_written(self):
+        # Compression, packet preparation and lock contention may all yield.
+        # Only accept an ACK once the complete batch is in the transport.
+        self._batch_ack.clear()
+        self._awaiting_batch = True
 
     async def on_chunk_batch_received(self, p):
         if self._awaiting_batch and math.isfinite(p.chunks_per_tick) and p.chunks_per_tick > 0:

@@ -21,6 +21,8 @@ from mcserver.protocol.packets.commands import (
     NODE_ARGUMENT,
     NODE_LITERAL,
     NODE_ROOT,
+    PARSER_ENTITY,
+    PARSER_RESOURCE,
     PARSER_INTEGER,
     PARSER_STRING,
     CommandNode,
@@ -52,6 +54,12 @@ def _read_declare_commands(r: PacketReader) -> list[tuple[int, str | None]]:
             parser = r.read_varint()
             if parser == PARSER_STRING:
                 r.read_varint()
+            elif parser == PARSER_ENTITY:
+                if r.read_ubyte() & ~3:
+                    raise AssertionError('invalid entity argument flags')
+            elif parser == PARSER_RESOURCE:
+                if not r.read_string(32767).startswith('minecraft:'):
+                    raise AssertionError('missing resource registry')
             elif parser in (1, 2, 3, 4):
                 pflags = r.read_ubyte()
                 if pflags & 1:
@@ -61,7 +69,9 @@ def _read_declare_commands(r: PacketReader) -> list[tuple[int, str | None]]:
             if flags & 0x10:
                 r.read_string(32767)
         nodes.append((kind, name))
-    r.read_varint()  # root_index
+    root = r.read_varint()
+    if not 0 <= root < count or nodes[root][0] != NODE_ROOT or r.remaining():
+        raise AssertionError('malformed command tree or trailing bytes')
     return nodes
 
 

@@ -3,7 +3,7 @@ import math
 import time
 
 from ..deadlines import DeadlineQueue
-from ..events import PlayerViewEvent
+from ..events import PlayerViewEvent, ServerDistancesChangedEvent
 from ..protocol import nbt
 from ..protocol.packets.gameplay import BlockAck, UseItemOn
 from ..protocol.packets.signs import BlockEntityData
@@ -80,6 +80,7 @@ class HopperModule(ContainerModule):
         context.add_cleanup(server.observe_block_commits(self._on_commits, previous=True))
         context.add_cleanup(server.observe_instance_removals(self._remove_world))
         context.add_cleanup(server.provide_block_entities(self, section_data=True))
+        context.on(ServerDistancesChangedEvent, self._on_distances, priority=-100)
         context.on(PlayerViewEvent, self._on_view)
 
     def _clear(self):
@@ -251,6 +252,18 @@ class HopperModule(ContainerModule):
         world, cx, cz = self._chunk(anchor)
         return any(player.instance is world and self._views(player, cx, cz) for player in world.players)
 
+    def _on_distances(self, event):
+        if self._radius == event.active_radius:
+            return
+        self._radius = event.active_radius
+        for (world, cx, cz), anchors in self._chunks.items():
+            active = any(p.instance is world and self._views(p, cx, cz) for p in world.players)
+            for anchor in anchors:
+                if active:
+                    self._wake(anchor, viewed=True)
+                elif anchor in self.queue.pending:
+                    self.queue.discard(anchor)
+
     def _on_view(self, event):
         player = event.player
         world = player.instance
@@ -318,7 +331,7 @@ class HopperModule(ContainerModule):
             if decor._active and decor.inventory is self.inventory:
                 return decor.hopper_storage(world, position, name, create=create)
         if (veh := getattr(self.server, '_vehicles', None)) is not None:
-            storage = veh.vehicle_storage_at(world, position)
+            storage = veh.hopper_storage(world, position)
             if storage is not None:
                 return storage
         return None

@@ -25,6 +25,17 @@ COLORS={'air':(159,193,223),'stone':(119,124,130),'dirt':(124,93,65),'grass_bloc
 for material in ('oak_log','birch_log','spruce_log','acacia_log'):
     for axis in ('x','z'):
         COLORS[f'{material}_{axis}'] = COLORS[material]
+COLORS.update({'seagrass': (71, 164, 87), 'tall_seagrass_upper': (109, 197, 86),
+               'kelp_plant': (28, 98, 72), 'cherry_leaves': (240, 169, 187),
+               'jungle_leaves': (43, 121, 44), 'dark_oak_leaves': (43, 80, 37),
+               'red_sand': (182, 97, 38), 'mycelium': (142, 131, 146)})
+for i in range(4):
+    COLORS[f'kelp_{20+i}'] = (23, 123 + i*10, 71)
+    COLORS[f'sea_pickle_{i+1}'] = (199, 240, 91)
+for species, color in (('brain',(243,104,183)), ('tube',(66,103,220)), ('bubble',(159,74,207)),
+                       ('fire',(230,66,61)), ('horn',(235,184,42))):
+    COLORS[species + '_coral_block'] = color
+    COLORS[species + '_coral'] = COLORS[species + '_coral_fan'] = tuple(min(255,c+24) for c in color)
 SWAMP_COLORS={'water':(77,119,97),'grass_block':(106,127,66),'short_grass':(117,141,73),'oak_leaves':(72,96,54)}
 
 def png(path,width,height,rgb):
@@ -38,12 +49,16 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--project-root',type=Path,default=Path(__file__).resolve().parents[1])
     parser.add_argument('--output',type=Path,required=True);parser.add_argument('--size',type=int,default=256)
     parser.add_argument('--scale',type=int,default=2);parser.add_argument('--seed',type=int,default=42)
+    parser.add_argument('--seabed', action='store_true', help='look through water and shade by depth')
     parser.add_argument('--x',type=int,default=-128);parser.add_argument('--z',type=int,default=-128);args=parser.parse_args()
     if not 16<=args.size<=512 or args.size%16 or not 1<=args.scale<=4 or args.x%16 or args.z%16:parser.error('aligned16..512 blocks, scale1..4, aligned origin required')
     sys.path.insert(0,str(args.project_root.resolve()))
     from mcserver import Server,LandscapeGenerator
     from mcserver.world.blocks import AIR_STATES
     server=Server();generator=LandscapeGenerator(args.seed);world=server.create_instance('preview',generator);e=world.encoder
+    hidden = set(AIR_STATES)
+    if args.seabed:
+        hidden.add(generator.materials['water'])
     palette={value:COLORS.get(name,(124,128,120)) for name,value in generator.materials.items()}
     names={value:name for name,value in generator.materials.items()};block_counts=Counter();biome_counts=Counter()
     biome_names={value:name for name,value in getattr(e,'biome_ids',{'minecraft:plains':e.biome_id}).items()}
@@ -57,13 +72,20 @@ def main():
                     for si,section in sections:
                         for y in range(15,-1,-1):
                             candidate=section.value((y*16+z)*16+x)>>1
-                            if candidate not in AIR_STATES:state=candidate;top=e.min_y+si*16+y;break
+                            if candidate not in hidden:state=candidate;top=e.min_y+si*16+y;break
                         if top>=e.min_y:break
                     ox,oz=cx*16+x-args.x,cz*16+z-args.z;index=oz*args.size+ox
                     biome=native.get_biome(x,max(e.min_y,top),z,e.biome_id) if hasattr(native,'get_biome') else e.biome_id
                     biome_name=biome_names[biome];name=names.get(state,str(state))
                     color=palette.get(state,(120,123,126))
                     if biome_name=='minecraft:swamp':color=SWAMP_COLORS.get(name,color)
+                    if args.seabed and top < generator.sea_level:
+                        depth = generator.sea_level - top
+                        tint = min(80, 15 + 6*depth)
+                        if 'coral' in name or name.startswith('sea_pickle'):
+                            tint //= 2
+                        ocean = (15, 129, 150) if biome_name == 'minecraft:warm_ocean' else (24, 86, 136)
+                        color = tuple((a*(100-tint) + b*tint)//100 for a,b in zip(color, ocean))
                     heights[index]=top;colors[index*3:index*3+3]=bytes(color)
                     block_counts[name]+=1;biome_counts[biome_name]+=1
     width=args.size*args.scale;output=bytearray()
@@ -77,7 +99,7 @@ def main():
     args.output.parent.mkdir(parents=True,exist_ok=True);png(args.output,width,width,output)
     data={'notice':'Diagnostic top-down generated blocks; approximate colors, not Minecraft GUI screenshot',
         'project':str(args.project_root.resolve()),'seed':args.seed,'origin':[args.x,args.z],'size_blocks':args.size,
-        'surface_materials':dict(block_counts),'biomes':dict(biome_counts),'image':str(args.output.resolve())}
+        'seabed':args.seabed,'surface_materials':dict(block_counts),'biomes':dict(biome_counts),'image':str(args.output.resolve())}
     args.output.with_suffix('.json').write_text(json.dumps(data,indent=2)+'\n',encoding='utf-8');print(json.dumps(data))
 
 if __name__=='__main__':main()

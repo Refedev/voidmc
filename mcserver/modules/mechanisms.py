@@ -23,6 +23,7 @@ from ..events import (
     PlayerViewEvent,
     PlayerWorldResetEvent,
     WeatherChangedEvent,
+    WorldArrival,
 )
 from ..interaction_data import interaction_data
 from ..protocol import nbt
@@ -39,7 +40,9 @@ from ..protocol.packets.gameplay import (
     PlayerDigging,
     UseItemOn,
 )
-from ..protocol.packets.play import SystemChat
+from ..protocol.packets.effects import NamedSound
+from ..protocol.packets.play import GameEvent, SystemChat
+from ..world.sleep import look_at_bed, sleep_rules
 from ..protocol.packets.processing import WindowProperty
 from ..protocol.packets.protocol_extra import SetSlotState
 from ..world.crops import crop_rules
@@ -362,6 +365,7 @@ class MechanismsModule:
         activators=None,
         max_devices: int = 512,
         max_screens: int = 256,
+        max_spawn_points: int = 1024,
         auto_tick: bool = True,
         clock=time.monotonic,
         rng=None,
@@ -373,6 +377,9 @@ class MechanismsModule:
         self.activators = activators
         self.max_devices = max_devices
         self.max_screens = max_screens
+        if type(max_spawn_points) is not int or not 1 <= max_spawn_points <= 16384:
+            raise ValueError("max_spawn_points must be between 1 and 16384")
+        self.max_spawn_points = max_spawn_points
         self.clock = clock
         self.rng = random.Random() if rng is None else rng
         self.write_timeout = float(write_timeout)
@@ -432,6 +439,7 @@ class MechanismsModule:
         self._interactions = interaction_data()
         self._crops = crop_rules()
         self._recipes = recipe_data()
+        self._spawn_rules = sleep_rules()
         data = self.inventory.data
 
         def _try_item(name: str) -> int:
@@ -577,10 +585,14 @@ class MechanismsModule:
             return True
         if not world.set_blocks(((*pos, new_state, False),), expected={pos: expected}):
             return False
+        await self._publish_block(world, pos, expected, new_state)
+        return True
+
+    async def _publish_block(self, world, pos, expected, new_state):
         if self.server is not None and self.server.events.has(BlocksChangedEvent):
             await self.server.events.emit(BlocksChangedEvent(world, ((pos, expected, new_state),)))
-        await broadcast_changes(world, {pos: new_state}, previous={pos: expected})
-        return True
+        if world.get_block(*pos) == new_state:
+            await broadcast_changes(world, {pos: new_state}, previous={pos: expected})
 
     def _schedule(self, kind: str, world, pos: tuple[int, int, int], delay: float = 0.05) -> None:
         if not self._active:
@@ -1189,6 +1201,13 @@ class MechanismsModule:
             front_blk = self._interactions.block(front_state)
             front_name = front_blk.name
 
+            if item.item_id == self._glowstone_id and front_name == "respawn_anchor":
+                if await self._charge_anchor(world, front, front_state, slots, idx):
+                    await self._finish_dispenser(world, pos)
+                else:
+                    await broadcast_block_sound(world, pos, ("minecraft:block.dispenser.fail", 4, 1., 1., 16.))
+                return
+
             # 3. Flint & Steel / Fire Charge (ignite TNT, portal, unlit campfire, or fire)
             if item.item_id in (self._flint_id, self._charge_id):
                 is_flint = item.item_id == self._flint_id
@@ -1504,8 +1523,9 @@ class MechanismsModule:
                 props = blk.properties(st)
                 if powered and not props["triggered"]:
                     new_st = blk.state(st, triggered=True)
-                    await self._apply_block(world, pos, st, new_st)
-                    await self._fire_dispenser(world, pos, new_st)
+                    if (await self._apply_block(world, pos, st, new_st)
+                            and self._active and world.get_block(*pos) == new_st):
+                        await self._fire_dispenser(world, pos, new_st)
                 elif not powered and props["triggered"]:
                     await self._apply_block(world, pos, st, blk.state(st, triggered=False))
             elif bname == "crafter":
@@ -1779,9 +1799,17 @@ class MechanismsModule:
                 "beehive",
             ):
                 return
-            event.handled = True
             slot = 36 + inv.selected if packet.hand == 0 else 45
             held = inv.slots[slot]
+            if bname == "respawn_anchor":
+                charges = blk.properties(state)["charges"]
+                fuel = held is not None and held.item_id == self._glowstone_id
+                if not charges and not fuel:
+                    return  # PASS allows normal placement against an empty anchor.
+                if (not fuel and charges < 4 and packet.hand == 0 and inv.slots[45] is not None
+                        and inv.slots[45].item_id == self._glowstone_id):
+                    return
+            event.handled = True
             try:
                 if not self.inventory.reachable(player, pos):
                     return
@@ -1874,18 +1902,16 @@ class MechanismsModule:
                             if peer.instance is world and peer.connection.play_joined and not peer.connection.closing:
                                 await self._send(peer, LevelEvent(1010, pos, song_idx))
                 elif bname == "respawn_anchor":
-                    charges = blk.properties(state)["charges"]
-                    if held is not None and held.item_id == self._glowstone_id and charges < 4:
-                        await self._consume_held(player, inv, slot, held)
-                        await self._apply_block(world, pos, state, blk.state(state, charges=charges + 1))
-                        await broadcast_block_sound(world, pos, ("minecraft:block.respawn_anchor.charge", 8, 1.0, 1.0, 16.0))
+                    if fuel and charges < 4:
+                        await self._charge_anchor(world, pos, state, inv.slots, slot, player=player, inventory=inv)
                     elif charges > 0:
-                        if world.encoder.dimension == "minecraft:the_nether":
-                            self._anchor_spawns[player.uuid] = (world, pos)
-                            await self._send(player, SystemChat(nbt.text_component("Respawn point set")))
-                            await broadcast_block_sound(world, pos, ("minecraft:block.respawn_anchor.set_spawn", 8, 1.0, 1.0, 16.0))
+                        if self._spawn_rules.anchor_works(world):
+                            if self._save_anchor(player, world, pos):
+                                await self._send(player, SystemChat(nbt.translated_component("block.minecraft.set_spawn")))
+                                await broadcast_block_sound(world, pos, ("minecraft:block.respawn_anchor.set_spawn", 4, 1., 1., 16.))
                         else:
-                            await self._apply_block(world, pos, state, 0)
+                            if not await self._apply_block(world, pos, state, 0):
+                                return
                             explosions = getattr(self.server, "_explosions", None)
                             if explosions is not None and explosions._active:
                                 await explosions.explode(world, (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5), radius=5.0)
@@ -1990,31 +2016,91 @@ class MechanismsModule:
                     if not nprops["powered"] and offset(npos, FACES[DIRECTION[nprops["facing"]]]) == pos:
                         self._schedule("obs_on", world, npos, 0.05)
 
-    def on_respawn(self, event: PlayerRespawnEvent) -> None:
-        if not self._active:
-            return
-        entry = self._anchor_spawns.get(event.player.uuid)
-        if entry is None:
-            return
+    async def _charge_anchor(self, world, pos, state, slots, slot, *, player=None, inventory=None):
+        block = self._interactions.block(state)
+        charges = block.properties(state)["charges"]
+        if charges >= 4:
+            return False
+        new = block.state(state, charges=charges + 1)
+        # Both mutations must precede the first yield to another player.
+        if not world.set_blocks(((*pos, new, False),), expected={pos: state}):
+            return False
+        if player is None or player.game_mode != 1:
+            item = slots[slot]
+            slots[slot] = item.with_count(item.count - 1) if item.count > 1 else None
+            if inventory is not None:
+                inventory.bump()
+        await self._publish_block(world, pos, state, new)
+        if player is not None and self.inventory.inventories.get(player) is inventory:
+            await self.inventory.refresh_inventory(player)
+        await broadcast_block_sound(world, pos, ("minecraft:block.respawn_anchor.charge", 4, 1., 1., 16.))
+        return True
+
+    def forget_anchor(self, player):
+        self._anchor_spawns.pop(player.uuid, None)
+
+    def _save_anchor(self, player, world, pos):
+        previous = self._anchor_spawns.get(player.uuid)
+        if previous == (world, pos) or previous is None and len(self._anchor_spawns) >= self.max_spawn_points:
+            return False
+        sleep = getattr(self.server, "_sleep_service", None)
+        if sleep is not None:
+            sleep.forget_bed(player)
+        self._anchor_spawns[player.uuid] = (world, pos)
+        return True
+
+    def anchor_arrival(self, player, *, consume):
+        """Resolve and optionally debit the current anchor without yielding."""
+        entry = self._anchor_spawns.get(player.uuid)
+        if entry is None or not self._active:
+            return None
         world, pos = entry
-        if self.server is None or self.server.instances.get(world.name) is not world or not self._inside(world, pos):
-            self._anchor_spawns.pop(event.player.uuid, None)
+        if (self.server.instances.get(world.name) is not world
+                or not self._spawn_rules.anchor_works(world) or not self._inside(world, pos)):
+            return None
+        state = world.get_block(*pos)
+        block = self._interactions.block(state)
+        if block.name != "respawn_anchor" or not (charges := block.properties(state)["charges"]):
+            return None
+        point = self._spawn_rules.stand_at_anchor(world, pos)
+        if point is None:
+            return None
+        rotation = look_at_bed(pos, point)
+        if not consume:
+            return WorldArrival(world, point, rotation)
+        new = block.state(state, charges=charges - 1)
+        if not world.set_blocks(((*pos, new, False),), expected={pos: state}):
+            return None
+
+        async def publish():
+            await self._publish_block(world, pos, state, new)
+
+        # Keep the empty anchor registered so that another player can recharge it.
+        notice = NamedSound("minecraft:block.respawn_anchor.deplete", 4, pos, 1., 1.,
+                            random.getrandbits(64) - (1 << 63))
+        return WorldArrival(world, point, rotation, notice, publish)
+
+    def on_respawn(self, event: PlayerRespawnEvent) -> None:
+        player = event.player
+        entry = self._anchor_spawns.get(player.uuid)
+        home = event.instance
+        if (not self._active or entry is None or event.cancelled or event.resolve is not None
+                or not event.uses_default_spawn or home is not player.spawn_instance
+                or event.position != player.spawn or event.rotation != (0., 0.)):
             return
-        st = world.get_block(*pos)
-        blk = self._interactions.block(st)
-        if blk.name != "respawn_anchor":
-            self._anchor_spawns.pop(event.player.uuid, None)
-            return
-        charges = blk.properties(st)["charges"]
-        if charges <= 0:
-            self._anchor_spawns.pop(event.player.uuid, None)
-            return
-        new_st = blk.state(st, charges=charges - 1)
-        if charges - 1 == 0:
-            self._anchor_spawns.pop(event.player.uuid, None)
-        world.set_blocks(((*pos, new_st, False),), expected={pos: st})
-        event.instance = world
-        event.position = (pos[0] + 0.5, pos[1] + 1.0, pos[2] + 0.5)
+        original = tuple(event.position), tuple(event.rotation)
+
+        def resolve(point, rotation):
+            if (not self._active or not event.uses_default_spawn or self._anchor_spawns.get(player.uuid) is not entry
+                    or event.instance is not home or (point, rotation) != original):
+                return point, rotation, None
+            arrival = self.anchor_arrival(player, consume=True)
+            if arrival is not None:
+                return arrival
+            self.forget_anchor(player)
+            return point, rotation, GameEvent(self._spawn_rules.data["missing_reason"], 0.)
+
+        event.resolve = resolve
 
     async def on_screen(self, event: InventoryScreenEvent) -> None:
         if event.owner is not self:

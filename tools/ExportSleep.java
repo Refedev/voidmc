@@ -144,6 +144,37 @@ public final class ExportSleep {
             }
         }
         data.put("offsets",order);data.put("stand_cases",cases);
+        var anchorOffsets=(List<Vec3i>)field(RespawnAnchorBlock.class,"RESPAWN_OFFSETS").get(null);
+        data.put("anchor_offsets",anchorOffsets.stream().map(v->List.of(v.getX(),v.getY(),v.getZ())).toList());
+        var anchorCases=new ArrayList<Object>();
+        var anchor=Blocks.RESPAWN_ANCHOR.defaultBlockState().setValue(RespawnAnchorBlock.CHARGE,1);
+        // A single available ledge on each of the three rings, then special floors.
+        for(int layout=0;layout<30;layout++) {
+            room.cells.clear();
+            room.cells.put(HEAD,anchor);
+            if(layout<24) {
+                var candidate=HEAD.offset(anchorOffsets.get(layout));
+                room.cells.put(candidate.below(),floor);
+            } else if(layout==25) {
+                room.cells.put(HEAD.above(2),floor);
+            } else if(layout>=26) {
+                var support=switch(layout) {
+                    case 26 -> Blocks.MAGMA_BLOCK;
+                    case 27 -> Blocks.STONE_SLAB;
+                    case 28 -> Blocks.SOUL_SAND;
+                    default -> Blocks.STONE;
+                };
+                room.cells.put(HEAD.north().below(),support.defaultBlockState());
+                room.cells.put(HEAD.west().below(),floor);
+                if(layout==29) room.cells.put(HEAD.north().above(),floor);
+            }
+            var found=RespawnAnchorBlock.findStandUpPosition(EntityType.PLAYER,room,HEAD).orElse(null);
+            var cells=new ArrayList<Object>();
+            for(var p:room.cells.keySet().stream().sorted().toList())
+                cells.add(List.of(p.getX(),p.getY(),p.getZ(),Block.getId(room.cells.get(p))));
+            anchorCases.add(Arrays.asList(cells,found==null?null:List.of(found.x,found.y,found.z)));
+        }
+        data.put("anchor_cases",anchorCases);
         var sleeps=new SleepStatus();var active=field(SleepStatus.class,"activePlayers");var quorum=new ArrayList<Object>();
         for(int players:new int[]{0,1,2,7,19,100}) for(int percent:new int[]{0,1,25,50,100,101}) {
             active.setInt(sleeps,players);quorum.add(List.of(players,percent,sleeps.sleepersNeeded(percent)));

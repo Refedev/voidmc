@@ -10,7 +10,9 @@ import json
 import math
 from pathlib import Path
 
-from ..events import (PlayerJoinEvent, PlayerLeaveEvent, PlayerPositionEvent,
+from ..gamerules import world_game_rule
+from ..protocol.packets.hud import TrackedWaypoint
+from ..events import (GameRulesChangedEvent, PlayerJoinEvent, PlayerLeaveEvent, PlayerPositionEvent,
                       PlayerViewEvent, PlayerSettingsEvent, PlayerEquipmentEvent,
                       PlayerFlightEvent, PlayerGameModeChangedEvent, PacketReceiveEvent,PlayerWorldResetEvent,PlayerEntityEvent,PlayerVitalsEvent,PlayerRespawnedEvent,PlayerSprintEvent,PlayerFlagsEvent)
 from ..protocol.packets.entities import (PlayerProfile, PlayerInfoUpdate, PlayerInfoRemove,
@@ -21,6 +23,58 @@ from ..protocol.packets.play import PlayerAbilities
 from ..protocol.state import State
 
 _EMPTY_EQUIPMENT = (None,) * 6
+
+
+# ExportWaypoints.java checks the HEAD modifiers on all 26.1 items.
+_MASKS = frozenset((358, 1234, 1235, 1236, 1237, 1238, 1239, 1240))
+
+
+class _Profile:
+    # Reuse the tab list's ownership and viewer lock. No second pair map.
+    __slots__ = ('mode', 'hat', 'marker')
+
+    def __init__(self, mode, hat):
+        self.mode = mode
+        self.hat = hat
+        self.marker = None
+
+
+def _marker(viewer, target, actor, previous):
+    if actor is None or actor.appearance[1] == 5:
+        return None
+    if target.game_mode == 3:
+        if viewer.game_mode != 3:
+            return None
+    elif actor.appearance[0] & 32:
+        return None
+    helmet = actor.equipment[5]
+    if helmet is not None and helmet.item_id in _MASKS:
+        return None
+
+    x, y, z = target.position
+    vx, vy, vz = viewer.position
+    dx, dy, dz = vx - x, vy - y, vz - z
+    distance2 = dx*dx + dy*dy + dz*dz
+    if distance2 >= 60_000_000 ** 2 and viewer.game_mode != 3:
+        return None
+    if distance2 > 332 ** 2:
+        # EntityAzimuthConnection uses (viewer - source).rotateClockwise90().
+        angle = math.atan2(dx, -dz)
+        if isinstance(previous, float) and abs(previous - angle) <= math.radians(.5):
+            return previous
+        return angle
+    bx, bz = math.floor(x), math.floor(z)
+    cx, cz = bx >> 4, bz >> 4
+    if viewer.has_chunk(cx, cz):
+        by = math.floor(y)
+        block = actor.marker_block
+        if block is None or block[0] != bx or block[1] != by or block[2] != bz:
+            actor.marker_block = bx, by, bz
+        return actor.marker_block
+    chunk = actor.marker_chunk
+    if chunk is None or chunk[0] != cx or chunk[1] != cz:
+        actor.marker_chunk = cx, cz
+    return actor.marker_chunk
 
 
 class _Seen:
@@ -34,7 +88,8 @@ class _Seen:
 
 class _Participant:
     __slots__ = ('lock', 'profiles', 'visible', 'appearance', 'equipment',
-                 'crouching', 'sprinting', 'flying', 'self_appearance')
+                 'crouching', 'sprinting', 'flying', 'self_appearance',
+                 'marker_block', 'marker_chunk', 'marker_origin')
 
     def __init__(self, equipment):
         self.lock = asyncio.Lock()
@@ -44,6 +99,8 @@ class _Participant:
         self.equipment = equipment
         self.crouching = self.sprinting = self.flying = False
         self.self_appearance = None
+        # Coordinates are identical for all viewers at the same precision.
+        self.marker_block = self.marker_chunk = self.marker_origin = None
 
 
 class PlayerVisibilityModule:
@@ -51,9 +108,12 @@ class PlayerVisibilityModule:
 
     equipment is an optional callable(player) returning six canonical stacks in
     main/off hand, boots, leggings, chest and helmet order, e.g. creative.equipment.
-    Release using await handle.aclose(); synchronous uninstall would leave ghosts.
+    locator_bar enables same-instance, precision-limited player waypoints.
+    Release using await handle.aclose() to remove profiles, markers and bodies.
     """
-    def __init__(self, *, equipment=None,health=None,extra_packets=None,extra_flags=None):
+    def __init__(self, *, equipment=None, health=None, extra_packets=None, extra_flags=None,
+                 locator_bar=False):
+        self.locator_bar = locator_bar
         self.equipment_provider = equipment
         self.health_provider = health
         self.extra_packets=extra_packets
@@ -74,6 +134,8 @@ class PlayerVisibilityModule:
         self._active = True
         context.add_cleanup(self._clear)
         context.add_async_cleanup(self.close)
+        if self.locator_bar:
+            context.on(GameRulesChangedEvent, self.on_rules)
         context.on(PlayerJoinEvent, self.on_join)
         context.on(PlayerLeaveEvent, self.on_leave)
         context.on(PlayerPositionEvent, self.on_position)
@@ -217,23 +279,73 @@ class PlayerVisibilityModule:
             return await self._send(viewer, RemoveEntities((target.entity_id,)))
         return True
 
+    async def _marker_locked(self, viewer, target, profile, actor):
+        old = profile.marker
+        marker = None
+        if (actor is not None and self._active and self._live(target)
+                and viewer.instance is target.instance
+                and world_game_rule(viewer.instance, 'locator_bar', True)):
+            marker = _marker(viewer, target, actor, old)
+        if old == marker:
+            return
+        if old is not None and (type(marker) is not type(old)
+                or isinstance(old, tuple) and len(old) != len(marker)):
+            if not await self._send(viewer, TrackedWaypoint(TrackedWaypoint.UNTRACK, target.uuid)):
+                return
+            profile.marker = None
+            if marker is None:
+                return
+            # A send can yield to a rule change, disconnect or world transfer.
+            if (not self._active or not self._live(target) or viewer.instance is not target.instance
+                    or not world_game_rule(viewer.instance, 'locator_bar', True)):
+                return
+            marker = _marker(viewer, target, actor, None)
+        if marker is not None:
+            op = TrackedWaypoint.TRACK if profile.marker is None else TrackedWaypoint.UPDATE
+            if await self._send(viewer, TrackedWaypoint(op, target.uuid, marker)):
+                profile.marker = marker
+
+    async def _sync_markers(self, viewer):
+        state = self._players.get(viewer)
+        if state is None or not self._live(viewer):
+            return
+        async with state.lock:
+            if not self._active or self._players.get(viewer) is not state:
+                return
+            for target, profile in tuple(state.profiles.items()):
+                if viewer is not target:
+                    await self._marker_locked(viewer, target, profile, self._players.get(target))
+
+    async def on_rules(self, event):
+        if 'locator_bar' in event.names:
+            for viewer in tuple(event.instance.players):
+                await self._sync_markers(viewer)
+
     async def _profile_locked(self, viewer, participant, target):
         actor = self._players.get(target)
         if actor is None or not self._live(target) or viewer.instance is not target.instance:
             await self._hide_locked(viewer, participant, target)
-            if participant.profiles.pop(target, None) is not None:
+            old = participant.profiles.pop(target, None)
+            if old is not None:
+                if old.marker is not None:
+                    await self._marker_locked(viewer, target, old, None)
                 await self._send(viewer, PlayerInfoRemove((target.uuid,)))
             return False
-        profile = (target.game_mode, bool(actor.appearance[2] & 64))
-        old = participant.profiles.get(target)
-        if old != profile:
+        mode, hat = target.game_mode, bool(actor.appearance[2] & 64)
+        profile = participant.profiles.get(target)
+        if profile is None or profile.mode != mode or profile.hat != hat:
             packet = PlayerInfoUpdate(
-                (PlayerProfile(target.uuid, target.username, *profile, properties=target.connection.profile_properties),),
-                add=old is None,
+                (PlayerProfile(target.uuid, target.username, mode, hat, properties=target.connection.profile_properties),),
+                add=profile is None,
             )
             if not await self._send(viewer, packet):
                 return False
-            participant.profiles[target] = profile
+            if profile is None:
+                participant.profiles[target] = profile = _Profile(mode, hat)
+            else:
+                profile.mode, profile.hat = mode, hat
+        if self.locator_bar and viewer is not target:
+            await self._marker_locked(viewer, target, profile, actor)
         return True
 
     async def _pair_locked(self, viewer, participant, target, force_position=False):
@@ -374,6 +486,10 @@ class PlayerVisibilityModule:
             if guard is not None and not guard():return
             source=self._players.get(actor)
             if not self._active or source is None or not self._live(viewer) or not self._live(actor):return
+            if self.locator_bar and health and viewer is not actor:
+                profile = participant.profiles.get(actor)
+                if profile is not None:
+                    await self._marker_locked(viewer, actor, profile, source)
             seen=participant.visible.get(actor)
             if viewer is not actor:
                 x,_,z=actor.position
@@ -411,6 +527,10 @@ class PlayerVisibilityModule:
                 if viewer is player:
                     # Respawn unloaded entities on this client. Tab survives.
                     state.visible.clear();state.self_appearance=None
+                    if self.locator_bar:
+                        for target, profile in tuple(state.profiles.items()):
+                            if profile.marker is not None:
+                                await self._marker_locked(viewer, target, profile, None)
                     state.crouching=state.sprinting=False
                     if not event.preserve_data:
                         state.flying=player.game_mode==3
@@ -469,6 +589,13 @@ class PlayerVisibilityModule:
         for viewer in tuple(player.instance.players):
             if viewer is not player:
                 await self._sync_pair(viewer, player, event.teleported)
+        # The receiver moving also changes the bearing of distant sources.
+        if self.locator_bar and len(player.instance.players) > 1:
+            state = self._players.get(player)
+            position = player.position
+            if state is not None and state.marker_origin != position:
+                state.marker_origin = position
+                await self._sync_markers(player)
 
     async def on_view(self, event):
         await self._sync_viewer(event.player)
@@ -569,6 +696,10 @@ class PlayerVisibilityModule:
                     profiles = tuple(target.uuid for target in participant.profiles)
                     if entities:
                         await self._send(viewer, RemoveEntities(entities))
+                    if self.locator_bar:
+                        for target, profile in tuple(participant.profiles.items()):
+                            if profile.marker is not None:
+                                await self._marker_locked(viewer, target, profile, None)
                     if profiles:
                         await self._send(viewer, PlayerInfoRemove(profiles))
                     neutral = (32 if viewer.game_mode == 3 else 0, 0,

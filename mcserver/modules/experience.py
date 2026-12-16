@@ -137,10 +137,31 @@ class ExperienceModule(EntityReplication):
     def _unwatch(self):
         for remove in self._watchers:remove()
         self._watchers.clear()
+    def _gateway_eligible(self,orb):
+        return (self._active and orb.alive and not orb.picking and self.clock()<orb.expires_at
+                and self._items.get(orb.entity_id) is orb)
+
+    @staticmethod
+    def _gateway_size(orb):
+        return .5,.5
+
+    def _gateway_move(self,orb,point):
+        orb.x,orb.y,orb.z=point
+        orb.on_ground=False;orb.resting=not self.physics;orb.following=None
+        orb.last_physics=orb.retry_at=self.clock()
+        orb.merge_pending=True;orb.merge_at=orb.retry_at+.05
+        self._index(orb);self._activate(orb)
+        self._scene_version+=1;self._dirty=True;self._schedule()
+        for viewer in self._viewers.values():
+            seen=viewer.seen.get(orb.entity_id)
+            if seen is not None:seen.force_sync=True
+
     def _index(self,orb):
         key=(orb.instance,math.floor(orb.x)//4,math.floor(orb.y)//4,math.floor(orb.z)//4)
-        if key==orb.key:return
-        self._unindex(orb);self._cells.setdefault(key,set()).add(orb.entity_id);orb.key=key
+        if key!=orb.key:
+            self._unindex(orb);self._cells.setdefault(key,set()).add(orb.entity_id);orb.key=key
+        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:
+            return gateways.notice(self,orb,orb.x,orb.y,orb.z,.5,.5)
     def _unindex(self,orb):
         if orb.key is not None:
             ids=self._cells.get(orb.key)
@@ -167,6 +188,7 @@ class ExperienceModule(EntityReplication):
         if not self._moving:self._cursor=0
     def _retire(self,orb):
         if not orb.alive:return
+        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:gateways.forget(orb)
         self._deactivate(orb);orb.alive=False;self._items.pop(orb.entity_id,None);self._unindex(orb)
         if not self._items:self._items.clear()
         self._scene_version+=1;self._dirty=True;self._watch();self._schedule()
@@ -374,12 +396,16 @@ class ExperienceModule(EntityReplication):
                     for _ in range(steps):
                         pos,vel,ground,rest=self._physics.move(orb.instance,orb.position,orb.velocity,cache,self._target(orb,targets))
                         orb.x,orb.y,orb.z=pos;orb.vx,orb.vy,orb.vz=vel;orb.on_ground,orb.resting=ground,rest
-                        self._index(orb);orb.retry_at=now
+                        entered=self._index(orb);orb.retry_at=now
                         if not orb.merge_pending:orb.merge_at=now+1
                         orb.merge_pending=True
                         self._scene_version+=1;self._dirty=True
-                        if rest:break
+                        if rest or entered:break
                     if orb.resting:self._deactivate(orb)
+            gateways=getattr(self.server,'_gateway_contacts',None)
+            if gateways is not None and gateways._pending:
+                await gateways.flush(self)
+                if not self._active:return
             for orb in tuple(self._items.values()):
                 if now>=orb.expires_at or orb.y<orb.instance.encoder.min_y-64:self._retire(orb)
             started=time.perf_counter()

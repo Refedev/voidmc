@@ -11,6 +11,7 @@ import zlib
 
 BIOME_POINTS=((-2048,-2048),(-1984,-2048),(-1856,-2048),(-1600,-2048),
     (-1408,-2048),(-1152,-2048),(-640,-2048),(-576,-2048),(256,-2048),(-1536,-1984))
+COAST_POINTS=((-832,-2048),(-1152,-2048),(-256,-2048),(48,-48))
 NETHER_POINTS=((0,0),(-48,0),(48,0),(-64,-64),(-112,0),(176,-96),(336,-464),(112,112))
 END_POINTS=((0,0),(96,0),(-32,-32),(160,0),(320,32),(336,48),(-320,-336),(224,224))
 
@@ -20,10 +21,12 @@ def main():
     ap.add_argument('--count',type=int,default=64)
     ap.add_argument('--seed',type=int,default=42)
     ap.add_argument('--project-root',type=Path,default=Path(__file__).resolve().parents[1])
-    ap.add_argument('--layout',choices=('strip','biomes'),default='strip')
+    ap.add_argument('--layout',choices=('strip','biomes','coasts'),default='strip')
     ap.add_argument('--dimension',choices=('overworld','nether','end'),default='overworld')
     a=ap.parse_args()
     if not 1<=a.count<=10000: ap.error('count must be 1..10000')
+    if a.layout == 'coasts' and a.dimension != 'overworld':
+        ap.error('coasts requires the overworld')
     sys.path.insert(0,str(a.project_root.resolve()))
     from mcserver import Server, LandscapeGenerator, NetherGenerator, EndGenerator
     s=Server()
@@ -37,12 +40,16 @@ def main():
         points=END_POINTS
     else:
         g=LandscapeGenerator(a.seed); i=s.create_instance('terrain',g)
-        points=BIOME_POINTS
+        points=COAST_POINTS if a.layout=='coasts' else BIOME_POINTS
     gen=[]; encode=[]; compress=[]; sizes=[]
     gc.collect()
     for index in range(a.count):
         cx,cz=index%16-8,index//16-2
-        if a.layout=='biomes':
+        if a.layout=='coasts':
+            x,z=points[(index//25)%len(points)]
+            # Consecutive 5x5 areas. More than 100 chunks continues south.
+            cx,cz=x//16+index%5-2,z//16+index%25//5-2+(index//100)*5
+        elif a.layout=='biomes':
             x,z=points[index%len(points)];offset=index//len(points)
             cx,cz=x//16+offset%5-2,z//16+offset//5-2
         begin=time.perf_counter_ns(); chunk=g.generate(cx,cz,i.encoder); end_gen=time.perf_counter_ns()

@@ -267,14 +267,14 @@ class Connection:
             if not self.closing:
                 await self._write_frame(frame)
 
-    async def send_packets(self, packets) -> None:
-        """Encode/compress packets (in parallel when beneficial) and flush with one drain."""
+    async def send_packets(self, packets, *, on_written=None) -> None:
+        """Flush a group once. The optional sync callback runs after write, before drain."""
         if self.closing:
             return
         seq = tuple(packets)
         if not seq:
             return
-        if len(seq) == 1:
+        if len(seq) == 1 and on_written is None:
             await self.send(seq[0])
             return
         state = self.state
@@ -311,10 +311,7 @@ class Connection:
                 return
             if self.compression_threshold != threshold or self.cfg.compression_level != level:
                 frames = [self._frame_for(p) for p in seq]
-                async with self._send_lock:
-                    if not self.closing and self.state is state:
-                        self.writer.write(b"".join(frames))
-                        await asyncio.wait_for(self.writer.drain(), self.cfg.write_timeout)
+                await self._write_group(state, b"".join(frames), on_written)
                 return
             for (idx, _, key), (frame, raw_len) in zip(misses, encoded):
                 frames[idx] = frame
@@ -342,10 +339,14 @@ class Connection:
             total_bytes += len(frame)
         self.packets_out += len(seq)
         self.bytes_out += total_bytes
-        payload = b"".join(frames)
+        await self._write_group(state, b"".join(frames), on_written)
+
+    async def _write_group(self, state, payload, on_written):
         async with self._send_lock:
             if not self.closing and self.state is state:
                 self.writer.write(payload)
+                if on_written is not None:
+                    on_written()
                 await asyncio.wait_for(self.writer.drain(), self.cfg.write_timeout)
 
     async def send_bundle(self, packets) -> None:

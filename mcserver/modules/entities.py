@@ -211,6 +211,9 @@ class LivingEntitiesModule:
 
     def _cell_changed(self,entity,old,new):
         if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(entity)
+        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:
+            x,y,z=entity.position
+            gateways.notice(self,entity,x,y,z,entity.width,entity.height)
         if old==new:return
         for callback in getattr(self,'_cell_observers',()):
             try:callback(entity,old,new)
@@ -236,6 +239,9 @@ class LivingEntitiesModule:
         entity._owner=self
         self._entities[identity]=entity;self._index(entity);self._watch()
         if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(entity)
+        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:
+            x,y,z=entity.position
+            gateways.notice(self,entity,x,y,z,entity.width,entity.height)
         return entity
 
     async def spawn(self,*args,**kwargs):
@@ -268,17 +274,32 @@ class LivingEntitiesModule:
         if not self.contains(entity) or entity.dead:return False
         position,rotation=self._position(entity.instance,position,entity.rotation if rotation is None else rotation)
         if position==entity.position and rotation==entity.rotation:return False
+        self._set_position(entity,position,rotation,reset=True)
+        await self.refresh(instance=entity.instance);return True
+
+    def _gateway_eligible(self,entity):
+        return self.contains(entity) and not entity.dead and entity.kind.name not in ('ender_dragon','wither')
+
+    @staticmethod
+    def _gateway_size(entity):
+        return entity.width,entity.height
+
+    def _gateway_move(self,entity,point):
+        entity._on_ground=False
+        self._set_position(entity,point,entity.rotation,reset=False)
+
+    def _set_position(self,entity,position,rotation,*,reset):
         old_cell=self._cell(entity);entity._position,entity._rotation=position,rotation
         age=getattr(self,'_age_service',None)
         if age is not None:age.update(entity)
-        if self._motion is not None:self._motion.wake(entity,reset=True)
+        if self._motion is not None:self._motion.wake(entity,reset=reset)
         entity._revision+=1;new_cell=self._cell(entity)
         if old_cell!=new_cell:self._unindex(entity,key=old_cell);self._index(entity,key=new_cell)
         self._cell_changed(entity,old_cell,new_cell)
-        await self.refresh(instance=entity.instance);return True
 
     def _retire(self,entity,reason='discarded'):
         if self._entities.get(entity.entity_id) is not entity:return False
+        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:gateways.forget(entity)
         if self._motion is not None:self._motion.forget(entity)
         entity._removal_reason=reason;entity._revision+=1;self._unindex(entity)
         self._entities.pop(entity.entity_id,None);self._deadlines.pop(entity,None)
@@ -480,6 +501,10 @@ class LivingEntitiesModule:
                 seen=viewer.seen[entity.entity_id]=_Seen(entity)
                 yaw,pitch=map(angle_byte,rotation)
                 batch.append(SpawnEntity(entity.entity_id,entity.uuid,entity.kind.id,*position,yaw,pitch,velocity))
+                vehicles=getattr(self.server,'_vehicles',None)
+                if vehicles is not None and (riders:=vehicles._living_riders.get(entity)):
+                    from ..protocol.packets.protocol_extra import SetPassengers
+                    batch.append(SetPassengers(entity.entity_id,tuple(p.entity_id for p in riders)))
                 batch.append(EntityAttributes(entity.entity_id,((self._data['attributes']['generic.max_health'],entity.max_health,()),)))
             elif (seen.position,seen.rotation,seen.velocity,seen.grounded)!=(position,rotation,velocity,grounded):
                 seen.uncertain=True
@@ -531,6 +556,9 @@ class LivingEntitiesModule:
             if not viewer.seen and self._viewers.get(player) is viewer:self._viewers.pop(player,None)
 
     async def refresh(self,*,instance=None):
+        gateways=getattr(self.server,'_gateway_contacts',None)
+        if gateways is not None and gateways._pending:
+            await gateways.flush(self,instance)
         players=set(self._viewers)
         if self.server is not None:
             worlds=tuple(self.server.instances.values()) if instance is None else (instance,)
@@ -675,7 +703,10 @@ class LivingEntitiesModule:
         if worker is not None and worker is not asyncio.current_task() and reentrant is None:
             worker.cancel();await asyncio.gather(worker,return_exceptions=True)
             if self._worker is worker:self._worker=None
-        for entity in self._entities.values():entity._removal_reason='discarded'
+        gateways=getattr(self.server,'_gateway_contacts',None)
+        for entity in self._entities.values():
+            if gateways is not None:gateways.forget(entity)
+            entity._removal_reason='discarded'
         self._entities.clear();self._cells.clear();self._deadlines.clear()
         if reentrant is not None:
             self._viewers.pop(reentrant,None);await reentrant.connection.close()

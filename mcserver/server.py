@@ -10,7 +10,7 @@ from types import MappingProxyType
 from .cache import ByteCache
 from .config import ServerConfig
 from .connection import Connection
-from .events import EventBus
+from .events import EventBus, ServerDistancesChangedEvent
 from .log import get_logger
 from .modules import ModuleContext
 from .protocol.packet_ids import MINECRAFT_VERSION, PROTOCOL_VERSION
@@ -224,29 +224,36 @@ class Server:
         """Update server view distance (2..32) and stream updates to connected players."""
         if type(distance) is not int or not 2 <= distance <= 32:
             raise ValueError("view_distance must be an integer in 2..32")
-        from .protocol.packets.protocol_extra import UpdateViewDistance
-        self.cfg.view_distance = distance
-        for conn in tuple(self.connections.values()):
-            if conn.closing or not conn.play_joined:
-                continue
-            try:
-                await conn.send(UpdateViewDistance(conn.play._effective_radius()))
-                await conn.play._update_chunks()
-            except (ConnectionError, OSError, asyncio.TimeoutError):
-                await conn.close()
+        if distance != self.cfg.view_distance:
+            self.cfg.view_distance = distance
+            await self._publish_distances(view=True)
 
     async def set_simulation_distance(self, distance: int) -> None:
         """Update server simulation distance (1..32) and notify connected players."""
         if type(distance) is not int or not 1 <= distance <= 32:
             raise ValueError("simulation_distance must be an integer in 1..32")
-        from .protocol.packets.protocol_extra import SimulationDistance
-        self.cfg.simulation_distance = distance
-        packet = SimulationDistance(distance)
+        if distance != self.cfg.simulation_distance:
+            self.cfg.simulation_distance = distance
+            await self._publish_distances(view=False)
+
+    async def _publish_distances(self, *, view):
+        from .protocol.packets.protocol_extra import SimulationDistance, UpdateViewDistance
+        cfg = self.cfg
+        if self.events.has(ServerDistancesChangedEvent):
+            await self.events.emit(ServerDistancesChangedEvent(cfg.view_distance, cfg.simulation_distance))
+
+        def current():
+            # Read the latest limit under each send lock. Another change may
+            # have happened while writing to an earlier player.
+            return UpdateViewDistance(cfg.view_distance) if view else SimulationDistance(cfg.simulation_distance)
+
         for conn in tuple(self.connections.values()):
             if conn.closing or not conn.play_joined:
                 continue
             try:
-                await conn.send(packet)
+                await conn._send_current(current)
+                if view and conn.play_joined and not conn.closing:
+                    await conn.play._update_chunks()
             except (ConnectionError, OSError, asyncio.TimeoutError):
                 await conn.close()
 

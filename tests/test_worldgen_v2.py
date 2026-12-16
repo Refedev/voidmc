@@ -8,10 +8,14 @@ from mcserver.interaction_data import interaction_data
 
 
 BIOME_FIXTURES = {
-    'desert': (-2048, -2048), 'beach': (-1984, -2048),
-    'forest': (-1856, -2048), 'taiga': (-1600, -2048),
-    'snowy_plains': (-1408, -2048), 'ocean': (-1152, -2048),
-    'birch_forest': (-640, -2048), 'river': (-576, -2048), 'savanna': (-48, 16),
+    'badlands': (-2048, -2048), 'desert': (960, -2048), 'beach': (-1984, -2048),
+    'jungle': (-1856, -2048), 'cherry_grove': (-1600, -2048),
+    'forest': (-704, -1984), 'taiga': (-1536, -2048),
+    'snowy_plains': (-1408, -2048), 'cold_ocean': (-1152, -2048), 'ocean': (-256, -2048),
+    'birch_forest': (192, -1984), 'swamp': (-384, -2048),
+    'dark_forest': (-1664, -2048), 'warm_ocean': (-832, -2048),
+    'mushroom_fields': (-1088, -2048), 'meadow': (1024, -2048),
+    'flower_forest': (640, -1856), 'river': (-576, -2048), 'savanna': (-48, 16),
     'plains': (256, -2048), 'stony_peaks': (-1536, -1984),
 }
 
@@ -110,7 +114,7 @@ class DecoratedTerrainTests(unittest.TestCase):
         x, z = -31, 9
         self.assertEqual(g.biome_at(x, z), 'savanna')
         tree, = (row for row in g._trees(x, x, z, z) if row[:2] == (x, z))
-        _, _, ground, species, (trunk, _) = tree
+        _, _, ground, species, (trunk, _), _nest = tree
         self.assertEqual((species, trunk[-1]), ('acacia', (-2, 0)))
         y = ground + len(trunk)
         left, right = g.generate(-3, 0, e), g.generate(-2, 0, e)
@@ -131,8 +135,11 @@ class DecoratedTerrainTests(unittest.TestCase):
     def test_sparse_sample_cache_is_lazy_bounded_and_can_be_disabled(self):
         g = LandscapeGenerator(42, sample_cache_bytes=1024, sample_cache_entries=3)
         self.assertIsNone(g._samples)
-        self.assertEqual(g.get_block(0, -63, 0, self.encoder), g.geology['deepslate'])
+        self.assertEqual(g.get_block(0, -64, 0, self.encoder), g.materials['bedrock'])
         self.assertIsNone(g._samples)
+        # The next layer now blends bedrock with deepslate.
+        self.assertEqual(g.get_block(0, -63, 0, self.encoder), g.materials['bedrock'])
+        self.assertEqual(g.get_block(1, -63, 0, self.encoder), g.geology['deepslate'])
         self.world.generator = g
         with patch.object(LandscapeGenerator, 'generate', side_effect=AssertionError('unnecessary chunk')):
             for i in range(100):
@@ -168,6 +175,8 @@ class DecoratedTerrainTests(unittest.TestCase):
 
     def test_whole_column_biomes_are_shared_in_chunk_copies_and_edits_preserve_them(self):
         native = self.generator.generate(-40, -128, self.encoder)
+        # Make a controlled uniform section even when every layer contains veins.
+        native.fill_section(2, self.generator.geology['deepslate'])
         clone = copy.deepcopy(native)
         self.assertIs(clone.biomes, native.biomes)
         before = native.get_biome(0, 64, 0)
@@ -176,7 +185,8 @@ class DecoratedTerrainTests(unittest.TestCase):
         native.set_biome(0, 64, 0, self.encoder.biome_id)
         self.assertEqual(clone.get_biome(0, 64, 0), before)
         # Underground sections without veins stay scalar; sky stays implicit.
-        self.assertTrue(any(not section.bits for si, section in clone._sections.items() if 1 <= si <= 6))
+        self.assertEqual(clone._sections[2].bits, 0)
+        self.assertEqual(clone.get_block(2, -30, 2), self.generator.geology['deepslate'])
         self.assertTrue(all(si < 12 for si in clone._sections))
 
     def test_ore_faces_and_interiors_match_direct_queries_and_wire(self):
@@ -192,7 +202,7 @@ class DecoratedTerrainTests(unittest.TestCase):
                     for z in range(16):
                         value = chunk.get_block(x, y, z)
                         wx, wz = cx*16+x, z-16
-                        self.assertEqual(value, generator.get_block(wx, y, wz, encoder))
+                        self.assertEqual(value, generator.get_block(wx, y, wz, encoder), (wx, y, wz))
                         self.assertEqual(value, wire.get_block(x, y, z))
                         if value in ore_ids:
                             found.add(value)

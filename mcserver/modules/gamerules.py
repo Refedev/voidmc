@@ -12,7 +12,7 @@ from ..protocol.state import State
 IMPLEMENTED = (
     'advance_time', 'advance_weather', 'drowning_damage', 'fall_damage', 'fire_damage', 'freeze_damage',
     'fire_spread_radius_around_player',
-    'keep_inventory', 'lava_source_conversion', 'max_snow_accumulation_height', 'mob_drops', 'mob_griefing',
+    'keep_inventory', 'lava_source_conversion', 'locator_bar', 'max_snow_accumulation_height', 'mob_drops', 'mob_griefing',
     'natural_health_regeneration', 'players_sleeping_percentage', 'pvp', 'random_tick_speed', 'spawn_mobs',
     'spawn_monsters', 'water_source_conversion',
 )

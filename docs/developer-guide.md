@@ -2,72 +2,41 @@
 
 [VoidMC](../README.md) · [Oynanış](gameplay.md) · [Dünya](world.md)
 
-Kurulum ve temel API için [Hemen çalıştır](#hemen-çalıştır),
-[Kendi sunucunu yaz](#kendi-sunucunu-yaz) ve [Olaylar](#olaylar)
-bölümlerine bakın.
-
-Çekirdek protokolü, bağlantıyı, oyuncu oturumunu ve chunk aktarımını yönetir. Instance, generator ve modüller uygulama tarafından seçilir. Survival simülasyonu, mob, redstone veya otomatik bir oyun tick döngüsü çalıştırılmaz. Çalışma zamanı yalnızca Python standart kütüphanesini kullanır. Güncel geliştirme ve test hedefi Python 3.15’tir.
-
-Bu sürüm framework temelidir. Tam Minecraft davranışı veya Minestom'un API/performans eşdeğerliği iddia etmez. Ayrıntılar: [mimari hedefi](../ARCHITECTURE.md), [ölçüm yöntemi ve sonuçları](../BENCHMARK.md).
-
-Güncel dünya desteği on bir biyomlu hızlı araziyi, değiştirilebilir blok ve biyom
-deposunu ve isteğe bağlı fiziksel ışık ile heightmap üretimini içerir. Aşama notlarındaki eski
-test sayıları tarihseldir; en son doğrulama ve ölçüm kapsamı BENCHMARK.md'nin son
-bölümündedir. Seed 42'nin gölü, ağaçları ve yüzey ışığı gerçek 26.1 istemcisinde görüntülendi.
+[Kurulum](#hemen-çalıştır) · [Sunucu](#kendi-sunucunu-yaz) · [Olaylar](#olaylar) · [Modüller](#modül-yazma) · [Generator](#generator-yazma) · [Blok deposu](#blok-okuma-ve-değiştirme) · [Kaynak sınırları](#kaynak-sınırları)
 
 ## Hemen çalıştır
 
-```bash
-python run.py
-```
-
-Minecraft Java **26.1**, protokol **775**, adres `localhost:25565`. Chunk section başlığındaki `fluid count` alanı korunur. 19 Kasım'da kurulu vanilla 26.1 istemcisinde giriş, arazi, hotbar ve demo zombisi görüldü. Kıyıdaki yeni doğma noktası Python ve TCP ile doğrulandı. Su akışı ve survival etkileşimlerinin görsel kontrolü daha sonra yapılacak.
-
-Demo ve survival örneği, açılışta yakın çevrede su seviyesinin üstünde sağlam zemin ve iki blok boşluk arar. Seed 42'de oyuncu göl kıyısında başlar. `terrain.find_dry_spawn(instance.encoder, x, z, radius=64)` aynı aramayı uygulamaya sunar. Uygun sütun bulunamazsa `None` döner. Örnekler bu durumda `terrain.spawn()` konumunu kullanır.
-
-`run.py` örnek uygulamadır: süslü/hızlı araziyi, creative ve temel survival oynanışını, ortak envanteri, 2×2/çalışma masası crafting ve tarif kitabını, isteğe bağlı container ve furnace/blast furnace/smoker ekranlarını, eşya entity/toplama, sağlık/ölüm/respawn, yeme/içme, açlık/yenilenme, etkiler ve yakın dövüş modüllerini, saldırılabilir hedefleri, zombi fizik/takip/saldırı ve doğal doğma politikasını, su akışını, oyuncu görünürlüğünü/Tab listesini, sohbeti ve karşılama modülünü açıkça kurar. `Server()` bunları kendiliğinden kurmaz.
+Proje kökünde Python 3.15 veya üstüyle çalışın. Demo için ek paket kurulumu gerekmez.
 
 ```bash
-python run.py --seed 42
-python run.py --no-containers  # sandık/varil ve container ekranlarını kapat
-python run.py --no-items  # yerde eşya, atma ve toplama modülünü kapat
-python run.py --no-vitals  # sağlık/ölüm/respawn, XP ve yakın dövüşü kapat
-python run.py --no-experience  # XP kürelerini/fırın XP ödülünü kapat
-python run.py --gamemode 0 --keep-inventory  # ölünce envanteri ve deneyimi koru
-python run.py --no-death-drops  # ölümde eşya ve XP aktaran modülü kapat
-python run.py --no-food  # yeme/içme politikasını kapat
-python run.py --no-metabolism  # açlık tüketimi ve doğal yenilenmeyi kapat
-python run.py --no-player-motion  # oyuncu blok çarpışması/zemin/düşme politikasını kapat
-python run.py --no-enchantments  # Protection/Feather Falling zırh politikasını kapat
-python run.py --no-armor  # yeni canonical zırh indirimi/aşınması politikasını kapat
-python run.py --no-effects  # durum etkileri ve etki gerektiren yiyecek/içecekleri kapat
-python run.py --no-combat  # oyuncu ve entity yakın dövüşünü kapat
-python run.py --no-entities  # demo hedefini ve /spawn komutlarını kapat
-python run.py --no-entity-physics  # hedefi koruyup yaratık fiziğini kapat
-python run.py --no-ai  # zombi takip/saldırı ve ona bağlı doğal doğmayı kapat
-python run.py --no-spawning  # AI açıkken yalnız doğal doğmayı kapat
-python run.py --gamemode 0 --time 18000  # donuk gece, survival, doğal zombi doğması
-python run.py --real-time  # istemci ve sunucuda birlikte ilerleyen saat
-python run.py --no-fluids  # su ve lav akışını kapat
-python run.py --no-lava    # yalnız su akışını çalıştır
-python run.py --gamemode 0  # boş survival envanteri, süreli kırma/loot ve eşya tüketimi
-python run.py --no-survival  # envanteri koruyup survival blok davranışını kapat
-python run.py --no-crafting  # player/workbench crafting modülünü kapat
-python run.py --no-processing  # furnace/blast furnace/smoker modülünü kapat
-python run.py --no-inventory  # envanter ve ona bağlı creative/survival/crafting/eşya/container modüllerini kapat
-python run.py --world platform --no-creative --no-visibility  # önceki küçük platform demosu
-python run.py --world empty --no-creative
+python run.py --host 127.0.0.1
 ```
+
+Minecraft Java 26.1 ile `localhost:25565` adresine bağlanın. Terminalde `Ctrl+C` ile durdurabilirsiniz. Demo çevrimdışı çalışır. Komut satırından ayar dosyası olmadan başlatıldığında yerel oyuncuya otomatik yönetici yetkisi verilebilir. Bunu kapatmak için `--no-auto-op-local` kullanın.
+
+### Ayarları dosyada tutma
 
 ```bash
-python run.py --no-platform --no-chat --no-welcome
-python run.py --view-distance 8 --batch-size 8
-python run.py --chunk-cache-kib 0 --frame-cache-kib 0
-python run.py --log-level DEBUG --log-dir logs --file-log-level TRACE
-python run.py --help
+python run.py --init-config voidmc.toml
+python run.py --config voidmc.toml --host 127.0.0.1
 ```
 
-Varsayılan görüş mesafesi 4 chunk'tır: başlangıçta 81 chunk. Eski 8 chunk ayarı 289 chunk gönderiyordu. Birebir karşılaştırma için `--view-distance 8` kullanın.
+İlk komut yeni bir dosya oluşturur ve mevcut dosyanın üzerine yazmaz.
+İkinci komut dosyayı okur. Açıkça verilen komut satırı ayarları önceliklidir.
+Dosya adı tek başına otomatik yüklemeyi etkinleştirmez.
+
+| Amaç | Komuta eklenecek seçenek |
+| --- | --- |
+| Survival ve gece başlangıcı | `--gamemode 0 --time 18000` |
+| Saati ilerletmek | `--real-time` |
+| Dünya ve oyuncu kayıtlarını açmak | `--save-dir world-data` |
+| Başlangıca yakın örnek portallar kurmak | `--demo-portals` |
+| Sade bir platform denemek | `--world platform --no-nether --no-end` |
+| Üretim yükünü azaltmak | `--view-distance 4 --no-structures` |
+| Ayrıntılı tanılama | `--log-level DEBUG --log-dir logs` |
+
+Tüm seçenekleri `python run.py --help` ile listeleyin.
+Varsayılan görüş üst sınırı 8 chunk’tır. İstemci ayarı da en az 8 ise başlangıç alanı 17 × 17 olur. Yarıçap 4 ile bu alan 9 × 9 olur.
 
 ## Kendi sunucunu yaz
 
@@ -76,7 +45,7 @@ import asyncio
 from mcserver import Server, ServerConfig, PlatformGenerator
 from mcserver.modules.chat import ChatModule
 
-server = Server(ServerConfig(view_distance=4))
+server = Server(ServerConfig(host="127.0.0.1", view_distance=4))
 lobby = server.create_instance("lobby", PlatformGenerator(radius=8))
 server.default_instance = lobby
 server.install(ChatModule())  # isteğe bağlı
@@ -167,7 +136,7 @@ class MyGenerator:
 
 İsteğe bağlı `get_block(x, y, z, encoder)` generator metodu dünya koordinatında `generate()` ile aynı state'i döndürmelidir. Düzenlenmiş veya önbelleğe alınmış görüntü varsa bu metot kullanılmaz. `EmptyGenerator`, `PlatformGenerator` ve `LandscapeGenerator` bu yolu sağlar: birkaç blok sorgusu için bütün chunk üretilmez. Native blok okuması da ağda gönderim gerekene kadar section kodlamaz. Generator ayarını değiştirince eski görüntüler için `invalidate()` çağrılmalıdır.
 
-Generator event loop üzerinde senkron çalışır; pahalı CPU/disk işi önceden hazırlanmalıdır. Yeni thread, task veya global tick eklenmez. Bir generator çıktısı ilk düzenlemede chunk düzeyinde kopyalanır; başka chunk/instance'a ait şablon değiştirilmez.
+Özel generator’ın senkron çağrısı olay döngüsünde çalışabilir. Ağır hesapları ve disk okumalarını önceden hazırlayın. Yerleşik üreticiler toplu aktarımlarda [işçi havuzlarını](../ARCHITECTURE.md#kaynak-kullanımı) kullanabilir. Bir generator çıktısı ilk düzenlemede chunk düzeyinde kopyalanır; başka chunk/instance'a ait şablon değiştirilmez.
 
 ## Blok okuma ve değiştirme
 
@@ -203,17 +172,42 @@ Encoder ağda tek değer, 4–8 bit yerel palette ve 256'dan çok state için 15
 
 Eski `encoder.encode_blocks(blocks, fluid_counts=...)` yardımcısı korunur. Legacy `bytes` içindeki biyomlar ve sıvı toplamları taşınır. Yalnızca toplam sıvı sayısını içeren legacy **ıslak section** üzerinde tek blok düzenlemesi `ValueError` verir: sıvının konumu bilinmediğinden sayı tahmin edilmez. Böyle generator'lar per-block `fluid` bilgili `ChunkBlocks` çıktısına geçirilmelidir. Kuru section'lar düzenlenebilir.
 
+## Oyun sırasında görüş ve simülasyon
+
+Açık sunucuda sınırları değiştirmek için iki asenkron metodu kullanın.
+
+```python
+await server.set_view_distance(8)
+await server.set_simulation_distance(4)
+```
+
+Sunucu görüş sınırını tüm oyunculara bildirir. Görüş ayarı 5 olan oyuncu
+bu örnekte 5 chunk yarıçapında veri alır. Ayarını 12'ye yükseltirse
+yarıçap 8 olur. Bir grup yoldayken oyuncu görüşünü daraltırsa sunucu
+önce o grubun onayını bekler. Sonra görünümden çıkan chunk'ları kaldırır.
+
+Kendi modülünüzde `ServerDistancesChangedEvent` olayına abone
+olabilirsiniz. `event.active_radius` iki sunucu sınırının küçüğüdür.
+Oyuncunun bir chunk'ı aldığını ayrıca `player.has_chunk(cx, cz)`
+ile kontrol edin. Yalnızca oyuncunun kişisel ayarı değiştiğinde
+`PlayerSettingsEvent` yayımlanır. Huni, doğal büyüme, yağış ve yıldırım
+modülleri sunucu mesafeleri değiştiğinde zamanlamalarını yeniler.
+
 ## Kaynak sınırları
 
 | Ayar | Varsayılan | Kapsam |
 | --- | --- | --- |
-| `view_distance` | 4 | Oyuncuya gönderilecek görüş alanı; 2–32 |
+| `view_distance` | 8 | Görüş yarıçapı üst sınırı (2–32 chunk) |
+| `simulation_distance` | 5 | Simülasyon yarıçapı (1–32 chunk) |
+| `worker_cores` | 4 | `--cores 1` ile tüm özel işçi havuzları kapanır |
+| `chunk_workers` / `network_workers` / `physics_workers` | 2 / 1 / 1 | Chunk ve ışık, sıkıştırma, fizik |
+| `chunk_prefetch_batches` | 2 | Gönderilecek grubun önünde hazırlanan ek grup sayısı (0–8) |
 | `chunk_batch_size` | 16 | Bir defada gönderilen chunk sayısı; sonraki grup için istemci onayı beklenir |
 | `block_store_chunks` | 1024 | Instance başına düzenlenmiş chunk üst sınırı; veri atılmaz, aşım hata verir |
-| `chunk_cache_bytes` | 128 KiB | Her instance'ın kodlanmış veri + native blok görüntüsü önbelleği |
-| `chunk_cache_entries` | 128 | Aynı önbelleğin giriş sayısı üst sınırı |
-| `frame_cache_bytes` | 256 KiB | Sunucu genelindeki ortak chunk paket çerçeveleri; anahtarda tutulan veri de bütçeye dahil edilir |
-| `frame_cache_entries` | 128 | Aynı çerçeve önbelleğinin giriş sayısı üst sınırı |
+| `chunk_cache_bytes` | 16 MiB | Her instance'ın kodlanmış veri + native blok görüntüsü önbelleği |
+| `chunk_cache_entries` | 1024 | Aynı önbelleğin giriş sayısı üst sınırı |
+| `frame_cache_bytes` | 16 MiB | Sunucu genelindeki ortak chunk paket çerçeveleri; anahtarda tutulan veri de bütçeye dahil edilir |
+| `frame_cache_entries` | 1024 | Aynı çerçeve önbelleğinin giriş sayısı üst sınırı |
 | `compression_level` | 1 | Daha az CPU karşılığında daha büyük sıkıştırılmış çıktı olabilir |
 | `write_timeout` | 10 saniye | Yavaş istemciye yazarken bekleme sınırı |
 | `log_dir` | `None` | Varsayılan dosya log'u yok |
@@ -225,6 +219,7 @@ Byte bütçesi toplam işlem RAM sınırı değildir. Python nesneleri, socket b
 ```bash
 python -m unittest discover -s tests -v
 python tools/benchmark_memory.py --count 1000 --radius 8
+python -m tools.benchmark_view_plans
 python tools/benchmark_redstone_dust.py
 python tools/benchmark_signs.py
 python tools/benchmark_double_chests.py
@@ -238,6 +233,8 @@ python tools/fake_client.py
 
 Fake client demo sohbetini bekler; `--no-chat` ile bu testin sohbet kısmı geçmez. Görüş alanı, batch ACK, compression açık/kapalı, instance sohbet izolasyonu, hareket iptali, kapanış temizliği, cache sınırları, fluid count ve ham paket hook'ları test edilir.
 
-## Mevcut sınır
+## Kaydedilen dünyalar ve uyumluluk
 
-Bu sürümde creative envanter, yaygın placement ve blok kullanım kuralları isteğe bağlı modülle bulunur. Oyuncu görünürlüğü ve instance içi Tab listesi de ayrı modülle bulunur. Tam survival simülasyonu, tam item bileşenleri, canlı instance değiştirme, disk üzerinde dünya kaydı, vanilla fizik ve Mojang online-mode doğrulaması henüz yoktur. Birden fazla instance giriş sırasında seçilebilir; oyuncu grupları ve modül sohbetleri ayrıdır. Paket tabloları 26.1 içindir; sadece sürüm adını değiştirerek farklı protokoller desteklenmez.
+Demo kayıt dizini belirtilmedikçe bellekte çalışır. `--save-dir` ile açılan [kayıt modülü](../mcserver/modules/persistence.py) düzenlenen chunk’ları ve desteklenen oyuncu verilerini saklar. Yeniden açarken aynı seed ve dünya ayarlarını kullanın. Yeni sürüm denemeden önce dizini yedekleyin.
+
+Oyuncular [dünyalar arasında aktarılabilir](gameplay.md#dünyalar-arası-geçiş-ve-nether-portalı). Hedef protokol 775’tir. [Desteklenen davranışları ve eksikleri inceleyin](../GAMEPLAY_ROADMAP.md).

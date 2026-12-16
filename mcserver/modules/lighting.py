@@ -234,7 +234,7 @@ class LightingModule:
 
     async def chunks(self, instance, coords):
         """Build a batch of lit chunks, using multi-core workers for unmodified halos."""
-        coord_list = list(coords)
+        coord_list = [(cx, cz) for cx, cz in coords]
         if not coord_list:
             return []
         for cx, cz in coord_list:
@@ -245,6 +245,19 @@ class LightingModule:
         if self.worker_error is not None:
             raise RuntimeError('lighting worker stopped; inspect worker_error and call resume()') from self.worker_error
 
+        # A cached chunk can be edited while a neighbour is still building.
+        # Refresh once on concurrent edits, including changes in its light halo.
+        revision = instance._edit_revision
+        packets = await self._build_batch(instance, coord_list)
+        if revision != instance._edit_revision:
+            refreshed = {}
+            for pos in coord_list:
+                if pos not in refreshed:
+                    refreshed[pos] = await self.chunk(instance, *pos)
+            return [refreshed[pos] for pos in coord_list]
+        return packets
+
+    async def _build_batch(self, instance, coord_list):
         workers = self.server.workers
         spec = None
         if workers.chunk_enabled:
