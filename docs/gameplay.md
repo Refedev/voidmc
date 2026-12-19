@@ -11,7 +11,7 @@ Bu rehberdeki örnekler `server` ve `instance` nesnelerinin hazır olduğunu var
 | Eşyalar | [Depolar](#container-ekranları-ve-ortak-depolar) · [Crafting](#oyuncu-crafting-alanı-ve-çalışma-masası) · [Fırın](#fırın-yüksek-fırın-ve-tütsüleyici) · [XP](#xp-küreleri-ve-fırın-ödülleri) |
 | Hayatta kalma | [Sağlık ve ölüm](#sağlık-ölüm-yeniden-doğma-ve-yakın-dövüş) · [Uyku](#yatak-uyku-ve-doğma-noktası) · [Çapa](#yeniden-doğma-çapası) · [Balıkçılık](#balık-avlama) |
 | Mekanizmalar | [Redstone](#temel-redstone) · [Piston](#piston) · [Huni](#huni) · [TNT](#tnt) |
-| Canlılar | [Çiftlik hayvanları](#doğal-çiftlik-hayvanları) · [Düşmanlar](#doğal-düşman-doğması-ışık-sorgusu-ve-dünya-saati) · [Savaş](#ateş-savunma-ve-saldırı) |
+| Canlılar | [Çiftlik hayvanları](#doğal-çiftlik-hayvanları) · [Arılar](#arılar-ve-bal-hasadı) · [Düşmanlar](#doğal-düşman-doğması-ışık-sorgusu-ve-dünya-saati) · [Savaş](#ateş-savunma-ve-saldırı) |
 | Yolculuk | [Nether](#dünyalar-arası-geçiş-ve-nether-portalı) · [Ender Gözü](#ender-gözü) · [End portalı](#end-portalı) · [Geçitler](#end-geçitleri) · [Araçlar](#tekne-sal-ve-vagonlar) |
 
 ## Creative oynanış ve hızlı dünya
@@ -144,6 +144,7 @@ async def show_menu(player):
 - Pencere ID'si ve state kontrol edilir; gecikmiş eski click/close yeni ekranı değiştiremez. Await edilen hook sonrası slotlar, cursor ve revision yeniden karşılaştırılır. Yarışta kaybeden işlem düzeltilir; iki oyuncu aynı stack'i çoğaltamaz.
 - Aynı depoyu açan oyunculara güncel içerik gider. İzleyici başına bir kilit open/content/close sırasını korur; yavaş izleyici yazma sınırında kapatılır. Ayrı arka plan kuyruğu yoktur.
 - Normal, tuzaklı ve bakır sandıklar tekli veya çift açılır. Çift sandık iki yarıdan da aynı 54 yuvayı gösterir. Yakındaki oyuncular kapak hareketini ve sesini alır. Üstü iletken blokla kapanmış bir yarı tüm çiftin açılmasını engeller. Elinde eşya olan oyuncu çömelerek yerleştirmeye devam edebilir.
+- Gemi enkazının harita sandığı bir pusula ve bölge haritası içerir. Harita elde tutulduğunda oyuncunun gördüğü, bellekte hazır olan chunk’lar çizilir. Özel eşya modülü kapalıysa veya harita sınırına ulaşılmışsa sandıktan boş harita çıkar. [Enkaz testi](../tests/test_shipwreck_maps.py)
 - Ender Sandığı oyuncunun UUID'sine bağlı 27 kişisel yuva açar. Oyuncu aynı sunucunun başka bir instance'ına yeniden bağlandığında aynı eşyaları görür. Sandık kırıldığında kişisel yuvalar korunur. Normal kazmayla 8 obsidyen, İpeksi Dokunuş ile sandığın kendisi düşer.
 - Tuzaklı sandık, RedstoneModule de kuruluysa menüyü açan oyuncu sayısı kadar güç verir. Güç 15 ile sınırlıdır. Çift sandıkta iki yarı da aynı gücü verir. Barrel `open` durumu ilk ve son izleyiciyle güncellenir.
 - Sandığın konumu, erişilebilirliği ve onaylanmış chunk görünümü denetlenir. Birleşme veya ayrılma açık pencereleri kapatır. Bir yarı kırıldığında kalan yarı kendi 27 yuvasını korur.
@@ -234,6 +235,9 @@ async def hit(player):
 
 - `get(player)` küçük slotted sağlık durumunu verir; değişiklikler doğrulanan async API'lerle yapılmalıdır. `status(player)` visibility için `(health, dead)` sağlar. Varsayılan can 20, yiyecek 20, doygunluk 5, deneyim 0'dır. `set_max_health` hedef sürüm attribute ID'siyle kalp göstergesini de günceller. `set_food`/`set_experience` yalnızca açık durum değişikliğidir; otomatik açlık, yenilenme, XP kazanımı/orb veya yiyecek tüketimi eklenmedi.
 - `PlayerDamageEvent.amount` ve `PlayerHealEvent.amount` değiştirilebilir/iptal edilebilir. Hasar kaynağının diğer alanları bilgi amaçlıdır. Hasar türü ID'si istemciye gerçekten gönderilen registry sırasından bulunur; sabit 34 gibi sayılar runtime'a yazılmaz. Varsayılan 0,5 saniyelik hasar aralığında yalnızca daha büyük vuruşun farkı uygulanır; süre monotonic karşılaştırmadır, timer açılmaz.
+- `vitals.get(player).in_combat` oyuncunun savaşta olup olmadığını gösterir. Bir oyuncu veya canlı ilk kez can kaybına yol açtığında yalnızca hasar alan istemciye `EnterCombatEvent` gider. Mermilerde saldırgan olarak sahibini, `direct` olarak mermiyi verin. İptal edilen, engellenen veya tümü emilen hasar süreyi etkilemez.
+- Savaş sırasında çevreden gelen hasar da son hasar zamanını yeniler. 26.1’deki `CombatTracker` gibi, yeni hasardan önce ve oyuncunun her 20 tick sınırında geçen süre kontrol edilir. Son can kaybının üzerinden 300 tick’ten fazla geçtiğinde `EndCombatEvent` ilk vuruştan beri geçen tick sayısını taşır. Ölümde bu paket ölüm ekranı paketinin ardından gelir. Totem oyuncuyu kurtarırsa savaş sürer.
+- Süreler oyuncunun katılımından veya yeniden doğmasından itibaren saniyede 20 tick üzerinden hesaplanır. Bekleyen en fazla 16.384 savaş için tek ortak kuyruk kullanılır. Sınır dolduğunda hasar uygulanır, yeni süre takibi açılmaz. Özel bir saatle test için `VitalsModule(clock=clock, auto_combat=False)` kurup `await vitals.tick_combat()` ile her çağrıda en fazla 16 zaman aşımını işleyebilirsiniz.
 - Commit edilmiş ölüm `PlayerDeathEvent` ile bildirilir; `message` ölüm ekranı yazısını değiştirebilir. Sağlık/ölüm metadata'sı, hasar/yön animasyonu ve entity status; visibility servisiyle yalnızca gerçekten spawn edilmiş aynı-instance izleyicilere gider. Visibility kurarken `health=vitals.status` verilmelidir. Sağlık sahibi kendi HUD paketlerini visibility olmadan da alır.
 - Ölümde hareket, saldırı, blok ve envanter eylemleri ile toplama durur. Taşıma ACK, keep-alive ve sohbet akışı sürer. Sağlık modülü tek başına envanteri ve XP'yi korur. Demo, aşağıdaki ölüm politikasını da kurar.
 - İstemcinin `ClientCommand.perform_respawn` isteği ve `vitals.respawn` aynı yolu kullanır. `respawn` kabul bilgisini döndürür. Oyuncu başına en fazla bir geçici görev mevcut chunk grubunun ACK’ini bekler. Ardından `Respawn` gönderilir ve hedef dünya yüklenmeye başlar. `PlayerRespawnEvent` hedef instance’ı, konumu ve bakış yönünü seçebilir veya işlemi iptal edebilir. `PlayerRespawnedEvent` taşıma sıfırlaması sonrasında, normal chunk onaylarından bağımsız gelir.
@@ -331,12 +335,36 @@ Demo crafting'i açıkça kurar; `--no-crafting` kapatır. `Server()` kendiliği
 - Player inventory slot 0 readonly sonuç; 1–4 malzemelerdir. Çalışma masasında slot 0 sonuç, 1–9 malzeme, 10–45 player main/hotbar alanıdır; offhand F swap için yalnızca içeride bir hidden slot vardır. İşlem açılan ekranın ID/state'sine bağlıdır. İstemcinin result/hash tahmini kaynak değildir.
 - Sol/sağ sonuç alma bir tarif çıktısını tam alır. Shift en fazla 64 tarif uygular ve envanter yerinde durur; hotbar/offhand aktarımı, Q/Ctrl-Q, normal input drag/transfer ve creative-only middle clone işlenir. Sonuç slotuna item konmaz; double-click/drag ile preview alınamaz. Malzeme tüketimi, normal kap/bottle remainder'ları, çıktı ve gerekirse item rezervasyonu aynı senkron commit'te uygulanır. Drop miktarları stack limitine göre birleştirilir ve en fazla 128 stack'tir.
 - `CraftEvent` yalnızca gerçek üretimden önce abonelik varsa ayrılır. `recipe` display ID'si, `result` tek tarifin çıktısı, `crafts` tekrar sayısı ve `window` bilgidir; sonuç/miktar yeniden yazma desteklenmez. `cancelled=True` bütün işlemi korur. Await sırasında yaşam, inventory, grid, game mode, instance, anchor veya ekran sahibi değişmişse eski plan yazılmaz.
-- Hedef sürümün yeni recipe-book/display formatı kullanılır; normal Slot ile ItemStackTemplate alan sırası karıştırılmaz. Kurulum politikası 1030 normal tarifi oyuncuya açık sunar; advancement keşif sistemi değildir. Book üzerinden tek/çoklu autofill ve eksik malzeme ghost cevabı vardır. Autofill sadece varsayılan bileşenli stack'leri kullanır; özel/damaged item'lar elle kullanılabilir. Crafting/furnace/blast/smoker open/filter tercihi izlenir; highlight yokken seen bildirimi state ayırmaz. Processing/stonecutter property listeleri boş gönderilir; o ekranlar bu modülün parçası değildir.
+- Tarif kitabı tek seferde bir veya mümkün olan en fazla sayıda üretim için malzemeleri yerleştirebilir. Eksik malzemeler ekranda soluk görünür. Otomatik yerleştirme yalnızca varsayılan bileşenli eşya yığınlarını kullanır. Özel eşyalar elle yerleştirilebilir.
 - Bir module/provider için tek crafting servisi vardır. Container ve crafting aynı window counter/owner sözleşmesini kullanır; farklı ekranlarda gecikmiş eski click/close etkisiz kalır. 3×3 girdiler oturuma özeldir; aynı masayı açan oyuncular ayrı grid kullanır. Erişim kaybı, anchor kırılması, ölüm/respawn, leave ve kaldırma ekranı kapatır. Player 2×2 girdileri başka bir menü açılırken geri verilir.
 - Kapanışta girdiler gerçek eşyalardır, sonuç yalnızca preview'dır. Dönüşler önce canonical provider'a aktarılır; sığmayan ve drop edilemeyenler en fazla 16 stack'lik `inventory.pending_items(player)` alanında tutulur. Yer açan inventory değişikliği dönüşü yeniden dener; `await inventory.flush_returns(player)` elle de çağrılabilir. Pending varken yeni çalışma masası açılmaz. Bu alan disk kaydı değildir; diğer player inventory gibi oturum/provider ömrüne bağlıdır. Açık ekranlar `max_screens` ile sınırlıdır (0–4096); bekleyen açılışlar da bütçeye dahildir.
 - Crafting boşta tick/task açmaz. World position/view/block abonelikleri yalnızca açık 3×3 ekran varken vardır; UI kilitleri kullanım dışında WeakValueDictionary'den bırakılır. Paket yazıları 0.25 s ile sınırlıdır; modül kaldırırken en fazla 16 geçici player temizliği vardır. Kendi book yazısı içinden kaldırma bağlantıyı kapatarak yarım client UI ve kilit döngüsünü önler.
 
-Çiçekli güveç çıktılarındaki `minecraft:suspicious_stew_effects` 26.1 ID/duration biçimiyle korunur; etki/yiyecek simülasyonu bu bileşeni saklamakla uygulanmış olmaz. Banner/book/map cloning, transmute/dye, firework, repair, pot/imbue, smithing ve cooking/stonecutting gibi özel tipler bu ilk crafting diliminde yoktur. Dışarıda kalan tiplerin adetleri `mcserver/data/crafting.json` içindedir; normal tarif gibi yanlış çıktı üretmezler. XP/stat/advancement ve oyuncuya göre tarif keşfi de sonraki işlerdir. Gerçek Minecraft GUI görsel kontrolü bekler.
+Çiçekli güveç çıktılarındaki `minecraft:suspicious_stew_effects` 26.1 ID/duration biçimiyle korunur; etki/yiyecek simülasyonu bu bileşeni saklamakla uygulanmış olmaz. Banner/book/map cloning, transmute/dye, firework, repair, pot/imbue, smithing ve cooking/stonecutting gibi özel tipler bu ilk crafting diliminde yoktur. Dışarıda kalan tiplerin adetleri `mcserver/data/crafting.json` içindedir; normal tarif gibi yanlış çıktı üretmezler. Gerçek Minecraft istemcisinde görsel kontrol bekliyor.
+
+### Oyuncuya özel tarif kitabı
+
+Üretim ve pişirme aynı kitabı paylaşır. Varsayılan olarak kurulu modüllerin bütün tarifleri açıktır.
+Örneğin bir eğitim oyununda oyuncunun ilk aşamada yalnızca meşe tahta tarifini görmesi için şu kodu oyuncu katıldıktan sonra çalıştırabilirsiniz.
+
+```python
+book = crafting.book
+await book.take(player, "*")
+await book.give(player, "minecraft:oak_planks")
+assert book.knows(player, "oak_planks")
+```
+
+`give` ve `take` değişen tarif sayısını döndürür. Tekrar edilen işlem sıfır döndürür ve paket göndermez.
+Kapalı tarifler kitap üzerinden yerleştirilemez. Oyuncu malzemeleri elle dizebilir.
+Yeni açılan tarif, istemci görüldüğünü bildirene kadar vurgulanır. Açılır bildirim gönderilmez.
+
+Demo sunucusunda `voidmc.command.recipe` yetkisi veya 2. seviye operatör izniyle
+`/recipe take @s oak_planks` ve `/recipe give @s *` kullanılabilir.
+Özel kurulumda `CommandModule`, `inventory` adıyla sunulan envanter hizmetine erişmelidir.
+
+Tarifler oturum boyunca geçerlidir. Oyuncu ayrıldığında kitap tercihleri ve tarife özel değişiklikler temizlenir.
+Otomatik keşif ve diske kayıt henüz yoktur. Sunucu değişen tarifleri en fazla 64 kayıtlık gruplar halinde yollar.
+Varsayılan kitap için oyuncu başına tarif listesi veya arka plan görevi oluşturulmaz.
 
 Kaynaklar: [26.1 paket/item/effect verileri](https://github.com/PrismarineJS/minecraft-data/tree/master/data/pc/26.1), [26.1-data tarifleri](https://github.com/misode/mcmeta/tree/26.1-data/data/minecraft/recipe), [sabitlenmiş Minestom recipe kodu](https://github.com/Minestom/Minestom/tree/0b55f3c1759dcbb5bbcec01a0a3354dd0938b379/src/main/java/net/minestom/server/recipe). Kaynak hash'leri crafting.json ve bağımsız wire fixture'ında saklanır. `tools/build_crafting_data.py` protocol/blocks/items JSON, tags.json, crafting-reference/recipes/effects/source ve container-reference/InventoryType.java yerel referanslarıyla veriyi derler; `build_crafting_fixtures.py` projeyi import etmeden byte örnekleri üretir. Runtime Java/Node/ağ bağımlılığı yoktur.
 
@@ -556,9 +584,9 @@ uygulanır. Aynı girdi stack'ine ekleme ilerlemeyi korur. Yanma bloktaki `lit`
 state'ine, dört ekran göstergesi de native property paketine bağlanır.
 
 Crafting ve pişirme, envanter sağlayıcısında tek sıralı tarif kitabını paylaşır.
-Birlikte 1137 display, yalnız pişirmede 107 display yayınlanır; her iki politikada
-da seçilen bütün tarifler açıktır, advancement keşfi uygulanmaz. Modül kaldırma
-kalan kitabı yeniden kurar ve ekran tercihlerini korur. Sonradan kurulum sonrası
+Birlikte 1.137, yalnız pişirmede 107 tarif sunulur. [Oyuncuya özel tarif kitabı](#oyuncuya-özel-tarif-kitabı)
+`processing.book` üzerinden de yönetilebilir. Bir modül kaldırıldığında diğerinin
+tarif erişimleri ve oyuncunun ekran tercihleri korunur. Sonradan kurulum sonrası
 `await processing.refresh()` bağlı oyuncuların kitabını günceller.
 Tarif seçimi input/output'u envantere geri taşır, fuel/cursor/offhand'i korur.
 Taşacak dönüş şu an atomik reddedilir; native taşma drop'u henüz bağlı değildir.
@@ -1081,6 +1109,28 @@ Varsayılan sınırlar dünya başına 10 ilgili hayvan, bileşen genelinde 16 o
 
 Bu sürüm sınırlı yüzey araması ve sabit nüfus bütçesi kullanır. Vanilla'nın chunk ticket'larıyla ölçeklenen nüfus hesabı, dünya üretimindeki sürüler ve doğal doğmada yavru olasılığı sonraki işlerdir.
 
+## Arılar ve bal hasadı
+
+`WildlifeSpawningModule` doğal yuva konumlarında mevcut bloğu ve girişin
+açık olup olmadığını kontrol eder. Arılar girişin önündeki boş hücrelerde
+doğar. Grup başına en fazla üç arı, dünya başına kara hayvanı sınırının
+üzerinde en fazla sekiz ek canlı için yer ayrılır. Kırılan bir yuva ilk
+ziyarette arı üretmez. Bu sistem yuva içindeki arıları ayrı ayrı saklamaz.
+
+`MechanismsModule` ile bal seviyesi 5 olan bir arı yuvası veya kovanı iki
+elden biriyle ya da dispenser üzerinden hasat edebilirsiniz.
+
+| Araç | Sonuç |
+| --- | --- |
+| Cam şişe | Son şişe kullanıldığı elde bal şişesine dönüşür. Yığında başka şişe varsa ürün envantere girer. Yer kalmadığında yere düşer. |
+| Makas | Üç petek düşer. Creative dışında makasın dayanıklılığına Kırılmazlık uygulanır. |
+
+Oyuncu hasadında yere düşecek ürünler `ItemDropEvent` üzerinden hazırlanır.
+İşlem iptal edilirse veya ürün için yer ayrılamazsa bal ve araç korunur.
+Yakındaki arıların tepki vermesi için canlı ve davranış modülleri gerekir.
+Kamp ateşinin dumanı kontrol edilirken ilk beş blok taranır. Duman yolunu
+bir blok keserse hemen altındaki yanan kamp ateşi de hesaba katılır.
+
 ## Sağma, kırkma ve koyun durumu
 
 `AnimalProductsModule(inventory, entities)` yetişkin inek ve mantar ineğine boş kovayla sağ tıklamayı süt kovasına dönüştürür. Mantar ineğine kaseyle tıklamak mantar çorbası verir. İki el desteklenir. Survival bir boş kap tüketir; dolu eşya önce ele veya envantere yerleşir, taşan eşya mevcut drop sağlayıcısıyla hazırlanır. Kapasite ayrılamazsa işlem kaynak tüketmez. Creative boş kabı korur ve elde olmayan ürünü envantere bir kez ekler; dolu envanterde ürün düşürmez.
@@ -1525,9 +1575,26 @@ entity-entity collision, düşme hasarı, effect/gravity attribute ve AI gerekir
 Dimension altından çıkan gövde kaldırılır; native void hasarı değildir.
 Yeni GUI kontrolü yapılmadı.
 
-Kara fiziği son doğrulaması: asıl kaynakta 617 test 57.450s; 111 codec/257 tablo girdisi. Ölçüm kapsamı BENCHMARK.md içinde; yeni GUI ve geniş hedef sürer.
-
 ## Doğal düşman doğması, ışık sorgusu ve dünya saati
+
+Gece açık arazide denemek için demoyu şu ayarlarla başlatın.
+
+```bash
+python run.py --host 127.0.0.1 --seed 42 --gamemode 0 --time 18000
+```
+
+Varsayılan demo Creative modunda, saat 6000’de açılır. Overworld’de
+doğal düşmanlar için Survival veya Adventure oyuncusu gerekir.
+Creative’den `/gamemode survival` ile geçince oyuncunun hareket etmesini
+beklemeden doğma kontrolleri başlar. Başlangıçtaki örnek zombi ayrı olarak
+oluşturulur. Mağaralar da aday olduğu için oyuncu yüzeyde hemen düşman
+görmeyebilir.
+
+[Demo TCP testi](../tests/test_spawning_tcp.py) oyuncu hareket etmeden
+oyun kipini değiştirir, savanda doğal zombi paketini ve ardından kıyıda
+[su kovasının akışını](#saldırılabilir-entity-ve-su-akışı) kontrol eder.
+Testte sütun seçimi ve ışık çekilişi sabittir. Normal oyunda bu seçimler
+rastgeledir.
 
 ```python
 from mcserver.modules.spawning import ZombieSpawningModule
@@ -1540,18 +1607,22 @@ await instance.set_time(18000, rate=0.)
 sky, block = await lighting.levels(instance, 30, 64, 0)
 ```
 
-Politika her desteklenen türün Java 26.1 biyom ağırlığını kullanır. Zemin ve
-boşluk kuralları, çarpışma, sky/block
-ışığı, gönderilen dimension karanlık sınırları ve 26.1 gün çizelgesi kullanılır.
-Oyuncuya uzaklık >24 ve ≤128 blok; dünya spawn merkezinin 24 blok çevresi
-dışlanır. Y, kolonun tüm min_y..WORLD_SURFACE+1 aralığından seçilir; mağaralar
-sırf yüzey olmadığı için atlanmaz. Yalnız ACK'li görüşte aday aranır.
+`ZombieSpawningModule` zombi, iskelet ve creeper için 26.1 biyom
+ağırlıklarını kullanır. En yakın oyuncu 24 bloktan uzakta ve en fazla
+128 blok mesafede olmalıdır. Dünya doğma noktasının 24 blok çevresi
+dışlanır. Aday yüksekliği, dünya tabanından en üst dolu bloğun hemen
+üstüne kadar seçilir. İstemcinin onaylamadığı chunk’lar atlanır.
 
-Çıplak framework'e eklenmez. Demo açıkça kurar; `--no-spawning`, `--no-ai`,
-`--no-vitals`, `--no-entity-physics` veya `--no-lighting` ile kapanır. Varsayılan
-dünya saati 6000 ve donuktur. Açık gökyüzünde gündüz düşman doğması için
-gerekli karanlık oluşmaz. Seçim rastlantısaldır ve desteklenmeyen türler
-atlanır. Java'nın chunk bileti, grup doğması ve ekipman seçim sistemi ayrıdır.
+`WildlifeSpawningModule` içindeki ek Overworld düşmanları da boyutun
+ışık sınırlarını ve aynı gece kararmasını kullanır. Gök gürültülü havada
+gökyüzü ışığından 10 çıkarılır. Işık önbellekte yoksa modül hesaplamayı
+bekler. Beklerken dünya değişirse o aday iptal edilir. Işık modülü
+kapalıysa bu düşmanlar için doğal doğma denemesi yapılmaz.
+
+Demo `--no-spawning` ile doğal doğmayı kapatır. `--no-ai`, `--no-vitals`,
+`--no-entity-physics` veya `--no-lighting` ile `ZombieSpawningModule`
+kurulmaz. Java’nın tüm grup oluşturma, ekipman ve chunk yükleme kuralları
+henüz uygulanmamıştır.
 
 Varsayılan üst sınırlar doğal olarak oluşturulan 8 varlık, instance başına
 manuel oluşturulanlar dahil aynı türlerden 8 yaşayan varlık, 4 bekleyen

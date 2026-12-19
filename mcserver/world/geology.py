@@ -231,6 +231,12 @@ def state_at(generator, x, y, z, encoder):
     return generator.materials['stone']
 
 
+# Byte translation tables for a 16x16 layer of generator palette indices.
+_ROCK_ONLY = bytes((4,)) + bytes(255)
+_SLATE_BITS = tuple(bytes(4 if (h & 7) >= ly else 0 for h in range(256)) for ly in range(8))
+_BEDROCK_BITS = tuple(bytes(255 if h < chance else 0 for h in range(256)) for chance in range(5))
+
+
 def blend_rock(generator, cx, cz, min_y, deep, base, bedrock_code):
     """Write gradients to temporary generator indices before section packing.
 
@@ -240,7 +246,7 @@ def blend_rock(generator, cx, cz, min_y, deep, base, bedrock_code):
     """
     rb = generator.rock_boundary
     x0, z0 = cx * 16, cz * 16
-    mix = generator._hash
+    samples = generator._rock_samples
     if rb >= min_y:
         # Section aligned boundary, always at least 62 blocks below sea level.
         si = (rb - min_y) >> 4
@@ -248,26 +254,27 @@ def blend_rock(generator, cx, cz, min_y, deep, base, bedrock_code):
         if indices is None:
             indices = deep[si] = bytearray(4096)
         for ly in range(int(rb == min_y), 8):
-            salt = 293 + rb + ly
-            for lz in range(16):
-                offset = (ly << 8) | (lz << 4)
-                wz = z0 + lz
-                for lx in range(16):
-                    i = offset + lx
-                    if indices[i] == 0 and (not ly or (mix(x0 + lx, wz, salt) & 7) >= ly):
-                        indices[i] = 4
+            start = ly << 8
+            layer = indices[start:start+256]
+            # Only the rock index (0) may become deepslate (4). Carved
+            # air, lava and any other already assigned indices survive.
+            slate = int.from_bytes(layer.translate(_ROCK_ONLY), 'little')
+            if ly:
+                row = samples(x0, z0, 293 + rb + ly)
+                slate &= int.from_bytes(row.translate(_SLATE_BITS[ly]), 'little')
+            updated = int.from_bytes(layer, 'little') | slate
+            indices[start:start+256] = updated.to_bytes(256, 'little')
 
     # Bedrock takes precedence over caves, lava and both rock types.
     base[:256] = bytes((bedrock_code,)) * 256
+    bedrock = int.from_bytes(base[:256], 'little')
     for ly in range(1, 5):
-        salt = 271 + min_y + ly
-        chance = 5 - ly
-        for lz in range(16):
-            offset = (ly << 8) | (lz << 4)
-            wz = z0 + lz
-            for lx in range(16):
-                if mix(x0 + lx, wz, salt) % 5 < chance:
-                    base[offset + lx] = bedrock_code
+        start = ly << 8
+        row = samples(x0, z0, 271 + min_y + ly, bedrock=True)
+        mask = int.from_bytes(row.translate(_BEDROCK_BITS[5 - ly]), 'little')
+        old = int.from_bytes(base[start:start+256], 'little')
+        updated = (old & ~mask) | (bedrock & mask)
+        base[start:start+256] = updated.to_bytes(256, 'little')
 
 
 def decorate(generator, chunk, cx: int, cz: int, *, biome_hint: str | None = None) -> None:

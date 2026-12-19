@@ -93,3 +93,85 @@ class SpawningTCPTests(unittest.IsolatedAsyncioTestCase):
         self.server.events.on(NaturalSpawnEvent,transfer)
         self.assertIsNone(await self.spawner.try_spawn(player,(30,64,0)))
         self.assertFalse(self.spawner._owned);self.assertEqual(self.spawner._pending,0)
+
+
+class PresetSpawnTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stationary_gamemode_switch_spawns_then_bucket_flows(self):
+        from mcserver import CommandEvent, Server
+        from mcserver.__main__ import _resolve_app_config
+        from mcserver.presets import install_vanilla_preset
+        from mcserver.protocol.buffer import PacketWriter
+        from mcserver.protocol.packets.gameplay import UseItem
+        from mcserver.protocol.packets.play import ChatCommand
+        from test_interactions import parse_changes
+        from test_items import spawn as decode_spawn
+        from test_visibility import RecordingClient
+
+        class SurfaceRoll(Lottery):
+            # A savanna column 31 blocks west and 2 south of the seed 42 spawn.
+            def __init__(self):
+                self.axis = 0
+
+            def randint(self, low, high):
+                if low == -32:
+                    self.axis += 1
+                    return -31 if self.axis % 2 else 2
+                return high
+
+        cfg = _resolve_app_config(['--host', '127.0.0.1', '--port', '0',
+                                   '--seed', '42', '--view-distance', '2',
+                                   '--time', '18000'])
+        server = Server(cfg.server)
+        self.addAsyncCleanup(server.shutdown)
+        demo = install_vanilla_preset(server, world=cfg.world, gameplay=cfg.gameplay,
+                                      permissions=cfg.permissions)
+        await demo.prepare()
+        world = demo.lobby
+        spawner = server.service('spawning')
+        spawner.random = SurfaceRoll()
+        spawner.radius = 32
+        spawner.groups = 1
+        async def barrier(event):
+            if event.command == 'barrier':
+                await event.player.send_message('barrier')
+
+        server.events.on(CommandEvent, barrier)
+        listener = await server.start()
+        client = await RecordingClient.open(listener.sockets[0].getsockname()[1])
+        self.addAsyncCleanup(client.close)
+        await client.configure('Alice')
+        await client.load()
+        await client.barrier()
+        player, = world.players
+        self.assertTrue(player.has_chunk(-2, -1))
+        self.assertEqual(player.game_mode, 1)
+        self.assertIsNone(spawner._worker)
+        start = len(client.packets)
+        await client.send(ChatCommand.ID, PacketWriter().write_string('gamemode survival').getvalue())
+        await asyncio.wait_for(client.until('system_chat', lambda body: b'Survival' in body, start), 5)
+
+        def natural_zombie(body):
+            identity = PacketReader(body).read_varint()
+            return any(e.entity_id == identity and e.kind.name == 'zombie' for e in spawner._owned)
+
+        packet = await asyncio.wait_for(client.until('spawn_entity', natural_zombie, start), 5)
+        self.assertEqual(decode_spawn(packet)['position'], (-30.5, 65., -9.5))
+        self.assertIsNone(spawner.worker_error)
+        inventory = server.service('inventory')
+        water = server.service('fluids')
+        await inventory.set_item(player, 36, inventory.item('water_bucket'))
+        start = len(client.packets)
+        await client.send(UseItem.ID, PacketWriter().write_varint(0).write_varint(1)
+                          .write_float(0.).write_float(60.).getvalue())
+
+        def first_spread(body):
+            changes = parse_changes([('block_change', body)])
+            return (0, 64, -10) in changes and water.rules.level(changes[0, 64, -10]) == 1
+
+        await asyncio.wait_for(client.until('block_change', first_spread, start), 5)
+        changes = parse_changes(client.packets[start:])
+        self.assertEqual(water.rules.level(changes[0, 64, -11]), 0)
+        self.assertEqual(water.rules.level(changes[0, 64, -10]), 1)
+        self.assertEqual(world.get_block(0, 64, -10), changes[0, 64, -10])
+        self.assertIsNone(water.worker_error)
+        self.assertFalse(water.paused_reason)

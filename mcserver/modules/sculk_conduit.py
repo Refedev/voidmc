@@ -11,6 +11,7 @@ from ..events import (
     BlocksChangedEvent,
     EntityDamageEvent,
     PlayerJoinEvent,
+    PlayerLeaveEvent,
     PlayerPositionEvent,
 )
 from ..interaction_data import interaction_data
@@ -21,6 +22,7 @@ from .block_rules import FACES
 
 _FRAME_BLOCKS = frozenset(("prismarine", "prismarine_bricks", "dark_prismarine", "sea_lantern"))
 _WATER_NAMES = frozenset(("water", "bubble_column", "kelp", "kelp_plant", "seagrass", "tall_seagrass"))
+_AMBIENT_ICON = 1 | 4  # 26.1 ClientboundUpdateMobEffectPacket, no visible particles
 
 _HOSTILE_CONDUIT_TARGETS: frozenset[str] | None = None
 
@@ -29,7 +31,10 @@ def _hostile_conduit_targets() -> frozenset[str]:
     global _HOSTILE_CONDUIT_TARGETS
     if _HOSTILE_CONDUIT_TARGETS is None:
         from .mob_registry import DEFAULT_MOB_DEFINITIONS
-        _HOSTILE_CONDUIT_TARGETS = frozenset(d.kind for d in DEFAULT_MOB_DEFINITIONS if d.temperament == "hostile")
+        # These three hostiles have dedicated AI outside the generic mob registry.
+        _HOSTILE_CONDUIT_TARGETS = frozenset(d.name for d in DEFAULT_MOB_DEFINITIONS if d.hostile) | {
+            "zombie", "skeleton", "creeper",
+        }
     return _HOSTILE_CONDUIT_TARGETS
 
 # Exact 42-block union of three 5x5 orthogonal prismarine rings centered at origin.
@@ -52,6 +57,14 @@ _OPPOSITE_FACING = {
 def _dist2(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
     dx, dy, dz = a[0] - b[0], a[1] - b[1], a[2] - b[2]
     return dx * dx + dy * dy + dz * dz
+
+
+def _block_or_air(world, x, y, z):
+    """Players and the edges of multiblock structures can cross the build limits."""
+    enc = world.encoder
+    if enc.min_y <= y < enc.min_y + enc.height:
+        return world.get_block(x, y, z)
+    return 0
 
 
 class SculkConduitModule:
@@ -106,6 +119,7 @@ class SculkConduitModule:
         context.on(BlockInteractEvent, self._on_block_interact)
         context.on(PlayerPositionEvent, self._on_player_move)
         context.on(PlayerJoinEvent, self._on_player_join)
+        context.on(PlayerLeaveEvent, self._on_player_leave)
         context.on(EntityDamageEvent, self._on_entity_damage)
 
     def _cleanup(self):
@@ -150,9 +164,9 @@ class SculkConduitModule:
                 s.add(pos)
         elif kind == "conduit":
             s = self._conduits.setdefault(world, set())
-            if len(s) < self.max_nodes:
+            if pos in s or len(s) < self.max_nodes:
                 s.add(pos)
-            self._evaluate_conduit(world, pos)
+                self._evaluate_conduit(world, pos)
 
     def _untrack_node(self, world, pos: tuple[int, int, int]):
         if world in self._sensors:
@@ -168,15 +182,26 @@ class SculkConduitModule:
         if not self._active:
             return
         if changes is None:
-            if reset is None:
-                self._sensors.pop(world, None)
-                self._shriekers.pop(world, None)
-                self._conduits.pop(world, None)
-            else:
-                cx, cz = reset
-                for map_ in (self._sensors, self._shriekers, self._conduits):
-                    if world in map_:
-                        map_[world] = {p for p in map_[world] if (p[0] // 16, p[2] // 16) != (cx, cz)}
+            # Server.remove_instance also takes this path before detaching the world.
+            def cleared(pos):
+                return reset is None or (pos[0] // 16, pos[2] // 16) == reset
+
+            for nodes in (self._sensors, self._shriekers, self._conduits):
+                if world in nodes:
+                    if reset is None:
+                        del nodes[world]
+                    else:
+                        nodes[world] = {p for p in nodes[world] if not cleared(p)}
+            for records in (self._sensor_freq, self._sensor_phase, self._conduit_active):
+                for key in tuple(records):
+                    if key[0] is world and cleared(key[1]):
+                        del records[key]
+            for key in tuple(self._conduit_scheduled):
+                if key[0] is world and cleared(key[1]):
+                    self._conduit_scheduled.discard(key)
+            for key in tuple(self._queue.pending):
+                if key[1] is world and cleared(key[2]):
+                    self._queue.discard(key)
             return
         for x, y, z, state in changes:
             pos = (x, y, z)
@@ -256,7 +281,7 @@ class SculkConduitModule:
             bx = math.floor(p0[0] + dx * t)
             by = math.floor(p0[1] + dy * t)
             bz = math.floor(p0[2] + dz * t)
-            if world.get_block(bx, by, bz) in self._wool_states:
+            if _block_or_air(world, bx, by, bz) in self._wool_states:
                 return True
         return False
 
@@ -272,29 +297,35 @@ class SculkConduitModule:
         bname = self._idata.block(bstate).name
         if bname == "redstone_wire":
             return self._idata.block(bstate).properties(bstate).get("power", 0)
-        return redstone.diodes._analog_at(lambda p: world.get_block(*p), world, back, bstate) or 0
+        return redstone.diodes._analog_at(lambda p: _block_or_air(world, *p), world, back, bstate) or 0
 
     # ------------------------------------------------------------------ Public Vibration Bus
     def emit_vibration(self, world, pos, frequency: int, *, source=None, player=None):
         """Broadcast a vibration event from pos to Warden, Sculk Sensors, and Shriekers."""
         if not self._active or not 1 <= frequency <= 15:
             return
-        src = (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5) if all(isinstance(v, int) for v in pos) else pos
-        # If stepped/acted on wool directly, damp vibration
-        if world.get_block(math.floor(src[0]), math.floor(src[1]) - 1, math.floor(src[2])) in self._wool_states:
+        sensors = self._sensors.get(world)
+        shriekers = self._shriekers.get(world) if player is not None else None
+        x, y, z = pos
+        src = (x + .5, y + .5, z + .5) if type(x) is type(y) is type(z) is int else pos
+        mob_ab = self.server.service("mob_abilities")
+        relay = mob_ab is not None and mob_ab.has_vibration_listener(world, src, source)
+        if not sensors and not shriekers and not relay:
             return
-        if world.get_block(math.floor(src[0]), math.floor(src[1]), math.floor(src[2])) in self._wool_states:
+        # If stepped/acted on wool directly, damp vibration
+        bx, by, bz = math.floor(x), math.floor(y), math.floor(z)
+        if _block_or_air(world, bx, by - 1, bz) in self._wool_states:
+            return
+        if _block_or_air(world, bx, by, bz) in self._wool_states:
             return
 
         # 1. Relay to Warden (MobAbilitiesModule)
-        mob_ab = getattr(self.server, "_mob_abilities", None)
-        if mob_ab is not None and getattr(mob_ab, "_active", False):
+        if relay:
             asyncio.create_task(mob_ab.on_vibration(world, src, frequency, source=source))
 
         # 2. Relay to Sculk Sensors
-        sensors = self._sensors.get(world)
-        now = time.monotonic()
         if sensors:
+            now = time.monotonic()
             for spos in tuple(sensors):
                 center = (spos[0] + 0.5, spos[1] + 0.5, spos[2] + 0.5)
                 state = world.get_block(*spos)
@@ -325,8 +356,8 @@ class SculkConduitModule:
                 asyncio.create_task(self._activate_sensor_fx(world, spos, state, new_state))
 
         # 3. Relay to Sculk Shriekers (player-caused vibrations)
-        if player is not None and self._shriekers.get(world):
-            for kpos in tuple(self._shriekers[world]):
+        if shriekers:
+            for kpos in tuple(shriekers):
                 kcenter = (kpos[0] + 0.5, kpos[1] + 0.5, kpos[2] + 0.5)
                 if _dist2(src, kcenter) > 64.0:
                     continue
@@ -336,7 +367,7 @@ class SculkConduitModule:
                 break
 
     async def _activate_sensor_fx(self, world, spos, old_state, new_state):
-        if not self._active:
+        if not self._active or self.server.instances.get(world.name) is not world or world.get_block(*spos) != new_state:
             return
         await broadcast_changes(world, {spos: new_state}, previous={spos: old_state})
         await broadcast_block_sound(world, (spos[0] + 0.5, spos[1] + 0.5, spos[2] + 0.5), ("minecraft:block.sculk_sensor.clicking", 5, 1.0, 1.0, 16.0))
@@ -362,12 +393,12 @@ class SculkConduitModule:
         await broadcast_block_sound(world, (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5), ("minecraft:block.sculk_shrieker.shriek", 5, 2.0, 1.0, 32.0))
 
         # Apply Darkness to nearby players within 40 blocks
-        eff = self._effects_explicit or getattr(self.server, "_effects", None)
+        eff = self._effects_explicit or self.server.service("effects")
         if eff is not None:
             c = (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5)
             for p in tuple(world.players):
                 if p.game_mode != 3 and _dist2(p.position, c) <= 1600.0:
-                    await eff.apply(p, "darkness", 260, 0, ambient=True, show_particles=False)
+                    await eff.apply(p, "darkness", duration=260, flags=_AMBIENT_ICON)
 
         if player is None or not props.get("can_summon"):
             return True
@@ -385,20 +416,32 @@ class SculkConduitModule:
         return True
 
     async def _try_summon_warden(self, world, pos: tuple[int, int, int]):
-        living = self._living_explicit or getattr(self.server, "_living_entities", None)
+        living = self._living_explicit or self.server.service("entities")
         if living is None or not getattr(living, "_active", True):
             return
         center = (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5)
-        for ent in tuple(living._entities.values()):
+        for ent in living._entities.values():
             if getattr(ent, "instance", None) is world and ent.kind.name == "warden":
                 if _dist2(ent.position, center) <= 48.0 * 48.0:
                     return
         spawn_pos = (pos[0] + 0.5, float(pos[1] + 1), pos[2] + 0.5)
+        # Run the same activation hooks as spawn eggs before the first viewer update.
+        warden = None
         try:
-            await living.spawn(world, "warden", spawn_pos, max_health=500.0)
-            await broadcast_block_sound(world, spawn_pos, ("minecraft:entity.warden.emerge", 6, 2.0, 1.0, 32.0))
+            warden = living.create(world, "warden", spawn_pos, max_health=500.0)
+            activators = self.server.service("mob_activators")
+            if activators is not None:
+                activators.activate(warden)
+        except (MemoryError, ValueError):
+            if warden is not None:
+                living._retire(warden)
+            return
         except Exception:
-            pass
+            if warden is not None:
+                living._retire(warden)
+            raise
+        await living.refresh(instance=world)
+        await broadcast_block_sound(world, pos, ("minecraft:entity.warden.emerge", 6, 2.0, 1.0, 32.0), position=spawn_pos)
 
     # ------------------------------------------------------------------ Event Hooks
     async def _on_blocks_changed(self, event):
@@ -429,17 +472,15 @@ class SculkConduitModule:
         if player.game_mode == 3 or getattr(player, "sneaking", False):
             return
         # Check inventory sneaking if available
-        inv_mod = getattr(self.server, "_player_inventory", None) or getattr(self.server, "inventory", None)
-        if inv_mod is not None and player in getattr(inv_mod, "inventories", {}):
-            if inv_mod.inventories[player].sneaking:
-                return
+        inv_mod = self.server.service("inventory")
+        inv = inv_mod.inventories.get(player) if inv_mod is not None else None
+        if inv is not None and inv.sneaking:
+            return
         pos = player.position
         prev = self._last_pos.get(player)
         self._last_pos[player] = pos
         if prev is not None and (pos[0] - prev[0]) ** 2 + (pos[2] - prev[2]) ** 2 >= 0.04:
-            if (self._sensors.get(player.instance) or self._shriekers.get(player.instance)
-                    or getattr(self.server, "_mob_abilities", None)):
-                self.emit_vibration(player.instance, pos, 1, source=player, player=player)
+            self.emit_vibration(player.instance, pos, 1, source=player, player=player)
 
     async def _on_player_join(self, event):
         if not self._active:
@@ -448,6 +489,10 @@ class SculkConduitModule:
         for cpos in tuple(self._conduits.get(world, ())):
             if (world, cpos) in self._conduit_active:
                 self._schedule_conduit(world, cpos)
+
+    def _on_player_leave(self, event):
+        self._last_pos.pop(event.player, None)
+        self._warnings.pop(event.player, None)
 
     async def _on_entity_damage(self, event):
         if not self._active or event.cancelled:
@@ -482,12 +527,12 @@ class SculkConduitModule:
                 for dz in (-1, 0, 1):
                     if dx == 0 and dy == 0 and dz == 0:
                         continue
-                    if not self._is_water_state(world.get_block(cx + dx, cy + dy, cz + dz)):
+                    if not self._is_water_state(_block_or_air(world, cx + dx, cy + dy, cz + dz)):
                         self._conduit_active.pop((world, pos), None)
                         return 0
         frame_count = 0
         for dx, dy, dz in _CONDUIT_FRAME_OFFSETS:
-            if self._idata.block(world.get_block(cx + dx, cy + dy, cz + dz)).name in _FRAME_BLOCKS:
+            if self._idata.block(_block_or_air(world, cx + dx, cy + dy, cz + dz)).name in _FRAME_BLOCKS:
                 frame_count += 1
         if frame_count >= 16:
             self._conduit_active[(world, pos)] = frame_count
@@ -501,8 +546,8 @@ class SculkConduitModule:
         key = (world, pos)
         if key in self._conduit_scheduled or not world.players or self._queue is None:
             return
-        self._conduit_scheduled.add(key)
         self._queue.set(("conduit", world, pos), time.monotonic() + 2.0)
+        self._conduit_scheduled.add(key)
 
     async def _tick_conduit(self, world, pos: tuple[int, int, int]):
         if not self._active or (world, pos) not in self._conduit_active or not world.players:
@@ -515,18 +560,18 @@ class SculkConduitModule:
         center = (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5)
 
         # Grant Conduit Power (28) to players in water/rain within radius
-        eff = self._effects_explicit or getattr(self.server, "_effects", None)
+        eff = self._effects_explicit or self.server.service("effects")
         if eff is not None:
             for p in tuple(world.players):
                 if p.game_mode == 3 or _dist2(p.position, center) > r2:
                     continue
                 bx, by, bz = math.floor(p.position[0]), math.floor(p.position[1]), math.floor(p.position[2])
-                if self._is_water_state(world.get_block(bx, by, bz)) or self._is_water_state(world.get_block(bx, by + 1, bz)):
-                    await eff.apply(p, "conduit_power", 260, 0, ambient=True, show_particles=False)
+                if self._is_water_state(_block_or_air(world, bx, by, bz)) or self._is_water_state(_block_or_air(world, bx, by + 1, bz)):
+                    await eff.apply(p, "conduit_power", duration=260, flags=_AMBIENT_ICON)
 
         # Attack 1 hostile mob within 8 blocks at full power (42 frame blocks)
         if frame_count >= 42:
-            living = self._living_explicit or getattr(self.server, "_living_entities", None)
+            living = self._living_explicit or self.server.service("entities")
             if living is not None and getattr(living, "_active", True):
                 hostiles = _hostile_conduit_targets()
                 for ent in tuple(living._entities.values()):
@@ -536,7 +581,7 @@ class SculkConduitModule:
                         continue
                     if _dist2(ent.position, center) <= 64.0:
                         ex, ey, ez = math.floor(ent.position[0]), math.floor(ent.position[1]), math.floor(ent.position[2])
-                        if self._is_water_state(world.get_block(ex, ey, ez)) or self._is_water_state(world.get_block(ex, ey + 1, ez)):
+                        if self._is_water_state(_block_or_air(world, ex, ey, ez)) or self._is_water_state(_block_or_air(world, ex, ey + 1, ez)):
                             await living.damage(ent, 4.0, damage_type="minecraft:magic")
                             await broadcast_block_sound(world, ent.position, ("minecraft:block.conduit.attack.target", 5, 1.0, 1.0, 16.0))
                             break

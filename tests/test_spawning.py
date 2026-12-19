@@ -159,17 +159,95 @@ class SpawningTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_seeded_group_scans_height_range_and_spawns_without_direct_candidate(self):
         await self.player()
+        self.spawn.radius=32
         class GroupLottery(Lottery):
             axis=0
             def randint(self,low,high):
-                if low==-64 and high==64:
+                if low==-32 and high==32:
                     axis=self.axis;self.axis+=1
                     return 0 if axis%2 else (30 if (axis//2)%2==0 else -30)
-                if low==-64:return 64
+                if low==-64:
+                    if high != 64:raise AssertionError('expected first free Y above stone')
+                    return high
                 if low<0:return 0
                 return high
         self.spawn.random=GroupLottery();self.assertEqual(await self.spawn.tick(),2)
         self.assertEqual(len(self.spawn._owned),2)
+
+    async def test_wildlife_uses_day_night_thunder_and_native_threshold(self):
+        from mcserver.modules.wildlife import WildlifeSpawningModule
+
+        class SurfaceRoll(Lottery):
+            threshold = 4
+            sky_roll = 31
+
+            def randint(self, low, high):
+                return self.threshold if low == 0 else high
+
+            def randrange(self, total):
+                return self.sky_roll if total == 32 else 0
+
+            def random(self):
+                return .25
+
+        player = await self.player()
+        roll = SurfaceRoll()
+        wildlife = WildlifeSpawningModule(self.module, self.world, lighting=self.light,
+                                         auto_tick=False, random_source=roll)
+        self.server.install(wildlife)
+        weather = WeatherModule(auto=False, clock=self.clock)
+        self.server.install(weather)
+
+        async def attempt():
+            return await wildlife._try_monster_or_ambient(player, self.world, 30, 0, wildlife._counts(self.world))
+
+        self.world.time_of_day = 6000
+        self.assertEqual(await attempt(), 0)  # no prepared lighting
+        self.assertEqual(await self.light.levels(self.world, 30, 64, 0), (15, 0))
+        self.assertEqual(await attempt(), 0)
+        await weather.set_weather(self.world, 'thunder', immediate=True)
+        self.assertEqual(await attempt(), 0)  # 15 - 10 > 4
+        roll.threshold = 5
+        self.assertEqual(await attempt(), 1)
+        await self.module.remove(next(iter(wildlife._owned)))
+        await weather.set_weather(self.world, 'clear', immediate=True)
+        self.world.time_of_day = 18000
+        roll.threshold = 3
+        self.assertEqual(await attempt(), 0)
+        roll.threshold = 4
+        roll.sky_roll = 14
+        self.assertEqual(await attempt(), 0)
+        roll.sky_roll = 15
+        self.light.cache.clear()
+        self.assertEqual(await attempt(), 1)
+        entity, = wildlife._owned
+        self.assertEqual(entity.kind.name, 'spider')
+        await self.module.remove(entity)
+
+        async def stale(*args):
+            self.world.set_block(30, 64, 0, 1)
+            return 15, 0
+
+        with patch.object(self.light, 'levels', stale):
+            self.assertEqual(await attempt(), 0)
+        self.assertFalse(wildlife._owned)
+        self.world.set_block(30, 64, 0, 0)
+        self.world.set_block(29, 65, 0, interaction_data().by_name['torch'].default)
+        self.assertEqual(await attempt(), 0)
+        self.assertGreater((await self.light.levels(self.world, 30, 64, 0))[1], 0)
+        self.assertEqual(await attempt(), 0)
+
+    async def test_wildlife_respects_edited_quart(self):
+        from mcserver import LandscapeGenerator
+        from mcserver.modules.wildlife import WildlifeSpawningModule
+        wildlife = WildlifeSpawningModule(self.module, self.world, lighting=self.light, auto_tick=False)
+        self.server.install(wildlife)
+        self.world.generator = LandscapeGenerator(42)
+        self.world.invalidate()
+        pos = (30, 64, 0)
+        self.assertNotEqual(wildlife._biome_name(self.world, *pos), 'minecraft:snowy_plains')
+        self.world.set_biome(*pos, self.world.encoder.biome_ids['minecraft:snowy_plains'])
+        self.assertEqual(wildlife._biome_name(self.world, *pos), 'minecraft:snowy_plains')
 
     async def test_worker_is_lazy_and_stops_after_last_player_leaves(self):
         self.assertIsNone(self.spawn._worker);player=await self.player()

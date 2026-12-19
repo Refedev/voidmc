@@ -354,8 +354,12 @@ def install_vanilla_preset(
             lighting.attach(end)
 
     inventory = None if not g.inventory else PlayerInventoryModule(creative_starter=g.creative)
-    vitals = None if not g.vitals else VitalsModule()
-    entities = None if not g.entities else LivingEntitiesModule(max_entities=512, max_visible=192)
+    # Chunk batches and live updates share one ordered transport. A short
+    # drain stall during exploration must not look like a dead viewer.
+    delivery_timeout = min(1.0, server.cfg.write_timeout)
+    vitals = None if not g.vitals else VitalsModule(write_timeout=delivery_timeout)
+    entities = None if not g.entities else LivingEntitiesModule(
+        max_entities=512, max_visible=192, write_timeout=delivery_timeout)
     weather = WeatherModule() if (w.weather is not None or w.weather_cycle) else None
     precipitation = None if weather is None else PrecipitationModule(weather, lobby, entities=entities)
 
@@ -390,7 +394,7 @@ def install_vanilla_preset(
         if target is not None:
             zombies.track(target)
 
-    experience = None if vitals is None or not g.experience else install_service('experience', ExperienceModule(vitals))
+    experience = None if vitals is None or not g.experience else install_service('experience', ExperienceModule(vitals, write_timeout=delivery_timeout))
     effects = None if vitals is None or not g.effects else install_service('effects', StatusEffectsModule(vitals))
     if g.player_motion:
         install_service(
@@ -421,7 +425,7 @@ def install_vanilla_preset(
         if g.creative:
             install_service('creative', CreativeModule(inventory=inventory))
         if g.items:
-            items = install_service('items', ItemEntitiesModule(inventory))
+            items = install_service('items', ItemEntitiesModule(inventory, write_timeout=delivery_timeout))
             if vitals is not None and g.death_drops:
                 install_service('death', PlayerDeathModule(vitals, items, experience=experience, keep_inventory=g.keep_inventory))
             if g.survival:
@@ -429,7 +433,7 @@ def install_vanilla_preset(
         if g.containers:
             containers = install_service('containers', ContainerModule(inventory))
         if g.crafting:
-            install_service('crafting', CraftingModule(inventory))
+            install_service('crafting', CraftingModule(inventory, write_timeout=delivery_timeout))
         if g.processing:
             install_service('processing', ProcessingModule(inventory, experience=experience))
         if g.hoppers:
@@ -800,7 +804,7 @@ def install_vanilla_preset(
     if g.commands:
         handles['commands'] = server.install(CommandModule())
     if g.hud:
-        handles['hud'] = server.install(HudModule())
+        handles['hud'] = server.install(HudModule(write_timeout=delivery_timeout))
     if w.border_diameter is not None:
         install_service('world_border', WorldBorderModule(vitals))
 

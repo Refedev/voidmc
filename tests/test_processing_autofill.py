@@ -50,6 +50,24 @@ class ProcessingAutofillTests(unittest.IsolatedAsyncioTestCase):
         await autofill(self.processing,self.player,session,packet)
     def ghosts(self):return [p for p in self.packets if isinstance(p,CraftRecipeGhost)]
 
+    async def test_revocation_while_advancing_prevents_fill_and_ghost(self):
+        name = 'iron_ingot_from_smelting_raw_iron'
+        book = self.processing.book
+        self.put(9, self.item('raw_iron', 3))
+        original = self.processing.advance
+        async def revoke(machine):
+            await original(machine)
+            await book.take(self.player, name)
+        with patch.object(self.processing, 'advance', revoke):
+            await self.request()
+        await self.request()
+        self.assertFalse(self.ghosts())
+        self.assertIsNone(self.machine.items[0])
+        self.assertEqual(self.inv.slots[9], self.item('raw_iron', 3))
+        await book.give(self.player, name)
+        await self.request()
+        self.assertEqual(self.machine.items[0], self.item('raw_iron'))
+
     async def test_fill_and_increment_use_one_canonical_input_without_spending_fuel(self):
         self.put(9,self.item('raw_iron',5));await self.processing.set_item(self.machine,1,self.item('coal',2))
         before=self.totals();await self.request();self.assertEqual(self.machine.items[0],self.item('raw_iron'))

@@ -141,33 +141,49 @@ def _build_raw_group(spec: tuple, coords: tuple[tuple[int, int], ...]) -> tuple:
     return tuple(out)
 
 
-def _build_lit_group(spec: tuple, coords: tuple[tuple[int, int], ...], max_cells: int) -> tuple:
-    """Generate, prepare 3x3 halos (with per-worker LRU reuse), and light chunks."""
+def _prepare_neighbor(encoder, generator, data, x, z):
     from .world.blocks import ChunkBlocks
     from .world.lighting import prepare_chunk_sync
 
+    raw = generator.generate(x, z, encoder)
+    if isinstance(raw, ChunkBlocks):
+        native = raw
+    elif raw is None or raw == encoder.empty_data:
+        native = ChunkBlocks(encoder.min_y, encoder.height)
+    else:
+        native = encoder.decode_chunk(raw)
+    return prepare_chunk_sync(native, encoder, data)
+
+
+def _prepare_group(spec, coords, max_cells):
     encoder, generator = _interp_context(spec)
-    ldata, engine, prep_cache = _interp_light(max_cells)
-    min_y, height = encoder.min_y, encoder.height
-    empty_data = encoder.empty_data
+    data = _interp_light(max_cells)[0]
+    return tuple((x, z, _prepare_neighbor(encoder, generator, data, x, z)) for x, z in coords)
+
+
+def halo_coords(cx, cz):
+    for z in range(cz - 1, cz + 2):
+        for x in range(cx - 1, cx + 2):
+            yield x, z
+
+
+def _build_lit_group(spec, coords, max_cells, prepared=None):
+    """Use shared immutable snapshots when supplied, otherwise a worker-local LRU."""
+    encoder, generator = _interp_context(spec)
+    data, engine, prep_cache = _interp_light(max_cells)
     out = []
     for cx, cz in coords:
-        halo = []
-        for z in range(cz - 1, cz + 2):
-            for x in range(cx - 1, cx + 2):
+        if prepared is not None:
+            halo = [prepared[pos] for pos in halo_coords(cx, cz)]
+        else:
+            halo = []
+            for x, z in halo_coords(cx, cz):
                 key = (spec, x, z)
-                prepared = prep_cache.get(key)
-                if prepared is None:
-                    raw = generator.generate(x, z, encoder)
-                    if isinstance(raw, ChunkBlocks):
-                        native = raw
-                    elif raw is None or raw == empty_data:
-                        native = ChunkBlocks(min_y, height)
-                    else:
-                        native = encoder.decode_chunk(raw)
-                    prepared = prepare_chunk_sync(native, encoder, ldata)
-                    prep_cache.put(key, prepared, prepared.byte_size)
-                halo.append(prepared)
+                entry = prep_cache.get(key)
+                if entry is None:
+                    entry = _prepare_neighbor(encoder, generator, data, x, z)
+                    prep_cache.put(key, entry, entry.byte_size)
+                halo.append(entry)
         lit = engine.solve_sync(halo, encoder)
         out.append((cx, cz, lit.section_data, lit.light_data, lit.heightmaps))
     return tuple(out)
@@ -441,21 +457,36 @@ class ServerWorkers:
         self.chunks_offloaded += len(merged)
         return merged
 
+    async def prepare_neighbors(self, spec, coords, max_cells):
+        """Prepare each missing neighbor once across the batch, on existing workers."""
+        pool = self._get_chunk_pool()
+        loop = asyncio.get_running_loop()
+        groups = group_chunk_coords(coords, self.layout.chunk_workers)
+        return await asyncio.gather(*(loop.run_in_executor(pool, _prepare_group, spec, group, max_cells)
+                                      for group in groups))
+
     async def build_lit_chunks(
         self,
         spec: tuple,
         coords: list[tuple[int, int]],
         *,
         max_cells: int = 2_000_000,
+        prepared=None,
     ) -> list[tuple[int, int, bytes, bytes, bytes]]:
         if not coords:
             return []
         if self.layout.chunk_backend == "inline" and not self._closed:
-            return list(_build_lit_group(spec, tuple(coords), max_cells))
+            return list(_build_lit_group(spec, tuple(coords), max_cells, prepared))
         pool = self._get_chunk_pool()
         loop = asyncio.get_running_loop()
         groups = group_chunk_coords(coords, self.layout.chunk_workers, max_group=4)
-        tasks = [loop.run_in_executor(pool, _build_lit_group, spec, grp, max_cells) for grp in groups]
+        tasks = []
+        for group in groups:
+            # Do not serialize the entire batch to every interpreter.
+            subset = None if prepared is None else {
+                pos: prepared[pos] for center in group for pos in halo_coords(*center)
+            }
+            tasks.append(loop.run_in_executor(pool, _build_lit_group, spec, group, max_cells, subset))
         results = await asyncio.gather(*tasks)
         merged: list[tuple[int, int, bytes, bytes, bytes]] = []
         for group_res in results:

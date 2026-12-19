@@ -30,6 +30,7 @@ from ..protocol import nbt
 from ..protocol.packets.block_events import BlockAction
 from ..protocol.packets.gameplay import (
     BlockAck,
+    BlockUpdate,
     CloseContainer,
     CloseScreen,
     ContainerClick,
@@ -50,7 +51,9 @@ from ..world.durability import damage_stack
 from ..world.recipes import recipe_data
 from .block_interaction import broadcast_block_sound, broadcast_changes
 from .block_rules import DIRECTION, FACES, offset
-from .inventory import InventoryClicks, prepare_drops, snapshot
+from .inventory import InventoryClicks, fill_inventory, prepare_drops, snapshot
+from .item_damage import publish_equipment_damage
+from ..statistics import award_stat
 
 DISPENSER_MENU_ID = 6
 CRAFTER_MENU_ID = 7
@@ -1115,9 +1118,7 @@ class MechanismsModule:
         except MemoryError:
             pass
 
-    def _return_or_eject(
-        self, slots: list, idx: int, item: ItemStack, returned: ItemStack, world, pos, dvec
-    ) -> ItemStack | None:
+    def _return_or_eject(self, slots: list, idx: int, item: ItemStack, returned: ItemStack) -> ItemStack | None:
         """Consume 1 unit of `item` at `slots[idx]` and merge or return `returned` for ejection."""
         if item.count == 1:
             slots[idx] = returned
@@ -1262,7 +1263,7 @@ class MechanismsModule:
                     else "powder_snow"
                 )
                 await self._apply_block(world, front, 0, self._interactions.by_name[b_target].default)
-                extra = self._return_or_eject(slots, idx, item, ItemStack(self._bucket_id, 1), world, pos, (dx, dy, dz))
+                extra = self._return_or_eject(slots, idx, item, ItemStack(self._bucket_id, 1))
                 if extra is not None:
                     await self._eject_item(world, pos, (dx, dy, dz), extra)
                 await self._finish_dispenser(world, pos)
@@ -1296,39 +1297,31 @@ class MechanismsModule:
                     filled_id = self._powder_snow_bucket_id
                 if filled_id >= 0:
                     await self._apply_block(world, front, front_state, 0)
-                    extra = self._return_or_eject(slots, idx, item, ItemStack(filled_id, 1), world, pos, (dx, dy, dz))
+                    extra = self._return_or_eject(slots, idx, item, ItemStack(filled_id, 1))
                     if extra is not None:
                         await self._eject_item(world, pos, (dx, dy, dz), extra)
                     await self._finish_dispenser(world, pos)
                     return
 
-            # 7. Glass Bottle (water source -> water bottle, beehive/bee_nest honey_level==5 -> honey_bottle)
-            if item.item_id == self._glass_bottle_id:
-                result_item = None
-                if front_name == "water" and front_blk.properties(front_state).get("level") == 0 and self._potion_id >= 0:
-                    result_item = ItemStack(self._potion_id, 1).with_potion("water")
-                elif front_name in ("bee_nest", "beehive") and front_blk.properties(front_state).get("honey_level") == 5:
-                    await self._apply_block(world, front, front_state, front_blk.state(front_state, honey_level=0))
-                    self._alert_bees_if_unsmoked(world, front, None)
-                    if self._honey_bottle_id >= 0:
-                        result_item = ItemStack(self._honey_bottle_id, 1)
-                if result_item is not None:
-                    extra = self._return_or_eject(slots, idx, item, result_item, world, pos, (dx, dy, dz))
-                    if extra is not None:
-                        await self._eject_item(world, pos, (dx, dy, dz), extra)
-                    await self._finish_dispenser(world, pos)
-                    return
+            # Honey and inventory must change together before listeners see either.
+            if (item.item_id in (self._glass_bottle_id, self._shears_id)
+                    and front_name in ("bee_nest", "beehive")
+                    and front_blk.properties(front_state)["honey_level"] == 5):
+                await self._dispense_hive(world, pos, state, front, front_state, slots, idx)
+                return
 
-            # 8. Shears (shear sheep in front, or harvest honeycomb from bee_nest/beehive)
+            if (item.item_id == self._glass_bottle_id and front_name == "water"
+                    and front_blk.properties(front_state).get("level") == 0 and self._potion_id >= 0):
+                result_item = ItemStack(self._potion_id, 1).with_potion("water")
+                extra = self._return_or_eject(slots, idx, item, result_item)
+                if extra is not None:
+                    await self._eject_item(world, pos, (dx, dy, dz), extra)
+                await self._finish_dispenser(world, pos)
+                return
+
             if item.item_id == self._shears_id and self._shears_id >= 0:
                 sheared = False
-                if front_name in ("bee_nest", "beehive") and front_blk.properties(front_state).get("honey_level") == 5:
-                    await self._apply_block(world, front, front_state, front_blk.state(front_state, honey_level=0))
-                    self._alert_bees_if_unsmoked(world, front, None)
-                    if self._honeycomb_id >= 0:
-                        await self._eject_item(world, pos, (dx, dy, dz), ItemStack(self._honeycomb_id, 3))
-                    sheared = True
-                elif (ap := self.server.service("animal_products")) is not None and ap._active and self.entities is not None:
+                if (ap := self.server.service("animal_products")) is not None and ap._active and self.entities is not None:
                     cx, cy, cz = front[0] + 0.5, front[1] + 0.5, front[2] + 0.5
                     for mob in tuple(self.entities.entities):
                         if mob.instance is not world or not ap.ready_for_shearing(mob):
@@ -1569,25 +1562,66 @@ class MechanismsModule:
                 await self._update_rail_power(world, pos)
 
     # ------------------------------------------------------------------ Bee Nest Helpers
+    async def _dispense_hive(self, world, pos, device, front, state, slots, idx):
+        item = slots[idx]
+        plan = slots.copy()
+        if item.item_id == self._shears_id:
+            drop = ItemStack(self._honeycomb_id, 3)
+            maximum = self.inventory.data.item_info(item.item_id)[0]
+            plan[idx] = damage_stack(item, 1, maximum, self._unbreaking, self.rng)
+        else:
+            drop = self._return_or_eject(plan, idx, item, ItemStack(self._honey_bottle_id))
+        batch = None
+        try:
+            if drop is not None:
+                if self.items is None or not self.items._active:
+                    return
+                origin = tuple(c + .5 for c in front)
+                batch = self.items.reserve(world, ((drop, origin, (0., .15, 0.)),))
+                batch.prepare()
+            new = self._interactions.block(state).state(state, honey_level=0)
+            if not world.set_blocks(((*front, new, False),), expected={pos: device, front: state}):
+                return
+        except MemoryError:
+            return
+        else:
+            slots[:] = plan
+            if batch is not None:
+                batch.commit()
+        finally:
+            if batch is not None:
+                batch.abort()
+        try:
+            await self._publish_block(world, front, state, new)
+            await self._finish_dispenser(world, pos)
+        finally:
+            if batch is not None:
+                await batch.publish()
+
     def _has_campfire_below(self, world, pos: tuple[int, int, int]) -> bool:
+        # 26.1 CampfireBlock.isSmokeyPos checks a central 4/16-wide column.
+        # Once it intersects a collision shape, only the cell directly below
+        # that shape can supply smoke (e.g. a carpet above a campfire).
         x, y, z = pos
-        min_y = world.encoder.min_y
-        for dy in range(1, 6):
-            if y - dy < min_y:
+        blocked = False
+        for dy in range(1, 7):
+            if y - dy < world.encoder.min_y or (dy > 5 and not blocked):
                 break
             st = world.get_block(x, y - dy, z)
             blk = self._interactions.block(st)
-            if blk.name in ("campfire", "soul_campfire") and blk.properties(st).get("lit", True):
+            if blk.name in ("campfire", "soul_campfire") and blk.properties(st)["lit"]:
                 return True
+            if blocked:
+                break
+            blocked = any(x1 < 10/16 and x2 > 6/16 and z1 < 10/16 and z2 > 6/16 and y1 < 1 and y2 > 0
+                          for x1, y1, z1, x2, y2, z2 in self._interactions.boxes(st))
         return False
 
     def _alert_bees_if_unsmoked(self, world, pos: tuple[int, int, int], player) -> None:
-        if self._has_campfire_below(world, pos) or self.entities is None or not self.entities._active:
-            return
-        if player is None:
+        if self.entities is None or not self.entities._active:
             return
         mob_reg = self.server.service("mob_registry") if self.server is not None else None
-        if mob_reg is None or not mob_reg._active:
+        if mob_reg is None or not mob_reg._active or self._has_campfire_below(world, pos):
             return
         bx, by, bz = pos
         for mob in tuple(self.entities.entities):
@@ -1733,13 +1767,78 @@ class MechanismsModule:
         inv.bump()
         await self.inventory.refresh_inventory(player)
 
-    async def _give_player_item(self, player, inv, stack: ItemStack, origin: tuple[int, int, int]) -> None:
-        if not self.inventory.give(player, stack):
-            if self.items is not None and self.items._active:
-                try:
-                    await self.items.spawn(player.instance, stack, (origin[0] + 0.5, origin[1] + 0.5, origin[2] + 0.5), (0.0, 0.1, 0.0))
-                except MemoryError:
-                    pass
+    async def _harvest_hive(self, player, inv, slot, held, world, pos, state, block):
+        """Commit the hive, the hand and any reserved output before publishing."""
+        mode, selected = player.game_mode, inv.selected
+        before = snapshot(inv)
+        shearing = held.item_id == self._shears_id
+        batch = None
+        broken = False
+        if shearing:
+            sound = "minecraft:block.beehive.shear"
+            # 26.1 loot_table/harvest/beehive.json
+            product = ItemStack(self._honeycomb_id, 3)
+            origin = tuple(c + .5 for c in pos)
+            batch = await prepare_drops(player, inv, (product,), "hive_shear",
+                                        origin=origin, velocity=(0., .15, 0.))
+            if batch is None:
+                return False
+        else:
+            sound = "minecraft:item.bottle.fill"
+            # BeehiveBlock.useItemOn shrinks the bottle directly, even in
+            # creative. The last bottle is replaced in the actual used hand.
+            plan, overflow = fill_inventory(inv, slot, held, ItemStack(self._honey_bottle_id),
+                                            False, self.inventory.data)
+            if overflow is not None:
+                batch = await prepare_drops(player, inv, (overflow,), "hive_bottle_overflow")
+                if batch is None:
+                    return False
+        try:
+            if (not self._live(player) or player.instance is not world or player.game_mode != mode
+                    or self.inventory.inventories.get(player) is not inv or inv.selected != selected
+                    or inv.sneaking or snapshot(inv) != before or self.inventory.menu_token(player) is not None
+                    or not self.inventory.in_view(player, pos) or not self.inventory.reachable(player, pos)
+                    or (batch is not None and not batch.valid())):
+                return False
+            if shearing:
+                maximum = self.inventory.data.item_info(held.item_id)[0]
+                after = held if mode == 1 else damage_stack(held, 1, maximum, self._unbreaking, self.rng)
+                broken = after is None
+            new = block.state(state, honey_level=0)
+            try:
+                if not world.set_blocks(((*pos, new, False),), expected={pos: state}):
+                    return False
+            except MemoryError:
+                return False
+            if shearing:
+                if after != held:
+                    inv.slots[slot] = after
+                    inv.bump()
+            else:
+                inv.slots[:] = plan.slots
+                inv.bump()
+            if batch is not None:
+                batch.commit()
+            award_stat(player, "used", held.item_id)
+            if broken:
+                award_stat(player, "broken", held.item_id)
+            self._alert_bees_if_unsmoked(world, pos, player)
+            source = player.position
+            try:
+                await self._publish_block(world, pos, state, new)
+                if self.inventory.inventories.get(player) is inv and not player.connection.closing:
+                    if broken:
+                        await publish_equipment_damage(self.inventory, player, ((slot, True, 48 if slot == 45 else 47),))
+                    else:
+                        await self.inventory.refresh_inventory(player)
+                await broadcast_block_sound(world, pos, (sound, 4, 1., 1., 16.), position=source)
+            finally:
+                if batch is not None:
+                    await batch.publish()
+            return True
+        finally:
+            if batch is not None:
+                batch.abort()
 
     async def on_inventory_packet(self, event: InventoryPacketEvent) -> None:
         if event.handled:
@@ -1801,6 +1900,11 @@ class MechanismsModule:
                 return
             slot = 36 + inv.selected if packet.hand == 0 else 45
             held = inv.slots[slot]
+            if bname in ("bee_nest", "beehive"):
+                if (menu is not None or held is None or blk.properties(state)["honey_level"] != 5
+                        or not ((held.item_id == self._shears_id and self._honeycomb_id >= 0)
+                                or (held.item_id == self._glass_bottle_id and self._honey_bottle_id >= 0))):
+                    return  # PASS so ordinary placement and other modules still work.
             if bname == "respawn_anchor":
                 charges = blk.properties(state)["charges"]
                 fuel = held is not None and held.item_id == self._glowstone_id
@@ -1826,28 +1930,10 @@ class MechanismsModule:
                 elif bname == "bell":
                     await self._ring_bell(world, pos, state, packet.face)
                 elif bname in ("bee_nest", "beehive"):
-                    lvl = blk.properties(state).get("honey_level", 0)
-                    if lvl == 5 and held is not None:
-                        if held.item_id == self._shears_id and self._shears_id >= 0:
-                            await self._apply_block(world, pos, state, blk.state(state, honey_level=0))
-                            await broadcast_block_sound(world, pos, ("minecraft:block.beehive.shear", 8, 1.0, 1.0, 16.0))
-                            if player.game_mode == 0:
-                                max_dur = self.inventory.data.item_info(held.item_id)[0]
-                                inv.slots[slot] = damage_stack(held, 1, max_dur, self._unbreaking, self.rng)
-                                inv.bump()
-                                await self.inventory.refresh_inventory(player)
-                            if self._honeycomb_id >= 0 and self.items is not None and self.items._active:
-                                try:
-                                    await self.items.spawn(world, ItemStack(self._honeycomb_id, 3), (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5), (0.0, 0.15, 0.0))
-                                except MemoryError:
-                                    pass
-                            self._alert_bees_if_unsmoked(world, pos, player)
-                        elif held.item_id == self._glass_bottle_id and self._glass_bottle_id >= 0 and self._honey_bottle_id >= 0:
-                            await self._consume_held(player, inv, slot, held)
-                            await self._apply_block(world, pos, state, blk.state(state, honey_level=0))
-                            await self._give_player_item(player, inv, ItemStack(self._honey_bottle_id, 1), pos)
-                            await broadcast_block_sound(world, pos, ("minecraft:item.bottle.fill", 8, 1.0, 1.0, 16.0))
-                            self._alert_bees_if_unsmoked(world, pos, player)
+                    if not await self._harvest_hive(player, inv, slot, held, world, pos, state, blk):
+                        if self._live(player) and player.instance is world:
+                            await self._send(player, BlockUpdate(pos, world.get_block(*pos)))
+                            await self.inventory.refresh_inventory(player)
                 elif bname == "note_block":
                     props = blk.properties(state)
                     next_note = (props["note"] + 1) % 25

@@ -163,7 +163,7 @@ class HazardsModule:
     def _wearing_leather(self, actor) -> bool:
         if self._context is None:
             return False
-        inv_mod = getattr(self._context.server, "_player_inventory", None) or getattr(self._context.server, "inventory", None)
+        inv_mod = self._context.server.service("inventory")
         if inv_mod is None:
             return False
         inv = inv_mod.inventories.get(actor)

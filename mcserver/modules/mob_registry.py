@@ -231,7 +231,6 @@ class MobRegistryModule:
         self._activator_removals: dict[str, object] = {}
         self._brains: dict[object, _MobBrain] = {}
         self._targeted: set[object] = set()
-        self._last_player_wake_check: float = 0.0
         self._order: deque = deque()
         self._loot_handle = None
         self._interactions = None
@@ -416,6 +415,8 @@ class MobRegistryModule:
         if event.cancelled or event.handled or not self._active:
             return
         entity = event.entity
+        if not self.entities.contains(entity) or entity.dead:
+            return
         defn = self._definitions.get(entity.kind.name)
         if defn is None or defn.on_interact is None:
             return
@@ -544,10 +545,7 @@ class MobRegistryModule:
                 brain.target = None
                 self._targeted.discard(entity)
         if self._worker is None and self._brains:
-            now = self._clock()
-            if now - self._last_player_wake_check >= 0.25:
-                self._last_player_wake_check = now
-                self._ensure_worker(player)
+            self._ensure_worker(player)
 
     async def attack(self, entity, player, brain: _MobBrain) -> bool:
         if self.vitals is None or not self._eligible(entity, player, brain) or not self._near(entity, player):
@@ -908,7 +906,10 @@ class MobRegistryModule:
     def _ensure_worker(self, player=None) -> None:
         if not (self._active and self.auto_tick and self.worker_error is None and self._worker is None):
             return
-        if not self._has_candidates():
+        if player is not None:
+            if not self.entities._has_nearby_tracked(player, self._brains, 48.0):
+                return
+        elif not self._has_candidates():
             return
         try:
             loop = asyncio.get_running_loop()

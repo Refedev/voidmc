@@ -61,8 +61,13 @@ async def run(count,steps):
     idle_changed=sum(s.revision for s in vitals._states.values())!=revision
     for c in connections:c.writer.packets=c.writer.bytes=0
     samples=[]
+    start_time=clock.now
     for i in range(steps):
-        clock.now+=.6;source=connections[i%count].play.player;target=connections[(i%count)^1].play.player
+        clock.now=start_time+(i+1)*.6
+        source=connections[i%count].play.player;target=connections[(i%count)^1].play.player
+        # The benchmark advances a virtual clock faster than the event loop.
+        # Process elapsed deadlines outside the attack/heal timing sample.
+        await vitals.tick_combat()
         started=time.perf_counter_ns()
         if not await combat.attack(source,target):raise RuntimeError('benchmark attack rejected')
         if not await vitals.heal(target,1.):raise RuntimeError('benchmark heal rejected')
@@ -76,6 +81,17 @@ async def run(count,steps):
         'max_pair_ms':round(max(samples),3),'wire_packets':sum(c.writer.packets for c in connections),
         'wire_bytes':sum(c.writer.bytes for c in connections),'idle_health_changed':idle_changed,
         'tasks_before':tasks_before,'tasks_after':len(asyncio.all_tasks()),'pending_respawns':len(vitals._jobs)}
+    queue=vitals._combat_queue
+    if queue is None or not queue.worker:raise RuntimeError('missing combat deadlines')
+    result.update(combat_pending=len(queue.pending),combat_heap_entries=len(queue.heap))
+    clock.now+=16
+    queue.wake.set()
+    await asyncio.wait_for(queue.worker,10)
+    result.update(combat_pending_after_timeout=len(queue.pending),
+                  combat_tracked_after_timeout=sum(s.in_combat for s in vitals._states.values()),
+                  tasks_after_timeout=len(asyncio.all_tasks()))
+    if queue.slots or queue.worker or queue.error or result['combat_tracked_after_timeout']:
+        raise RuntimeError('combat deadlines did not settle')
     await handle.aclose()
     result.update(health_states_after_close=len(vitals._states),fighters_after_close=len(combat._fighters),
         respawns_after_close=len(vitals._jobs),action_guards_after_close=len(getattr(server,'_action_guards',())),

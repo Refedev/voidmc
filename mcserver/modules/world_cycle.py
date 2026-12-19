@@ -305,10 +305,10 @@ class WorldCycleModule:
     async def _on_block_loot(self, event: BlockLootEvent) -> None:
         if event.cancelled or not self._active:
             return
-        blk = self._idata.block(event.state)
+        blk = self._idata.block(event.previous_state)
         if blk.name not in ("bee_nest", "beehive"):
             return
-        hl = blk.properties(event.state).get("honey_level", 0)
+        hl = blk.properties(event.previous_state).get("honey_level", 0)
         has_silk = False
         if event.tool is not None and self._silk_id >= 0:
             has_silk = dict(event.tool.enchantments).get(self._silk_id, 0) > 0

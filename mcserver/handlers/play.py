@@ -418,7 +418,8 @@ class PlayHandler(Handler):
                     return
                 if previous is not None:
                     self._partial_loaded = self._snapshot_loaded_chunks((cx, cz), radius)
-                to_load, to_unload = self.tracker.plan(cx, cz, radius, previous)
+                moving = previous is not None or self.tracker.center not in (None, (cx, cz))
+                to_load, to_unload = self.tracker.plan(cx, cz, radius, previous, anticipate=True)
                 self._view_seq += 1
                 self._prune_block_updates()
                 self._chunk_watermark = None
@@ -432,8 +433,12 @@ class PlayHandler(Handler):
                 if header:
                     await c.send_packets(header)
                     header.clear()
-                batches = batched(to_load, c.cfg.chunk_batch_size)
-                depth = c.cfg.chunk_prefetch_batches
+                # While chasing a moving view, avoid queuing three full batches
+                # for a center that may already be obsolete on the next ACK.
+                catch_up_until = asyncio.get_running_loop().time() + .5 if moving else 0
+                size = c.cfg.chunk_batch_size
+                batches = batched(to_load, min(size, 4) if moving else size)
+                depth = 0 if moving else c.cfg.chunk_prefetch_batches
                 prefetch = deque()
                 interrupted = False
                 try:
@@ -451,9 +456,6 @@ class PlayHandler(Handler):
                             packets = await task
                             if self._chunk_reload or c.closing:
                                 return
-                            if self._desired_view != view:
-                                interrupted = True
-                                break
                             if self._instance_revision() != rev_snap:
                                 packets = await self.instance.chunks_async(batch)
                         else:
@@ -464,8 +466,20 @@ class PlayHandler(Handler):
                         if self._chunk_reload or c.closing:
                             return
                         if self._desired_view != view:
-                            interrupted = True
-                            break
+                            # The client still uses the published center until
+                            # the next header. Send only the intersection. A
+                            # filtered batch is no longer a radial prefix.
+                            nx, nz, nr = self._desired_view
+                            kept = [(pos, pkt) for pos, pkt in zip(batch, packets)
+                                    if abs(pos[0] - nx) <= nr and abs(pos[1] - nz) <= nr]
+                            if not kept:
+                                interrupted = True
+                                break
+                            if len(kept) != len(batch):
+                                if self._partial_loaded is None:
+                                    self._partial_loaded = self._snapshot_loaded_chunks((cx, cz), radius)
+                                batch, packets = zip(*kept)
+                                interrupted = True
                         self._biome_batch = batch
                         if c.server.events.has(ChunkPreparedEvent):
                             for (x, z), packet in zip(batch, packets):
@@ -496,6 +510,15 @@ class PlayHandler(Handler):
                                 await self._publish_biomes(self.instance, updates, {})
                         await self._flush_block_updates()
                         await self._notify_view(batch)
+                        if interrupted:
+                            # Re-plan even if the player returned while awaiting
+                            # the ACK. Filtered holes still need to be sent.
+                            break
+                        if moving and self._desired_view == view and asyncio.get_running_loop().time() >= catch_up_until:
+                            # Resume normal throughput once this center holds.
+                            moving = False
+                            batches = batched(to_load, size)
+                            depth = c.cfg.chunk_prefetch_batches
                     if self._chunk_reload or c.closing:
                         return
                     if interrupted and self._partial_loaded is None:

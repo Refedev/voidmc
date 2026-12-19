@@ -1,6 +1,7 @@
 """Same-workload terrain timing; no player-capacity claims. Standard library only."""
 import argparse
 import gc
+import hashlib
 import json
 from pathlib import Path
 import platform
@@ -23,6 +24,7 @@ def main():
     ap.add_argument('--project-root',type=Path,default=Path(__file__).resolve().parents[1])
     ap.add_argument('--layout',choices=('strip','biomes','coasts'),default='strip')
     ap.add_argument('--dimension',choices=('overworld','nether','end'),default='overworld')
+    ap.add_argument('--digest',action='store_true',help='Hash length-prefixed section data outside timed stages')
     a=ap.parse_args()
     if not 1<=a.count<=10000: ap.error('count must be 1..10000')
     if a.layout == 'coasts' and a.dimension != 'overworld':
@@ -41,6 +43,7 @@ def main():
     else:
         g=LandscapeGenerator(a.seed); i=s.create_instance('terrain',g)
         points=COAST_POINTS if a.layout=='coasts' else BIOME_POINTS
+    digest=hashlib.sha256() if a.digest else None
     gen=[]; encode=[]; compress=[]; sizes=[]
     gc.collect()
     for index in range(a.count):
@@ -57,12 +60,18 @@ def main():
         compressed=zlib.compress(data,1); end=time.perf_counter_ns()
         gen.append((end_gen-begin)/1e6); encode.append((end_encode-end_gen)/1e6); compress.append((end-end_encode)/1e6)
         sizes.append(len(data))
+        if digest is not None:
+            digest.update(len(data).to_bytes(4,'big'))
+            digest.update(data)
     def summary(values):
         return {k:round(v,3) for k,v in {'mean_ms':statistics.mean(values),'median_ms':statistics.median(values),'p95_ms':sorted(values)[max(0,int(len(values)*.95)-1)],'max_ms':max(values)}.items()}
-    print(json.dumps({'python':platform.python_version(),'platform':platform.platform(),'seed':a.seed,'count':a.count,
+    result={'python':platform.python_version(),'platform':platform.platform(),'seed':a.seed,'count':a.count,
         'layout':a.layout,'dimension':a.dimension,'project_root':str(a.project_root.resolve()),
         'measurement':'sequential generation without Instance cache, then section encoding and zlib level 1; generator bounded sampler cache may warm; not network throughput or player capacity',
-        'generation':summary(gen),'encoding':summary(encode),'compression':summary(compress),'mean_section_bytes':round(statistics.mean(sizes))},indent=2))
+        'generation':summary(gen),'encoding':summary(encode),'compression':summary(compress),'mean_section_bytes':round(statistics.mean(sizes))}
+    if digest is not None:
+        result['section_sha256']=digest.hexdigest()
+    print(json.dumps(result,indent=2))
 
 
 if __name__=='__main__': main()

@@ -9,6 +9,8 @@ from mcserver.modules.player_inventory import PlayerInventoryModule
 from mcserver.modules.crafting import CraftingModule
 from mcserver.modules.processing import ProcessingModule
 from mcserver.protocol.packets.crafting import RecipeBookAdd,RecipeBookSettings,RecipeBookState,RecipeProperties
+from mcserver.protocol.packets.crafting import RecipeSeen
+from mcserver.protocol.packets.protocol_extra import RecipeBookRemove
 from mcserver.protocol.state import State
 from processing_wire import Reader
 from test_survival import Writer
@@ -33,6 +35,8 @@ class ProcessingBookTests(unittest.IsolatedAsyncioTestCase):
         try:await self.server.shutdown()
         finally:self.patch.stop()
         self.assertFalse(self.processing.book.writers);self.assertFalse(self.processing.book.settings)
+        self.assertFalse(self.processing.book._hidden)
+        self.assertFalse(self.processing.book._highlights)
     def catalog(self):
         entries=[];resets=[]
         for packet in self.packets:
@@ -44,6 +48,91 @@ class ProcessingBookTests(unittest.IsolatedAsyncioTestCase):
     def crafting(self):
         module=CraftingModule(self.inventory);handle=self.server.install(module)
         return module,handle
+    async def test_all_catalog_deltas_are_bounded_and_round_trip_exact_displays(self):
+        crafting, _ = self.crafting()
+        book = crafting.book
+        self.assertIs(book, self.processing.book)
+        self.packets.clear()
+        await book.refresh(self.player)
+        original, _ = self.catalog()
+        self.packets.clear()
+        self.assertFalse(book._hidden or book._highlights)
+        self.assertEqual(await book.take(self.player, '*'), 1137)
+        removed = [p.recipe_ids for p in self.packets if isinstance(p, RecipeBookRemove)]
+        self.assertTrue(all(1 <= len(batch) <= 64 for batch in removed))
+        self.assertEqual([i for batch in removed for i in batch], list(range(1137)))
+        self.packets.clear()
+        self.assertEqual(await book.take(self.player, '*'), 0)
+        self.assertFalse(self.packets)
+        await book.refresh(self.player)
+        self.assertEqual(self.catalog(), ([], [True]))
+        self.packets.clear()
+        self.assertEqual(await book.give(self.player, '*'), 1137)
+        entries, resets = self.catalog()
+        self.assertFalse(any(resets))
+        self.assertEqual(entries, [dict(row, flags=2) for row in original])
+        self.assertFalse(book._hidden)
+        self.assertTrue(book.knows(self.player, '*'))
+
+    async def test_cancelled_delta_cannot_leave_an_open_partially_updated_client(self):
+        book = self.processing.book
+        entered = asyncio.Event()
+        async def block(connection, packet):
+            if isinstance(packet, RecipeBookRemove):
+                entered.set()
+                await asyncio.Event().wait()
+        with patch.object(Connection, 'send', block):
+            job = asyncio.create_task(book.take(self.player, '*'))
+            await asyncio.wait_for(entered.wait(), 1)
+            job.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await job
+        self.assertTrue(self.c.closing)
+        self.assertFalse(book.writers)
+
+    async def test_leave_releases_preferences_hidden_recipes_and_highlights(self):
+        from mcserver import PlayerLeaveEvent
+        book = self.processing.book
+        await book.packet(self.player, RecipeBookState(2, True, False))
+        await book.take(self.player, '*')
+        await book.give(self.player, self.processing.processing.name(0))
+        self.assertTrue(book._hidden and book._highlights and book.settings)
+        await self.server.events.emit(PlayerLeaveEvent(self.player))
+        self.assertFalse(book._hidden or book._highlights or book.settings)
+        self.assertEqual(await book.take(self.player, '*'), 0)
+
+    async def test_partial_refresh_provider_removal_and_seen_acknowledgement(self):
+        crafting, handle = self.crafting()
+        book = crafting.book
+        data = self.processing.processing
+        name = data.name(64)
+        await book.take(self.player, 'oak_planks')
+        await book.take(self.player, data.name(0))
+        await book.take(self.player, name)
+        self.assertEqual(await book.give(self.player, name), 1)
+        self.assertEqual(await book.give(self.player, name), 0)
+        with self.assertRaises(ValueError):
+            await book.take(self.player, 'unknown_recipe')
+        self.packets.clear()
+        await book.refresh(self.player)
+        entries, resets = self.catalog()
+        self.assertEqual(len(entries), 1135)
+        self.assertEqual(sum(resets), 1)
+        self.assertEqual([e['index'] for e in entries if e['flags']], [1094])
+        self.packets.clear()
+        await handle.aclose()
+        self.assertEqual(len(self.catalog()[0]), 106)
+        for index in (-1, 2147483647, 1093):
+            await self.server.events.emit(PacketReceiveEvent(self.c, RecipeSeen(index)))
+        self.assertTrue(book._highlights)
+        await self.server.events.emit(PacketReceiveEvent(self.c, RecipeSeen(1094)))
+        self.assertFalse(book._highlights)
+        self.packets.clear()
+        await book.refresh(self.player)
+        self.assertFalse(any(e['flags'] for e in self.catalog()[0]))
+        self.assertEqual(await book.give(self.player, '*'), 1)
+        self.assertFalse(book._hidden)
+
     async def test_standalone_book_contains_all_native_cooking_displays_and_input_sets(self):
         entries,resets=self.catalog();self.assertEqual(len(entries),107);self.assertEqual(resets,[True,False])
         self.assertEqual({entry['index'] for entry in entries},set(range(1030,1137)))

@@ -21,6 +21,23 @@ def square(cx, cz, r):
 
 
 class PlanTests(unittest.TestCase):
+    def test_partial_flight_prioritizes_center_then_direction_without_changing_coverage(self):
+        for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1), (-1, 1)):
+            tracker = ChunkTracker()
+            tracker.update(-4, 2, 3)
+            mask = AckMask((-4, 2), 3)
+            mask.add(-4, 2)
+            cx, cz = -4 + dx, 2 + dz
+            loads, unloads = tracker.plan(cx, cz, 3, mask, anticipate=True)
+            ordered = list(loads)
+            self.assertEqual(ordered[:2], [(cx, cz), (cx + dx, cz + dz)])
+            self.assertCountEqual(ordered, square(cx, cz, 3) - {(-4, 2)})
+            self.assertEqual(list(unloads), [])
+            # Without a mask, the radial watermark must still describe every prefix.
+            loads, _ = tracker.plan(cx + 1, cz, 3, anticipate=True)
+            expected = square(cx + 1, cz, 3) - square(cx, cz, 3)
+            self.assertEqual(list(loads), sorted(expected, key=lambda p: tracker.order_key(*p, (cx + 1, cz), 3)))
+
     def test_partial_transition_deltas_and_ack_order(self):
         rng = Random(104)
         tracker = ChunkTracker()
@@ -207,6 +224,41 @@ class DistanceTcpTests(unittest.IsolatedAsyncioTestCase):
         await self.client.load()
         await self.finish()
         self.assertTrue(self.player.has_chunk(2, 2))
+
+    async def test_moving_during_generation_sends_overlap_and_repairs_holes_after_turn(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        original = type(self.world).chunks_async
+
+        async def hold(world, coords):
+            if not entered.is_set():
+                entered.set()
+                await release.wait()
+            return await original(world, coords)
+
+        with patch.object(type(self.world), 'chunks_async', hold):
+            await self.join()
+            await asyncio.wait_for(entered.wait(), 3)
+            await self.player.teleport(32.5, 64., .5)
+            release.set()
+            first = []
+            while True:
+                pid, reader = await self.recv()
+                if pid == ChunkDataAndLight.ID:
+                    first.append((reader.read_int(), reader.read_int()))
+                elif pid == ChunkBatchFinished.ID:
+                    self.assertEqual(reader.read_varint(), len(first))
+                    break
+            self.assertCountEqual(first, [(0, 0), (0, -1), (0, 1)])
+            self.assertFalse(any(self.player.has_chunk(*pos) for pos in first))
+            # Revert while the filtered batch is still unacknowledged.
+            await self.player.teleport(.5, 64., .5)
+            await self.client.ack()
+            rest, _, _ = await self.client.load(25 - len(first))
+            await self.finish()
+        received = first + [(c['x'], c['z']) for c in rest]
+        self.assertCountEqual(received, square(0, 0, 2))
+        self.assertTrue(all(self.player.has_chunk(*pos) for pos in received))
+        self.assertIsNone(self.player._handler._partial_loaded)
 
     async def test_change_before_first_batch_discards_stale_work(self):
         self.server.cfg.chunk_prefetch_batches = 0

@@ -24,6 +24,7 @@ async def _ghost(service,player,session,recipe,source):
     from .processing import _WRITING
     async with session.lock:
         if not _live(service,player,session):return
+        if not service.book._allows(player,service.processing.metadata['display_offset']+recipe.index):return
         if source!=(session.container.revision,session.inventory.state):return
         token=_WRITING.set((service,player))
         try:await player.connection.send(CraftRecipeGhost(session.window,service.processing.displays.get(recipe.index)))
@@ -41,14 +42,14 @@ async def autofill(service,player,session,packet):
     if packet.window!=session.window:
         await service._sync(session,force=True);return
     index=packet.recipe-service.processing.metadata['display_offset']
-    if not 0<=index<service.processing.metadata['recipes']:
+    if not 0<=index<service.processing.metadata['recipes'] or not service.book._allows(player,packet.recipe):
         await service._sync(session,force=True);return
     recipe=service.processing.recipe(index);machine=session.container
     if recipe.kind!=machine.kind:
         await service._sync(session,force=True);return
     await service.advance(machine)
     if not _live(service,player,session):return
-    if not service._click_ready(session):
+    if not service.book._allows(player,packet.recipe) or not service._click_ready(session):
         await service._sync(session,force=True);return
     plan=service._make_plan(session);before=tuple(plan.slots)
     old_input=before[0];data=service.inventory.data

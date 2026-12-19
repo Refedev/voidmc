@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import sys
 import zlib
 
 from .handlers import (
@@ -103,7 +104,8 @@ class Connection:
                     break
                 await self._handle_frame(raw)
         except (asyncio.IncompleteReadError, ConnectionError):
-            self.log.info("İstemci bağlantıyı kapattı")
+            if not self.closing:
+                self.log.info("İstemci bağlantıyı kapattı")
         except asyncio.TimeoutError:
             self.log.warning("Zaman aşımı: %.0f sn boyunca veri gelmedi", self.cfg.read_timeout)
             await self.disconnect("Timed out")
@@ -111,6 +113,8 @@ class Connection:
             self.log.warning("Protokol hatası: %s", exc)
             await self.disconnect(f"Protokol hatası: {exc}")
         except asyncio.CancelledError:
+            if self.state is State.PLAY and not self.closing and not self.server._closing:
+                self.log.warning("PLAY oturumu iptal edildi (oyuncu=%s)", self.username)
             raise
         except Exception:  # noqa: BLE001
             self.log.exception("Beklenmeyen hata")
@@ -160,6 +164,20 @@ class Connection:
         if self.closing:
             return
         self.closing = True
+        if self.state is State.PLAY and not self._disconnecting and not self.server._closing:
+            # Preserve the first closer. Once the socket is gone the reader
+            # sees only EOF and cannot tell which module initiated shutdown.
+            caller = sys._getframe(1)
+            if caller.f_code is not Connection.run.__code__:
+                error = sys.exception()
+                log_close = self.log.warning if error is not None else self.log.info
+                log_close(
+                    "PLAY bağlantısı kapatıldı (%s.%s:%d, neden=%s, oyuncu=%s, chunk ACK bekliyor=%s)",
+                    caller.f_globals.get("__name__"), caller.f_code.co_qualname, caller.f_lineno,
+                    type(error).__name__ if error else "doğrudan kapatma",
+                    self.username, self.play._awaiting_batch,
+                )
+            del caller
         try:
             self.writer.close()
             await asyncio.wait_for(self.writer.wait_closed(), 2)

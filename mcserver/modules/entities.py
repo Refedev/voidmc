@@ -151,10 +151,17 @@ class LivingEntitiesModule:
 
     def _watch(self):
         if self._active and self._entities and not self._watchers:
+            self._watchers.append(self.server.observe_instance_removals(self._remove_instance))
             for kind,callback in ((PlayerJoinEvent,self.on_view),(PlayerViewEvent,self.on_view),
                                   (PlayerPositionEvent,self.on_position)):
                 self._watchers.append(self.server.events.on(kind,callback))
         elif not self._entities:self._unwatch()
+
+    def _remove_instance(self, instance):
+        # Instance removal requires an empty player set. There is nobody to refresh.
+        for entity in tuple(self._entities.values()):
+            if entity.instance is instance:
+                self._retire(entity)
 
     def _unwatch(self):
         for remove in self._watchers:remove()
@@ -164,6 +171,27 @@ class LivingEntitiesModule:
     def entities(self):return tuple(self._entities.values())
 
     def get(self,entity_id):return self._entities.get(entity_id)
+
+    def _has_nearby_tracked(self, player, tracked, radius):
+        """Synchronous wake check for optional AI modules, using the smaller search space."""
+        if not tracked or not player.connection.play_joined or player.connection.closing:
+            return False
+        world, pos = player.instance, player.position
+        x, _, z = pos
+        left, right = math.floor(x - radius) // 16, math.floor(x + radius) // 16
+        front, back = math.floor(z - radius) // 16, math.floor(z + radius) // 16
+        if len(tracked) <= (right - left + 1) * (back - front + 1):
+            for entity in tracked:
+                if entity.instance is world and not entity.dead and math.dist(entity.position, pos) <= radius:
+                    return True
+        else:
+            for cx in range(left, right + 1):
+                for cz in range(front, back + 1):
+                    for identity in self._cells.get((world, cx, cz), ()):
+                        entity = self._entities[identity]
+                        if entity in tracked and not entity.dead and math.dist(entity.position, pos) <= radius:
+                            return True
+        return False
 
     def contains(self,entity):
         return (self._active and isinstance(entity,LivingEntity) and entity.alive and

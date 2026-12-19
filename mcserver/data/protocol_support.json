@@ -186,7 +186,7 @@
   },
   "play/serverbound/block_place": {
     "status": "partial",
-    "behavior": "Common placement and toggles, double chests, beds, cauldrons, spawn eggs, redstone dust, diode settings, signs, Nether ignition, respawn anchor charging and binding, and End eyes. Survival consumes placed items. Creative preserves them. Isolated wire supports dot/cross toggling",
+    "behavior": "Common placement and toggles, double chests, beds, cauldrons, spawn eggs, redstone dust, diode settings, signs, Nether ignition, respawn anchor charging and binding, hive harvesting, and End eyes. Survival consumes placed items. Creative preserves them. Isolated wire supports dot/cross toggling",
     "limits": "Specialized placement rules are partial. Adventure block edits require application support."
   },
   "play/serverbound/set_creative_slot": {
@@ -506,7 +506,7 @@
   },
   "play/serverbound/craft_recipe_request": {
     "status": "partial",
-    "behavior": "Optional 1030 crafting + 107 cooking recipe autofill; own screen/category guards, canonical inputs and ghost",
+    "behavior": "Optional autofill for 1030 crafting and 107 cooking recipes with per-player unlock, menu and category checks",
     "limits": "Plain componentless material only; cooking overflow return rejected; no advancement discovery"
   },
   "play/serverbound/recipe_book": {
@@ -516,8 +516,8 @@
   },
   "play/clientbound/recipe_book_add": {
     "status": "partial",
-    "behavior": "Ordered selected crafting/cooking displays; one initial reset, bounded 64-entry batches, rebuild on removal",
-    "limits": "All selected recipes unlocked; special crafting serializers absent"
+    "behavior": "Crafting and cooking catalogs with per-player grants, highlights and filtered refresh in batches of up to 64",
+    "limits": "No unlock toasts, automatic discovery or persistence"
   },
   "play/clientbound/recipe_book_settings": {
     "status": "partial",
@@ -535,9 +535,9 @@
     "limits": ""
   },
   "play/serverbound/displayed_recipe": {
-    "status": "ignored",
-    "behavior": "Optional seen acknowledgement consumed without extra per-player history",
-    "limits": "Module sends no highlight flags; no advancement discovery"
+    "status": "module",
+    "behavior": "Clear the acknowledged recipe highlight for this player",
+    "limits": "Only the active crafting and cooking catalogs"
   },
   "play/clientbound/set_player_inventory": {
     "status": "partial",
@@ -571,7 +571,7 @@
   },
   "play/clientbound/sound_effect": {
     "status": "partial",
-    "behavior": "Inline named sound holder for optional consumables, projectiles, TNT priming, fishing, animals, cauldrons, buckets, signs, chest lids, respawn anchors, Ender Eye launch and death, and comparator mode changes",
+    "behavior": "Inline named sound holder for optional consumables, projectiles, TNT priming, fishing, animals, cauldrons, buckets, hive harvesting, signs, chest lids, respawn anchors, Ender Eye launch and death, and comparator mode changes",
     "limits": "Optional player/spawned-viewer relay; not full sound registry/audibility/ambient simulation"
   },
   "play/clientbound/craft_progress_bar": {
@@ -965,14 +965,14 @@
     "limits": ""
   },
   "play/clientbound/end_combat_event": {
-    "status": "codec_only",
-    "behavior": "Combat tracker exit notification codec",
-    "limits": ""
+    "status": "module",
+    "behavior": "Vitals sends the victim the elapsed ticks on death or timeout after the last health damage.",
+    "limits": "20 Hz projected from the player clock. Up to 16384 pending exits."
   },
   "play/clientbound/enter_combat_event": {
-    "status": "codec_only",
-    "behavior": "Combat tracker entry notification codec",
-    "limits": ""
+    "status": "module",
+    "behavior": "Vitals notifies the victim once on health damage caused by a player or living entity.",
+    "limits": "Uses the projectile owner when supplied. Fully absorbed hits do not start combat."
   },
   "play/clientbound/face_player": {
     "status": "implemented",
@@ -985,9 +985,9 @@
     "limits": ""
   },
   "play/clientbound/recipe_book_remove": {
-    "status": "codec_only",
-    "behavior": "Dynamic recipe removal codec",
-    "limits": ""
+    "status": "module",
+    "behavior": "Revoke individual or all known recipe displays per player in batches of up to 64",
+    "limits": "Session only, manual crafting remains available"
   },
   "play/clientbound/remove_resource_pack": {
     "status": "codec_only",

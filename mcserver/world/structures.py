@@ -120,7 +120,6 @@ def _palette() -> dict[str, int]:
         "mossy_stone_bricks": b["mossy_stone_bricks"].default,
         "cracked_stone_bricks": b["cracked_stone_bricks"].default,
         "spawner": b["spawner"].default,
-        "bookshelf": b["bookshelf"].default,
         "oak_slab_oak": b["oak_slab"].state(type="top", waterlogged=False),
         "epf_n0": b["end_portal_frame"].state(facing="north", eye=False),
         "epf_n1": b["end_portal_frame"].state(facing="north", eye=True),

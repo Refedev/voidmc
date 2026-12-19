@@ -77,6 +77,29 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await loop.run_in_executor(pool, _inspect_worker, second),
                          (2, 9, 18, (), 43))
 
+    async def test_shared_neighbor_cache_avoids_duplicate_generation_and_matches_worker(self):
+        from mcserver.modules.lighting import LightingModule
+        server = Server(ServerConfig(chunk_workers=2))
+        self.addAsyncCleanup(server.shutdown)
+        world = server.create_instance('world', LandscapeGenerator(42))
+        lighting = LightingModule(world)
+        server.install(lighting)
+        coords = [(0, 0), (1, 0), (0, 1), (1, 1)]
+        packets = await world.chunks_async(coords)
+        self.assertEqual(lighting.prepared.misses, 16)
+        self.assertEqual(len(lighting.prepared), 16)
+        await world.chunks_async([(2, 0), (2, 1)])
+        self.assertEqual(lighting.prepared.misses, 20)
+        self.assertEqual(lighting.prepared.hits, 8)
+        reference = await server.workers.build_lit_chunks(generator_spec(world), coords)
+        expected = {(x, z): (sections, light, heights) for x, z, sections, light, heights in reference}
+        self.assertEqual([(p.section_data, p.light_data, p.heightmaps) for p in packets],
+                         [expected[pos] for pos in coords])
+        world.set_block(5, 180, 5, 1)
+        self.assertIsNone(lighting.prepared.get((world, 0, 0)))
+        self.assertIsNone(lighting.cached(world, 1, 1))
+        self.assertIsNotNone(lighting.cached(world, 2, 0))
+
     async def test_thread_fallback_has_separate_mutable_caches(self):
         with ThreadPoolExecutor(max_workers=1) as a, ThreadPoolExecutor(max_workers=1) as b:
             first = a.submit(_interp_light, 2000000).result()[2]

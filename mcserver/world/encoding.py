@@ -91,6 +91,20 @@ class PackedSnapshot:
         si, ly = divmod(y - self.min_y, 16)
         return self._value(si * 2, (ly << 8) | (z << 4) | x)
 
+    def column_height(self, x, z, flags, kind):
+        """Read one height from packed data when the lighting cache has expired."""
+        col = (z << 4) | x
+        for si in range(len(self._rows) // 8 - 1, -1, -1):
+            row = si * 2
+            if not self._rows[si * 8 + 1]:
+                if flags[self._value(row, 0)] & kind:
+                    return self.min_y + (si + 1) * 16
+                continue
+            for ly in range(15, -1, -1):
+                if flags[self._value(row, (ly << 8) | col)] & kind:
+                    return self.min_y + si * 16 + ly + 1
+        return self.min_y
+
     def get_biome(self, x, y, z, default):
         si, ly = divmod(y - self.min_y, 16)
         return self._value(si * 2 + 1, ((ly >> 2) << 4) | ((z >> 2) << 2) | (x >> 2))

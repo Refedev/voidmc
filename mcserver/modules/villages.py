@@ -430,12 +430,15 @@ class VillagePopulationModule:
                 pass
         elif loot_kind == "shipwreck_map":
             try:
-                si = getattr(world.server, "_special_items", None)
-                if si is not None and getattr(si, "_active", False):
-                    mid = si.allocate_map(world, x, z, scale=1)
+                si = world.server.service("special_items")
+                mid = None
+                if si is not None and si._active:
+                    mid = si.allocate_map(world, x, z, scale=1, explored_only=True)
+                if mid is None:
+                    # No backing record: keep the loot usable without inventing an ID.
+                    _put_special(ItemStack(gdata.item_id("map"), 1))
                 else:
-                    mid = (abs(seed) % 900) + 1
-                _put_special(ItemStack(gdata.item_id("filled_map"), 1).with_map_id(mid))
+                    _put_special(ItemStack(gdata.item_id("filled_map"), 1).with_map_id(mid))
                 _put_special(ItemStack(gdata.item_id("compass"), 1))
             except ValueError:
                 pass

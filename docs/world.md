@@ -195,6 +195,19 @@ Sığ bataklıklarda çamur, kil, nilüferler ve geniş taçlı meşeler bulunur
 Su kenarlarında kamışlar, bataklık kıyılarında mavi orkideler ve ateş böceği
 çalıları görülür. İsteğe bağlı ışık modülü çalının yerel ışığını hesaplar.
 
+Chunk üretilirken taban kayası ve derin kayrak dağılımı bir seferde
+16 × 16 blokluk bir katman için hesaplanır. Mağara sınırlarında 4 × 4
+sütun birlikte taranır. Bir sütun kayadan boşluğa veya boşluktan kayaya
+geçtiğinde aralığın sınırı kaydedilir. Gürültü katmanlarının geçici verileri
+aşamalar arasında serbest bırakılır. Tek blok sorguları aynı
+dağılımı bağımsız olarak hesaplar. [Ölçümler ve doğrulama](../BENCHMARK.md#0100-sonrası--overworld-üretimi)
+
+Meşe, huş ve kiraz ağaçlarında doğal arı yuvaları bulunabilir. Kiraz
+ağaçlarında eğik dalların altındaki yuva gövdenin yanına bağlanır.
+`generator.bee_nests_in_chunk(cx, cz)` üretimdeki aday konumları verir.
+[Arılar ve bal hasadı](gameplay.md#arılar-ve-bal-hasadı) bölümü oyuncu
+düzenlemelerinin bu konumları nasıl etkilediğini açıklar.
+
 Nilüferi su kaynağına veya uygun buza bakarak, kamışı yanından su geçen
 uygun zemine ya da başka bir kamışa, ateş böceği çalısını uygun toprağa
 dikebilirsiniz. Survival'da başarılı dikim bir eşya tüketir. Creative

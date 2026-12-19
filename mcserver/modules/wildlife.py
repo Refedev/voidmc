@@ -12,6 +12,8 @@ from ..interaction_data import interaction_data
 from ..log import get_logger
 from ..world.item_physics import ItemPhysics
 from ..world.landscape import LandscapeGenerator
+from ..world.spawning import monster_brightness, monster_light_limits, monster_light_roll
+from ..world.weather_climate import WORLD_SURFACE, column_height
 from .entities import living_entity_types
 
 _DIMENSIONS = frozenset(("minecraft:overworld", "minecraft:overworld_caves", "minecraft:the_nether", "minecraft:the_end"))
@@ -64,6 +66,7 @@ _OVERWORLD_EXTRA_HOSTILE: dict[str, tuple[tuple[int, str, int, int], ...]] = {
 }
 _DEFAULT_OVERWORLD_EXTRA = ((60, "spider", 1, 2), (72, "enderman", 1, 2), (76, "witch", 1, 1))
 
+_NEST_FRONT = {"north": (0, -1), "south": (0, 1), "west": (-1, 0), "east": (1, 0)}
 _LAND_SPECIES = frozenset((
     "horse", "donkey", "mule", "wolf", "fox", "rabbit", "polar_bear", "armadillo",
     "llama", "frog", "turtle", "goat", "parrot", "panda", "ocelot", "bee",
@@ -159,6 +162,7 @@ class WildlifeSpawningModule:
         self._data = None
         self._collision = None
         self._kinds = None
+        self._light_limits = {}
         self._water_id = -1
         self._lava_id = -1
         self._land_floor_ids: frozenset[int] = frozenset()
@@ -180,6 +184,8 @@ class WildlifeSpawningModule:
         for world in worlds:
             inst = context.server.instances[world] if isinstance(world, str) else world
             if inst.encoder.dimension in _DIMENSIONS:
+                if inst.encoder.dimension in ("minecraft:overworld", "minecraft:overworld_caves"):
+                    self._light_limits[inst.encoder.dimension] = monster_light_limits(inst)
                 self._selected.add(inst.name)
         self._requested = ()
         self._active = True
@@ -267,23 +273,21 @@ class WildlifeSpawningModule:
         return c
 
     def _biome_name(self, world, x: int, y: int, z: int) -> str | None:
-        gen = world.generator
-        if isinstance(gen, LandscapeGenerator):
-            return "minecraft:" + gen.biome_at(x, z)
+        # Use the quart cell sent to clients, including live biome edits.
         bid = world.get_biome(x, y, z)
         for name, identity in world.encoder.biome_ids.items():
             if identity == bid:
                 return name
         return None
 
-    def _clear_space(self, world, kind: str, point: tuple[float, float, float], *, water_ok: bool = False) -> bool:
+    def _clear_space(self, world, kind: str, point: tuple[float, float, float], *, water_ok: bool = False, cache=None) -> bool:
         dim = self._kinds.get(kind)
         if dim is None:
             return False
         x, y, z = point
         r = dim.width * 0.5
         body = (x - r, y, z - r, x + r, y + dim.height, z + r)
-        if not water_ok and not self._collision.clear(world, body, {}):
+        if not water_ok and not self._collision.clear(world, body, cache if cache is not None else {}):
             return False
         for ent in self.entities._entities.values():
             if ent.dead or ent.instance is not world:
@@ -356,17 +360,37 @@ class WildlifeSpawningModule:
         self._visited_nests[key] = None
         while len(self._visited_nests) > 4096:
             self._visited_nests.popitem(last=False)
-        nests = gen.bee_nests_in_chunk(cx, cz)
-        if not nests or c_land >= self.max_land + 8:
+        room = min(self.max_land + 8 - c_land, self.entities.max_entities - len(self.entities._entities))
+        if room <= 0:
             return 0
         added = 0
-        for nx, ny, nz in nests:
-            for _ in range(self.random.randint(2, 3)):
-                if len(self.entities._entities) >= self.entities.max_entities:
-                    break
-                pt = (nx + 0.5 + self.random.uniform(-1.5, 1.5), float(ny - 0.5), nz + 0.5 + self.random.uniform(-1.5, 1.5))
-                if self._spawn_now(world, "bee", pt) is not None:
+        for nx, ny, nz in gen.bee_nests_in_chunk(cx, cz):
+            # Generation supplies candidates only. Players can remove a nest,
+            # turn its entrance into a wall or already have animals outside.
+            state = world.get_block(nx, ny, nz)
+            block = self._data.block(state)
+            if block.name != "bee_nest":
+                continue
+            dx, dz = _NEST_FRONT[block.properties(state)["facing"]]
+            fx, fz = nx + dx, nz + dz
+            if not self._in_bounds(world, fx, ny, fz) or world.get_block(fx, ny, fz):
+                continue
+            cache = {}
+            group = min(room - added, self.random.randint(2, 3))
+            # At most three distinct cells in front of the nest. Reuse
+            # collision reads only within this attempt.
+            for side in (0, -1, 1):
+                x, z = fx + side * dz, fz - side * dx
+                if side and (not self._in_bounds(world, x, ny, z) or world.get_block(x, ny, z)):
+                    continue
+                pt = (x + 0.5, ny + 0.125, z + 0.5)
+                if self._clear_space(world, "bee", pt, cache=cache) and self._spawn_now(world, "bee", pt) is not None:
                     added += 1
+                    group -= 1
+                    if not group:
+                        break
+            if added >= room:
+                break
         return added
 
     def _try_land_pack(self, player, world, anchor_x: int, anchor_z: int, counts: dict[str, int]) -> int:
@@ -374,14 +398,12 @@ class WildlifeSpawningModule:
             return 0
         if not self._in_bounds(world, anchor_x, 64, anchor_z) or not player.has_chunk(anchor_x // 16, anchor_z // 16):
             return 0
-        chunk = world._read_blocks(anchor_x // 16, anchor_z // 16)
-        lx, lz = anchor_x & 15, anchor_z & 15
-        top_y = chunk.get_height(lx, lz) - 1
-        while top_y > chunk.min_y + 2 and self._data.block(chunk.get_block(lx, top_y, lz)).name in ("short_grass", "tall_dry_grass", "short_dry_grass", "fern", "poppy", "dandelion", "pink_petals", "wildflowers", "snow"):
+        top_y = column_height(world, anchor_x, anchor_z, WORLD_SURFACE) - 1
+        while top_y > world.encoder.min_y + 2 and self._data.block(world.get_block(anchor_x, top_y, anchor_z)).name in ("short_grass", "tall_dry_grass", "short_dry_grass", "fern", "poppy", "dandelion", "pink_petals", "wildflowers", "snow"):
             top_y -= 1
         if not self._in_bounds(world, anchor_x, top_y + 1, anchor_z):
             return 0
-        floor_st = chunk.get_block(lx, top_y, lz)
+        floor_st = world.get_block(anchor_x, top_y, anchor_z)
         if floor_st not in self._land_floor_ids:
             return 0
         bname = self._biome_name(world, anchor_x, top_y + 1, anchor_z)
@@ -398,19 +420,17 @@ class WildlifeSpawningModule:
             pz = anchor_z + (self.random.randint(-4, 4) if step else 0)
             if not player.has_chunk(px // 16, pz // 16):
                 continue
-            ch = world._read_blocks(px // 16, pz // 16)
-            plx, plz = px & 15, pz & 15
-            fy = ch.get_height(plx, plz) - 1
+            fy = column_height(world, px, pz, WORLD_SURFACE) - 1
             if not self._in_bounds(world, px, fy + 1, pz):
                 continue
-            fst = ch.get_block(plx, fy, plz)
+            fst = world.get_block(px, fy, pz)
             if fst not in self._land_floor_ids or world.get_block(px, fy + 1, pz) in (self._water_id, self._lava_id):
                 continue
             py = fy + 1.5 if kind == "bee" else float(fy + 1)
             pt = (px + 0.5, py, pz + 0.5)
             if not self._distance_ok(world, pt, 16.0, 96.0):
                 continue
-            if kind != "bee" and not self._clear_space(world, kind, pt):
+            if not self._clear_space(world, kind, pt):
                 continue
             if self._spawn_now(world, kind, pt) is not None:
                 spawned += 1
@@ -466,21 +486,20 @@ class WildlifeSpawningModule:
                 spawned += 1
         return spawned
 
-    def _try_monster_or_ambient(self, player, world, ax: int, az: int, counts: dict[str, int]) -> int:
+    def _monsters_allowed(self, world, count):
+        return (count < self.max_monsters and world_game_rule(world, "spawn_monsters", True)
+                and (self.vitals is None or self.vitals.difficulty != 0)
+                and any(p.game_mode in (0, 2) and p.can_interact for p in world.players))
+
+    async def _try_monster_or_ambient(self, player, world, ax: int, az: int, counts: dict[str, int]) -> int:
         if not player.has_chunk(ax // 16, az // 16) or abs(ax) >= 29_999_999 or abs(az) >= 29_999_999:
             return 0
         dim = world.encoder.dimension
-        allow_monsters = (
-            world_game_rule(world, "spawn_monsters", True)
-            and (self.vitals is None or self.vitals.difficulty != 0)
-            and any(p.game_mode in (0, 2) for p in world.players)
-            and counts["mon"] < self.max_monsters
-        )
+        allow_monsters = self._monsters_allowed(world, counts["mon"])
         if dim == "minecraft:the_end":
             if not allow_monsters:
                 return 0
-            ch = world._read_blocks(ax // 16, az // 16)
-            y = ch.get_height(ax & 15, az & 15)
+            y = column_height(world, ax, az, WORLD_SURFACE)
             if y <= world.encoder.min_y + 4 or not self._in_bounds(world, ax, y, az):
                 return 0
             pt = (ax + 0.5, float(y), az + 0.5)
@@ -513,8 +532,7 @@ class WildlifeSpawningModule:
             return 1 if self._spawn_now(world, kind, pt) is not None else 0
 
         # Overworld dark cave ambient bat OR extra hostiles
-        ch = world._read_blocks(ax // 16, az // 16)
-        upper = min(world.encoder.min_y + world.encoder.height - 2, ch.get_height(ax & 15, az & 15))
+        upper = min(world.encoder.min_y + world.encoder.height - 2, column_height(world, ax, az, WORLD_SURFACE))
         y = self.random.randint(world.encoder.min_y + 2, max(world.encoder.min_y + 2, upper))
         if not self._in_bounds(world, ax, y, az):
             return 0
@@ -529,26 +547,41 @@ class WildlifeSpawningModule:
         st = world.get_block(ax, y, az)
         if st == self._water_id and y < world.sea_level - 2:
             kind = "drowned"
-        elif st == 0 and world.get_block(ax, y - 1, az) in self._land_floor_ids or (self._data.full_cube(world.get_block(ax, y - 1, az))):
+        elif st == 0:
+            floor = world.get_block(ax, y - 1, az)
+            if floor not in self._land_floor_ids and not self._data.full_cube(floor):
+                return 0
             entries = _OVERWORLD_EXTRA_HOSTILE.get(bname, _DEFAULT_OVERWORLD_EXTRA)
             kind, _, _ = _weighted_pick(entries, self.random)
         else:
             return 0
-        # Dark check via lighting if present
-        if self.lighting is not None and self.lighting._active and world.lighting is self.lighting:
-            cached = self.lighting.cached(world, ax // 16, az // 16)
-            if cached is not None:
-                from ..world.lighting import sample_light
-                sky, blk = sample_light(cached.light_data, ax, y, az, min_y=world.encoder.min_y, height=world.encoder.height)
-                if blk > 0:
-                    return 0
-                dark = 10 if (world.time_of_day % 24000) in range(13000, 23000) else 0
-                if max(blk, sky - dark) > 4:
-                    return 0
         pt = (ax + 0.5, float(y), az + 0.5)
         if not self._distance_ok(world, pt, 24.0, 96.0):
             return 0
-        if kind != "drowned" and not self._clear_space(world, kind, pt):
+        # The same bounded lighting service handles cold and warm chunks.
+        # Edits while a cold query is suspended invalidate the candidate.
+        light = self.lighting
+        if light is None or not light._active or world.lighting is not light:
+            return 0
+        revision = world._edit_revision
+        try:
+            sky, block = await light.levels(world, ax, y, az)
+        except MemoryError:
+            return 0
+        except RuntimeError:
+            if not self._active or not light._active or world.lighting is not light:
+                return 0
+            raise
+        if (not self._world_ok(world) or world._edit_revision != revision
+                or world.lighting is not light or player.instance is not world
+                or not player.can_interact or not player.has_chunk(ax // 16, az // 16)
+                or not self._monsters_allowed(world, self._counts(world)["mon"])
+                or not self._distance_ok(world, pt, 24.0, 96.0)):
+            return 0
+        threshold = monster_light_roll(sky, block, self.random, *self._light_limits[dim])
+        if threshold is None or monster_brightness(world, sky, block) > threshold:
+            return 0
+        if not self._clear_space(world, kind, pt, water_ok=kind == "drowned"):
             return 0
         return 1 if self._spawn_now(world, kind, pt) is not None else 0
 
@@ -563,8 +596,7 @@ class WildlifeSpawningModule:
         az = math.floor(player.position[2]) + self.random.randint(-36, 36)
         if not player.has_chunk(ax // 16, az // 16) or abs(ax) >= 29_999_999 or abs(az) >= 29_999_999:
             return 0
-        ch = world._read_blocks(ax // 16, az // 16)
-        y = ch.get_height(ax & 15, az & 15)
+        y = column_height(world, ax, az, WORLD_SURFACE)
         if y <= world.sea_level + 1 or not self._in_bounds(world, ax, y, az):
             return 0
         pt = (ax + 0.5, float(y), az + 0.5)
@@ -626,11 +658,13 @@ class WildlifeSpawningModule:
                 az = math.floor(player.position[2]) + self.random.randint(-self.radius, self.radius)
                 added = 0
                 if world.encoder.dimension in ("minecraft:overworld", "minecraft:overworld_caves"):
-                    added += self._spawn_nests_in_chunk(world, ax // 16, az // 16, counts["land"])
+                    if player.has_chunk(ax // 16, az // 16):
+                        added = self._spawn_nests_in_chunk(world, ax // 16, az // 16, counts["land"])
+                        counts["land"] += added
                     added += self._try_aquatic_pack(player, world, ax, az, counts)
                     added += self._try_land_pack(player, world, ax, az, counts)
                     added += self._try_wandering_trader(player, world, counts)
-                added += self._try_monster_or_ambient(player, world, ax, az, counts)
+                added += await self._try_monster_or_ambient(player, world, ax, az, counts)
                 if added:
                     total_spawned += added
                     touched_worlds.add(world)
@@ -655,7 +689,7 @@ class WildlifeSpawningModule:
         for cx, cz in event.confirmed:
             if not self._active or player.instance is not world:
                 break
-            n_nests = self._spawn_nests_in_chunk(world, cx, cz, counts["land"] + added)
+            n_nests = self._spawn_nests_in_chunk(world, cx, cz, counts["land"])
             if n_nests:
                 counts["land"] += n_nests
                 added += n_nests

@@ -6,12 +6,15 @@ from functools import lru_cache
 
 
 @lru_cache(maxsize=8)
-def _radial_indices(radius):
+def _radial_indices(radius, ahead_x=0, ahead_z=0):
     """Shared two-byte offsets. Stable ties follow increasing x then z."""
     side = radius * 2 + 1
     def distance(index):
         x, z = divmod(index, side)
-        return (x - radius)**2 + (z - radius)**2
+        dx, dz = x - radius, z - radius
+        if not dx and not dz:
+            return -1
+        return (dx - ahead_x)**2 + (dz - ahead_z)**2
     return array('H', sorted(range(side * side), key=distance))
 
 
@@ -58,7 +61,7 @@ class ChunkTracker:
     def loaded_count(self) -> int:
         return (2 * self.radius + 1) ** 2 if self.center is not None else 0
 
-    def plan(self, cx, cz, radius, partial=None):
+    def plan(self, cx, cz, radius, partial=None, *, anticipate=False):
         """Stream the delta without materializing the entire view per player."""
         if radius < 0:
             raise ValueError("radius cannot be negative")
@@ -70,9 +73,16 @@ class ChunkTracker:
 
         def loads():
             side = radius * 2 + 1
+            # A non-radial order requires explicit acknowledgement bits.
+            # Keep the current cell first and bias the rest one cell ahead
+            # only for overlapping, unfinished moves, never a distant jump.
+            ax = az = 0
+            if anticipate and partial is not None and self._inside(cx, cz, old, radius):
+                ax = (cx > old[0]) - (cx < old[0])
+                az = (cz > old[1]) - (cz < old[1])
             # The server caps view distance at 32. Keep update() usable by
             # applications with custom, larger trackers too.
-            indices = (_radial_indices(radius) if radius <= 32 else
+            indices = (_radial_indices(radius, ax, az) if radius <= 32 else
                        sorted(range(side * side), key=lambda i: (i // side - radius)**2 + (i % side - radius)**2))
             for index in indices:
                 dx, dz = divmod(index, side)

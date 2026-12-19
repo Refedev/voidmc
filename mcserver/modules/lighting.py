@@ -257,6 +257,28 @@ class LightingModule:
             return [refreshed[pos] for pos in coord_list]
         return packets
 
+    async def _neighbors(self, instance, spec, coords, revision):
+        from ..workers import halo_coords
+        # Only unmodified halos get here. Reuse the module's bounded cache
+        # across worker interpreters, consecutive batches and live relighting.
+        prepared = {}
+        missing = []
+        for pos in dict.fromkeys(pos for center in coords for pos in halo_coords(*center)):
+            entry = self.prepared.get((instance, *pos))
+            if entry is None:
+                missing.append(pos)
+            else:
+                prepared[pos] = entry
+        if missing:
+            groups = await self.server.workers.prepare_neighbors(spec, missing, self.max_cells)
+            valid = self._active and instance.lighting is self and self.revision == revision
+            for group in groups:
+                for x, z, entry in group:
+                    prepared[x, z] = entry
+                    if valid:
+                        self.prepared.put((instance, x, z), entry, entry.byte_size)
+        return prepared
+
     async def _build_batch(self, instance, coord_list):
         workers = self.server.workers
         spec = None
@@ -305,7 +327,11 @@ class LightingModule:
         if to_run:
             rev = self.revision
             try:
-                built = await workers.build_lit_chunks(spec, to_run, max_cells=self.max_cells)
+                shared = None
+                if (spec[0] in ('landscape', 'nether') and workers.layout.chunk_workers > 1
+                        and self.prepared.max_entries and self.prepared.max_bytes and len(to_run) <= 8):
+                    shared = await self._neighbors(instance, spec, to_run, rev)
+                built = await workers.build_lit_chunks(spec, to_run, max_cells=self.max_cells, prepared=shared)
                 valid = self._active and instance.lighting is self and self.revision == rev
                 for cx, cz, section_data, light_data_raw, heightmaps in built:
                     pos = (cx, cz)

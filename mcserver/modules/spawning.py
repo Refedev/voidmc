@@ -6,9 +6,10 @@ import random
 import time
 
 from ..events import (NaturalSpawnEvent,PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,
-    PlayerViewEvent,PlayerWorldResetEvent,PlayerVitalsEvent,EntityDeathEvent,GameRulesChangedEvent)
+    PlayerViewEvent,PlayerWorldResetEvent,PlayerVitalsEvent,PlayerGameModeChangedEvent,EntityDeathEvent,GameRulesChangedEvent)
 from ..gamerules import world_game_rule
-from ..world.spawning import spawning_data
+from ..world.spawning import monster_brightness, monster_light_limits, monster_light_roll, spawning_data
+from ..world.weather_climate import WORLD_SURFACE, column_height
 from ..world.item_physics import ItemPhysics
 from ..world.experience import f32
 
@@ -70,7 +71,7 @@ class ZombieSpawningModule:
         for world in selected:self.attach(context.server.instances[world] if isinstance(world,str) else world)
         self._requested=tuple(self._selected)
         context.add_cleanup(self.entities.observe_removals(self.on_remove))
-        for event in (PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,PlayerViewEvent,PlayerWorldResetEvent,PlayerVitalsEvent):
+        for event in (PlayerJoinEvent,PlayerLeaveEvent,PlayerPositionEvent,PlayerViewEvent,PlayerWorldResetEvent,PlayerVitalsEvent,PlayerGameModeChangedEvent):
             context.on(event,self.on_player)
         context.on(EntityDeathEvent,self.on_death)
         context.on(GameRulesChangedEvent,self.on_rules)
@@ -88,15 +89,7 @@ class ZombieSpawningModule:
         self._selected.add(world.name)
         dimension=world.encoder.dimension
         if dimension not in self._rules:
-            node=world.server.registries.entry('minecraft:dimension_type',dimension)['value']
-            light=node['monster_spawn_light_level']['value']
-            if isinstance(light,int):low=high=light
-            elif light['type']['value']=='minecraft:uniform':
-                low,high=light['min_inclusive']['value'],light['max_inclusive']['value']
-            else:raise ValueError('unsupported native monster light provider')
-            limit=node['monster_spawn_block_light_limit']['value']
-            if not 0<=low<=high<=15 or not 0<=limit<=15:raise ValueError('invalid monster light rule')
-            self._rules[dimension]=(limit,low,high)
+            self._rules[dimension] = monster_light_limits(world)
 
     def _world(self,world):
         return (self._active and world.name in self._selected and self.entities._active and self.zombies._active
@@ -177,17 +170,13 @@ class ZombieSpawningModule:
                 if not self._active:return None
                 raise
             if not self._world(world) or self.lighting.revision!=revision or player.instance is not world:return None
-            sky_roll=self.random.randrange(32);limit,low,high=self._rules[encoder.dimension]
-            if sky>sky_roll or block>limit:return None
-            threshold=self.random.randint(low,high)
+            threshold = monster_light_roll(sky, block, self.random, *self._rules[encoder.dimension])
+            if threshold is None:return None
             def valid():
                 if not (self._epoch==epoch and player.instance is world and world.encoder is encoder and self._world(world)
                         and self.lighting.revision==revision and self._place(player,position,kind)):
                     return False
-                weather = getattr(world.server, '_weather', None)
-                # Monster.isDarkEnoughToSpawn uses fixed sky subtraction during thunderstorms.
-                darken = 10 if weather is not None and weather.snapshot(world).thundering else self.data.sky_darken(world.time_snapshot()[0])
-                return max(block,sky-darken)<=threshold
+                return monster_brightness(world, sky, block) <= threshold
             if not valid():return None
             if world.server.events.has(NaturalSpawnEvent):
                 event=await world.server.events.emit(NaturalSpawnEvent(world,position,kind,player))
@@ -243,8 +232,9 @@ class ZombieSpawningModule:
                 x=math.floor(player.position[0])+self.random.randint(-self.radius,self.radius)
                 z=math.floor(player.position[2])+self.random.randint(-self.radius,self.radius)
                 if not abs(x)<29999999 or not abs(z)<29999999 or not player.has_chunk(x//16,z//16):continue
-                blocks=world._read_blocks(x//16,z//16)
-                upper=min(world.encoder.min_y+world.encoder.height-1,blocks.get_height(x%16,z%16)+1)
+                # Java ChunkAccess.getHeight returns the occupied Y. Our
+                # WORLD_SURFACE already includes NaturalSpawner's +1.
+                upper=min(world.encoder.min_y+world.encoder.height-1,column_height(world,x,z,WORLD_SURFACE))
                 y=self.random.randint(world.encoder.min_y,upper)
                 for _ in range(12):
                     if not self._active:break

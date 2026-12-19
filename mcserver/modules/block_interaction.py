@@ -84,11 +84,11 @@ async def broadcast_changes(instance,changes,*,previous=None,breaker=None,broken
             await instance.publish_block_entity(position)
 
 
-async def broadcast_block_sound(instance,location,profile,*,exclude=None):
+async def broadcast_block_sound(instance,location,profile,*,exclude=None,position=None):
     from ..protocol.packets.effects import NamedSound
 
     name,category,volume,pitch,distance=profile
-    position=tuple(coordinate+.5 for coordinate in location)
+    if position is None:position=tuple(coordinate+.5 for coordinate in location)
     packet=NamedSound(name,category,position,volume,pitch,getrandbits(64)-(1<<63))
     for observer in tuple(instance.players):
         if observer is exclude:continue

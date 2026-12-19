@@ -202,7 +202,7 @@ modülleri sunucu mesafeleri değiştiğinde zamanlamalarını yeniler.
 | `worker_cores` | 4 | `--cores 1` ile tüm özel işçi havuzları kapanır |
 | `chunk_workers` / `network_workers` / `physics_workers` | 2 / 1 / 1 | Chunk ve ışık, sıkıştırma, fizik |
 | `chunk_prefetch_batches` | 2 | Gönderilecek grubun önünde hazırlanan ek grup sayısı (0–8) |
-| `chunk_batch_size` | 16 | Bir defada gönderilen chunk sayısı; sonraki grup için istemci onayı beklenir |
+| `chunk_batch_size` | 16 | Onay bekleyen tek grubun üst sınırı. Merkez değişirken en fazla 4 chunk gönderilir |
 | `block_store_chunks` | 1024 | Instance başına düzenlenmiş chunk üst sınırı; veri atılmaz, aşım hata verir |
 | `chunk_cache_bytes` | 16 MiB | Her instance'ın kodlanmış veri + native blok görüntüsü önbelleği |
 | `chunk_cache_entries` | 1024 | Aynı önbelleğin giriş sayısı üst sınırı |
@@ -213,6 +213,24 @@ modülleri sunucu mesafeleri değiştiğinde zamanlamalarını yeniler.
 | `log_dir` | `None` | Varsayılan dosya log'u yok |
 
 Byte bütçesi toplam işlem RAM sınırı değildir. Python nesneleri, socket buffer'ları, registry verisi ve kullanıcı modülleri ayrıca bellek tüketir. Instance sayısı arttıkça instance önbellek bütçeleri de toplanır. İki cache'in byte sınırı `0` yapılabilir. Boş chunk'lar için koordinat başına cache girişi oluşturulmaz.
+
+### Hızlı uçuş ve bağlantı tanılama
+
+Görüş merkezi sürekli değişirken sunucu yarım saniye boyunca küçük gruplar kullanır.
+Bu sürede sonraki grupları önceden hazırlamaz. Merkez tekrar değişirse süre yeniden başlar.
+Önceki merkeze göre hazırlanmış gruptan hâlâ görüşte kalan chunk’lar gönderilir.
+Aktarım bitmeden bir sonraki merkeze geçilirse önce oyuncunun bulunduğu chunk,
+ardından hareket yönündeki yakın komşular yüklenir. Uzak ışınlanmada bu öncelik uygulanmaz.
+İstemci onayı gelmeden `player.has_chunk` bunları yüklenmiş saymaz.
+
+Yerel oyunda daha fazla işlemci kullanmak için `python run.py --host 127.0.0.1 --cores 6 --chunk-workers 4`
+ile deneyebilirsiniz. Ek işçiler kendi Python yorumlayıcılarını ve önbelleklerini kullanır.
+[Uçuş ölçümü](../BENCHMARK.md#seyirci-uçuşu) gerçek TCP üzerinden hız ve bekleme sürelerini raporlar.
+
+Demo ayarlarında canlı, eşya, deneyim, sağlık, üretim ve HUD güncellemeleri yazma sırasını
+en fazla bir saniye bekler. `write_timeout` daha kısaysa o sınır kullanılır.
+Bir modül bağlantıyı doğrudan kapatırsa `PLAY bağlantısı kapatıldı` satırı
+modül adını, kod konumunu, varsa hata türünü ve chunk onayı beklenip beklenmediğini gösterir.
 
 ## Test ve ölçüm
 
@@ -225,7 +243,13 @@ python tools/benchmark_signs.py
 python tools/benchmark_double_chests.py
 ```
 
-Demo çalışırken ayrı terminalde:
+Bir olay alanını veya servis metodunu değiştirdiğinizde
+`python -m unittest discover -s tests -p test_module_contracts.py -v` ile modülleri hızlıca tarayabilirsiniz.
+Bu test, demo sunucusuna kaydedilen dinleyicilerin kullandığı alanları ve tanıyabildiği servis
+çağrılarını gerçek tanımlarla karşılaştırır. Dinamik çağrılar ve oyun içi davranışlar için
+tam test paketini de çalıştırın.
+
+Demo çalışırken ayrı bir terminalde TCP istemcisini başlatabilirsiniz.
 
 ```bash
 python tools/fake_client.py

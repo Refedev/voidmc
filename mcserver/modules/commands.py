@@ -873,6 +873,18 @@ class CommandModule:
             usage="/world <instance>",
         )
         self.register(
+            "recipe", self._cmd_recipe,
+            args=(
+                CommandArg("action", "word", choices=("give", "take")),
+                CommandArg("player", "player"),
+                CommandArg("recipe", "greedy", suggest=self._suggest_recipes),
+            ),
+            permission="voidmc.command.recipe",
+            permission_level=2,
+            description="Give or take crafting and cooking recipes.",
+            usage="/recipe <give|take> <player> <recipe|*>",
+        )
+        self.register(
             "give", self._cmd_give,
             args=(
                 CommandArg("player", "player"),
@@ -1294,6 +1306,34 @@ class CommandModule:
             return
         ctx.player.transfer(dest)
         await ctx.reply(f"Transferring to {dest.name}.", color="green")
+
+    def _suggest_recipes(self, player, prefix):
+        book = getattr(self.server.service("inventory"), "_recipe_book", None)
+        return book.suggestions(prefix.lower()) if book and book.providers else ()
+
+    async def _cmd_recipe(self, ctx: CommandContext) -> None:
+        if len(ctx.args) != 3 or ctx.args[0] not in ("give", "take"):
+            await ctx.error("Usage: /recipe <give|take> <player> <recipe|*>")
+            return
+        book = getattr(ctx.server.service("inventory"), "_recipe_book", None)
+        if not book or not book.providers:
+            await ctx.error("No recipe book is installed.")
+            return
+        action, selector, recipe = ctx.args
+        targets = _resolve_players(ctx, selector)
+        if not targets:
+            await ctx.error(f"Player not found: {selector}")
+            return
+        change = book.give if action == "give" else book.take
+        total = 0
+        for target in targets:
+            total += await change(target, recipe)
+        if not total:
+            await ctx.error("No recipes changed.")
+            return
+        verb = "Unlocked" if action == "give" else "Removed"
+        noun = "recipe" if total == 1 else "recipes"
+        await ctx.reply(f"{verb} {total} {noun}.", color="green")
 
     async def _cmd_give(self, ctx: CommandContext) -> None:
         inv = ctx.server.service("inventory")

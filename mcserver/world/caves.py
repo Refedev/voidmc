@@ -211,10 +211,11 @@ def noise_carved_at(seed: int, sea: int, x: int, y: int, z: int) -> bool:
 _ROW_MASK = sum(1023 << (18 * i) for i in range(5))
 
 
-def _fill_lattice_octave(seed: int, x0: int, lo_y: int, z0: int, ny: int, sx: int, sy: int, salt: int) -> list[int]:
+def _fill_lattice_octave(seed: int, x0: int, lo_y: int, z0: int, ny: int, sx: int, sy: int, salt: int, *, y_step=4) -> list[int]:
     """Evaluate a 3D smoothstep noise octave at all (5 * 5 * ny) 4-block vertices in bulk.
 
     Matches `_smooth_noise3` bit-for-bit while caching anchor hashes across the chunk.
+    The pillar field samples at one quarter of world Y, using y_step=1.
     """
     sx3 = sx * sx * sx
     sy3 = sy * sy * sy
@@ -226,7 +227,7 @@ def _fill_lattice_octave(seed: int, x0: int, lo_y: int, z0: int, ny: int, sx: in
     gx_min, gx_max = ax[0][0], ax[4][0] + 1
     gz_min, gz_max = az[0][0], az[4][0] + 1
     gy_min = lo_y // sy
-    gy_max = (lo_y + ((ny - 1) << 2)) // sy + 1
+    gy_max = (lo_y + (ny - 1) * y_step) // sy + 1
     nz_a = gz_max - gz_min + 1
     # Pack five X samples as separate 18-bit lanes. Each weighted sum
     # is at most 1023 * 256, so it cannot carry into the next lane.
@@ -245,7 +246,7 @@ def _fill_lattice_octave(seed: int, x0: int, lo_y: int, z0: int, ny: int, sx: in
     z_weights = [(gz - gz_min, 256 - u, u) for (gz, _), u in zip(az, uz)]
     out = []
     for gy in range(ny):
-        agy, ty = divmod(lo_y + (gy << 2), sy)
+        agy, ty = divmod(lo_y + gy * y_step, sy)
         uy = (ty * ty * (3 * sy - 2 * ty) * 256) // sy3
         iy = 256 - uy
         start = (agy - gy_min) * nz_a
@@ -258,6 +259,67 @@ def _fill_lattice_octave(seed: int, x0: int, lo_y: int, z0: int, ny: int, sx: in
     return out
 
 
+# A horizontal face has 16 samples, in Z-major order. Encode the four
+# bilinear weights for every sample once. The final trilinear weights sum
+# to 64. The tunnel term bounds density below by -954 (or -512 outside
+# its band), the cavern term bounds the maximum at 345. Bias by 65535 so
+# bit 16 tests strictly positive density; no sample can carry into the next.
+def _face_weights(east, south):
+    return sum((x if east else 4-x) * (z if south else 4-z) << (17 * (4*z + x))
+               for z in range(4) for x in range(4))
+
+
+_NW, _NE, _SW, _SE = (_face_weights(x, z) for z in range(2) for x in range(2))
+_DENSITY_BIAS = sum(65535 << (17*i) for i in range(16))
+_OPEN_BITS = sum(65536 << (17*i) for i in range(16))
+
+
+def _density_grid(seed, sea, x0, z0, lo_y, ny):
+    """Release the octave buffers before the caller starts consuming spans."""
+    grid = [-512] * (ny * 25)
+    # The cavern field ends below the surface. Pillars use the same
+    # 4-block horizontal lattice but advance by one noise unit per level.
+    cavern_ny = min(ny, (sea - 6 - lo_y) // 4 + 1)
+    if cavern_ny > 0:
+        macro = _fill_lattice_octave(seed, x0, lo_y, z0, cavern_ny, 48, 24, 811)
+        detail = _fill_lattice_octave(seed, x0, lo_y, z0, cavern_ny, 20, 12, 823)
+        pillars = None
+        for gy in range(cavern_ny):
+            y = lo_y + gy * 4
+            if y < sea - 122:
+                continue
+            threshold = 678 + max(0, (sea - 108 - y) * 20, (y - sea + 24) * 14)
+            for i in range(gy * 25, gy * 25 + 25):
+                density = ((macro[i] * 3 + detail[i]) >> 2) - threshold
+                if density > 0:
+                    if pillars is None:
+                        pillars = _fill_lattice_octave(seed, x0, lo_y >> 2, z0, cavern_ny,
+                                                       12, 16, 839, y_step=1)
+                    if pillars[i] > 790:
+                        density -= (pillars[i] - 790) * 3
+                # Outside the tunnel band the other density is exactly -512.
+                grid[i] = -512 if y < sea - 120 and density < -512 else density
+        del macro, detail, pillars
+
+    # Process each tunnel pair separately to avoid retaining six fields.
+    first = max(0, (sea - 120 - lo_y + 3) // 4)
+    stop = min(ny, (sea + 36 - lo_y) // 4 + 1)
+    for sx, sy, salt_a, salt_b, fixed_width in ((28, 16, 853, 863, None), (16, 12, 877, 887, 70)):
+        a = _fill_lattice_octave(seed, x0, lo_y, z0, stop, sx, sy, salt_a)
+        b = _fill_lattice_octave(seed, x0, lo_y, z0, stop, sx, sy, salt_b)
+        for gy in range(first, stop):
+            width = fixed_width
+            if width is None:
+                y = lo_y + gy * 4
+                width = (112 if y < sea - 18 else 96) - max(0, sea - 110 - y) * 10
+            for i in range(gy * 25, gy * 25 + 25):
+                density = width - (abs(a[i] - 512) + abs(b[i] - 512))
+                if density > grid[i]:
+                    grid[i] = density
+        del a, b
+    return grid
+
+
 def noise_carve_spans(seed: int, sea: int, x0: int, z0: int, min_y: int, max_y: int):
     """Yield `(lx, lz, start_y, end_y)` open spans for noise caves inside chunk `(x0, z0)`.
 
@@ -268,127 +330,54 @@ def noise_carve_spans(seed: int, sea: int, x0: int, z0: int, min_y: int, max_y: 
     if lo_y > hi_y:
         return
     ny = ((hi_y - lo_y) >> 2) + 2
-    npts = ny * 25
-    macro_g = _fill_lattice_octave(seed, x0, lo_y, z0, ny, 48, 24, 811)
-    detail_g = _fill_lattice_octave(seed, x0, lo_y, z0, ny, 20, 12, 823)
-    sp_a = _fill_lattice_octave(seed, x0, lo_y, z0, ny, 28, 16, 853)
-    sp_b = _fill_lattice_octave(seed, x0, lo_y, z0, ny, 28, 16, 863)
-    nd_c = _fill_lattice_octave(seed, x0, lo_y, z0, ny, 16, 12, 877)
-    nd_d = _fill_lattice_octave(seed, x0, lo_y, z0, ny, 16, 12, 887)
-
-    grid = [0] * npts
-    low_y, high_y = sea - 122, sea - 6
-    low_lim, high_lim = sea - 108, sea - 24
-    sp_lim = sea - 110
-    cheese_fade = sea - 18
-    for gy in range(ny):
-        vy = lo_y + (gy << 2)
-        base = gy * 25
-        cheese_ok = low_y <= vy <= high_y
-        sp_ok = sea - 120 <= vy <= sea + 36
-        if not cheese_ok and not sp_ok:
-            for idx in range(base, base + 25):
-                grid[idx] = -512
-            continue
-        width = 112 if vy < cheese_fade else 96
-        if vy < sp_lim:
-            width -= (sp_lim - vy) * 10
-        base_pen = 0
-        if vy < low_lim:
-            base_pen = (low_lim - vy) * 20
-        elif vy > high_lim:
-            base_pen = (vy - high_lim) * 14
-        py_shift = vy >> 2
-        for i25 in range(25):
-            idx = base + i25
-            ch = -512
-            if cheese_ok:
-                comb = (macro_g[idx] * 3 + detail_g[idx]) >> 2
-                if comb - 678 - base_pen > 0:
-                    lx = (i25 % 5) << 2
-                    lz = (i25 // 5) << 2
-                    pil = _smooth_noise3(seed, x0 + lx, py_shift, z0 + lz, 12, 16, 839)
-                    pen = base_pen + ((pil - 790) * 3 if pil > 790 else 0)
-                    ch = comb - 678 - pen
-                else:
-                    ch = comb - 678 - base_pen
-            if sp_ok:
-                d1 = width - (abs(sp_a[idx] - 512) + abs(sp_b[idx] - 512))
-                d2 = 70 - (abs(nd_c[idx] - 512) + abs(nd_d[idx] - 512))
-                sp = d1 if d1 >= d2 else d2
-            else:
-                sp = -512
-            grid[idx] = ch if ch >= sp else sp
-
-    # Walk each 4x4 horizontal column cell and emit contiguous vertical runs
+    grid = _density_grid(seed, sea, x0, z0, lo_y, ny)
+    # Bit 16 in each 17-bit lane has bit_length() == 17 * (column + 1).
+    # Sweep a 4x4 face upwards. Only visit columns that actually change
+    # between solid and open, in the same order as the scalar Z/X loop.
     for cz in range(4):
         lz0 = cz << 2
         for cx in range(4):
             lx0 = cx << 2
-            off00 = cz * 5 + cx
-            off10 = off00 + 1
-            off01 = off00 + 5
-            off11 = off01 + 1
-            # Track active open run per sub-column (16 entries)
-            runs = [-999999] * 16
+            corner = cz * 5 + cx
+            runs = [0] * 16
+            active = 0
             for gy in range(ny - 1):
                 vy = lo_y + (gy << 2)
-                if vy > hi_y:
-                    break
-                b0 = gy * 25
-                b1 = b0 + 25
-                c000 = grid[b0 + off00]
-                c100 = grid[b0 + off10]
-                c001 = grid[b0 + off01]
-                c101 = grid[b0 + off11]
-                c010 = grid[b1 + off00]
-                c110 = grid[b1 + off10]
-                c011 = grid[b1 + off01]
-                c111 = grid[b1 + off11]
-                hi_c = max(c000, c100, c010, c110, c001, c101, c011, c111)
-                if hi_c <= 0:
-                    # Close any open runs in this 4x4 cell
-                    for k in range(16):
-                        st = runs[k]
-                        if st != -999999:
-                            yield lx0 + (k & 3), lz0 + (k >> 2), st, vy - 1
-                            runs[k] = -999999
-                    continue
-                lo_c = min(c000, c100, c010, c110, c001, c101, c011, c111)
-                top_local = min(4, hi_y - vy + 1)
-                if lo_c > 0:
-                    for k in range(16):
-                        if runs[k] == -999999:
-                            runs[k] = vy
-                    continue
-                # Boundary cube: exact trilinear interpolation
-                for ty in range(top_local):
-                    iy = 4 - ty
-                    wy = vy + ty
-                    y00 = c000 * iy + c010 * ty
-                    y10 = c100 * iy + c110 * ty
-                    y01 = c001 * iy + c011 * ty
-                    y11 = c101 * iy + c111 * ty
-                    for tz in range(4):
-                        iz = 4 - tz
-                        left = y00 * iz + y01 * tz
-                        right = y10 * iz + y11 * tz
-                        row_k = tz << 2
-                        for tx in range(4):
-                            k = row_k + tx
-                            is_open = (left * (4 - tx) + right * tx) > 0
-                            st = runs[k]
-                            if is_open:
-                                if st == -999999:
-                                    runs[k] = wy
-                            elif st != -999999:
-                                yield lx0 + tx, lz0 + tz, st, wy - 1
-                                runs[k] = -999999
-            end_y = min(hi_y, lo_y + ((ny - 1) << 2) - 1)
-            for k in range(16):
-                st = runs[k]
-                if st != -999999:
-                    yield lx0 + (k & 3), lz0 + (k >> 2), st, end_y
+                i = gy * 25 + corner
+                a, b, c, d = grid[i], grid[i+1], grid[i+5], grid[i+6]
+                e, f, g, h = grid[i+25], grid[i+26], grid[i+30], grid[i+31]
+                if max(a, b, c, d, e, f, g, h) <= 0:
+                    if not active:
+                        continue
+                    plane, delta, levels = 0, 0, 1
+                elif min(a, b, c, d, e, f, g, h) > 0:
+                    if active == _OPEN_BITS:
+                        continue
+                    plane, delta, levels = _OPEN_BITS, 0, 1
+                else:
+                    bottom = a*_NW + b*_NE + c*_SW + d*_SE
+                    top = e*_NW + f*_NE + g*_SW + h*_SE
+                    plane = _DENSITY_BIAS + 4*bottom
+                    delta = top - bottom
+                    levels = min(4, hi_y - vy + 1)
+                for y in range(vy, vy + levels):
+                    opened = plane & _OPEN_BITS
+                    plane += delta
+                    changed = opened ^ active
+                    while changed:
+                        bit = changed & -changed
+                        changed ^= bit
+                        k = bit.bit_length() // 17 - 1
+                        if opened & bit:
+                            runs[k] = y
+                        else:
+                            yield lx0 + (k & 3), lz0 + (k >> 2), runs[k], y - 1
+                    active = opened
+            while active:
+                bit = active & -active
+                active ^= bit
+                k = bit.bit_length() // 17 - 1
+                yield lx0 + (k & 3), lz0 + (k >> 2), runs[k], hi_y
 
 
 @dataclass(frozen=True, slots=True)

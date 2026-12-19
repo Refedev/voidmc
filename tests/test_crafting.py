@@ -277,7 +277,9 @@ class CraftingNetworkTests(unittest.IsolatedAsyncioTestCase):
         self.items=ItemEntitiesModule(self.inventory,auto_tick=False,physics=False);self.server.install(self.items)
         self.module=CraftingModule(self.inventory);self.handle=self.server.install(self.module)
         self.containers=ContainerModule(self.inventory);self.server.install(self.containers)
-        async def barrier(e):await e.player.send_message('barrier')
+        async def barrier(e):
+            if e.command == 'barrier':
+                await e.player.send_message('barrier')
         self.server.events.on(CommandEvent,barrier)
         listener=await self.server.start();self.port=listener.sockets[0].getsockname()[1];self.clients=[]
     async def asyncTearDown(self):
@@ -293,6 +295,53 @@ class CraftingNetworkTests(unittest.IsolatedAsyncioTestCase):
         state=session.state if state is None and session else inv.state if state is None else state
         body=PacketWriter().write_varint(window).write_varint(state).write_short(slot).write_byte(button).write_varint(mode).write_varint(0).write_bool(False)
         await c.send(ContainerClick.ID,body.getvalue());await c.barrier()
+    async def test_recipe_command_deltas_are_private_and_guard_only_autofill(self):
+        from mcserver import PermissionsModule, CommandModule
+        from mcserver.protocol.packets.play import ChatCommand
+        from mcserver.protocol.packets.crafting import RecipeSeen
+        self.inventory._context.provide('inventory', self.inventory)
+        self.server.install(PermissionsModule(ops=('Alpha',), default_level=0))
+        commands = CommandModule()
+        self.server.install(commands)
+        a, p = await self.client('Alpha')
+        b, q = await self.client('Beta')
+        book = self.module.book
+        index = self.module.recipes.by_name('oak_planks').index
+        self.assertIn('minecraft:oak_planks', commands._suggest_recipes(p, 'minecraft:oak_pl'))
+        self.assertLessEqual(len(commands._suggest_recipes(p, '')), 64)
+        a.packets.clear()
+        b.packets.clear()
+        async def command(client, line):
+            await client.send(ChatCommand.ID, PacketWriter().write_string(line).getvalue())
+            await client.barrier()
+        await command(b, 'recipe take @a *')
+        self.assertTrue(book.knows(q, '*'))
+        await command(a, 'recipe take @s minecraft:oak_planks')
+        await b.barrier()
+        self.assertFalse(book.knows(p, 'oak_planks'))
+        self.assertTrue(book.knows(q, 'oak_planks'))
+        self.assertNotIn('recipe_book_remove', [n for n, _ in b.packets])
+        self.assertEqual([body for n, body in a.packets if n == 'recipe_book_remove'],
+                         [PacketWriter().write_varint(1).write_varint(index).getvalue()])
+        await self.inventory.set_item(p, 9, self.inventory.item('oak_log', 3))
+        request = PacketWriter().write_varint(0).write_varint(index).write_bool(False).getvalue()
+        await a.send(CraftRecipeRequest.ID, request)
+        await a.barrier()
+        inv = self.inventory.inventories[p]
+        self.assertEqual(inv.slots[9], self.inventory.item('oak_log', 3))
+        self.assertIsNone(inv.slots[1])
+        self.assertNotIn('craft_recipe_response', [n for n, _ in a.packets])
+        await self.click(a, p, 9)
+        await self.click(a, p, 1)
+        self.assertEqual(inv.slots[0], self.inventory.item('oak_planks', 4))
+        await command(a, 'recipe give @s oak_planks')
+        [(rows, reset)] = [Reader(body).book() for n, body in a.packets if n == 'recipe_book_add']
+        self.assertFalse(reset)
+        self.assertEqual([(row['index'], row['flags']) for row in rows], [(index, 2)])
+        await a.send(RecipeSeen.ID, PacketWriter().write_varint(index).getvalue())
+        await a.barrier()
+        self.assertFalse(book._highlights or book._hidden)
+
     async def test_tcp_book_and_2x2_result_consumption(self):
         c,p=await self.client('Crafter');entries=[]
         for name,body in c.packets:

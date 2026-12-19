@@ -15,6 +15,7 @@ from ..events import (
     BlockLootEvent,
     BlocksChangedEvent,
     InventoryPacketEvent,
+    InventoryScreenEvent,
     PacketReceiveEvent,
     PlayerJoinEvent,
     PlayerLeaveEvent,
@@ -287,9 +288,11 @@ class DecorBlocksModule:
         context.provide("decor_blocks", self)
         self.server._decor_blocks = self
         context.add_cleanup(self._cleanup)
+        context.add_cleanup(self.server.observe_instance_removals(self._remove_instance))
         context.add_async_cleanup(self.close)
 
         context.on(InventoryPacketEvent, self._on_inventory_packet, priority=-63)
+        context.on(InventoryScreenEvent, self._on_screen)
         context.on(PacketReceiveEvent, self._on_packet_receive, priority=-51)
         context.on(BlocksChangedEvent, self._on_blocks_changed)
         context.on(BlockLootEvent, self._on_block_loot)
@@ -297,6 +300,20 @@ class DecorBlocksModule:
         context.on(PlayerLeaveEvent, self._on_leave)
         context.on(PlayerViewEvent, self._on_view)
         context.on(PlayerWorldResetEvent, self._on_world_reset)
+
+    def _remove_instance(self, world):
+        for records in (self._pots, self._bookshelves, self._bookshelf_last, self._lecterns, self._viewers):
+            for key in tuple(records):
+                if key[0] is world:
+                    del records[key]
+        for entities in (self._paintings, self._stands):
+            for eid, entity in tuple(entities.items()):
+                if entity.world is world:
+                    entity.removed = True
+                    del entities[eid]
+        for key in tuple(self._queue.pending):
+            if key[0] is world:
+                self._queue.discard(key)
 
     def _cleanup(self):
         self._active = False
@@ -308,6 +325,8 @@ class DecorBlocksModule:
         self._bookshelves.clear()
         self._bookshelf_last.clear()
         self._lecterns.clear()
+        for player, session in self._lectern_sessions.items():
+            self.inventory.release_menu(player, self, session.window)
         self._lectern_sessions.clear()
         self._viewers.clear()
         self._pending_bookshelf_sync.clear()
@@ -403,7 +422,7 @@ class DecorBlocksModule:
 
     async def _flush_bookshelf_sync(self, world, pos, old_state, new_state):
         self._pending_bookshelf_sync.discard((world, pos))
-        if self._active and world.get_block(*pos) == new_state:
+        if self._active and self.server.instances.get(world.name) is world and world.get_block(*pos) == new_state:
             await broadcast_changes(world, {pos: new_state}, previous={pos: old_state})
 
     # ------------------------------------------------------------------ Entity Visibility Helpers
@@ -501,24 +520,8 @@ class DecorBlocksModule:
 
     # ------------------------------------------------------------------ Drops / Item Helper
     async def _give_or_drop(self, player, inv, item: ItemStack, pos):
-        overflow = inv.give(item) if hasattr(inv, "give") else None
-        if overflow is None:
-            for idx in range(36, 45):
-                if inv.slots[idx] is None:
-                    inv.slots[idx] = item
-                    inv.bump()
-                    await self.inventory.refresh_inventory(player)
-                    return True
-            for idx in range(9, 36):
-                if inv.slots[idx] is None:
-                    inv.slots[idx] = item
-                    inv.bump()
-                    await self.inventory.refresh_inventory(player)
-                    return True
-            overflow = item
-        if overflow:
-            await self.inventory.refresh_inventory(player)
-        if isinstance(overflow, ItemStack):
+        overflow = await self.inventory.give(player, item) if self.inventory.inventories.get(player) is inv else item
+        if overflow is not None:
             await self._drop_stacks(player.instance, pos, (overflow,))
         return True
 
@@ -982,15 +985,26 @@ class DecorBlocksModule:
 
         rec = self._lecterns.get(key)
         if rec is None and self._written_book_item is not None:
+            if len(self._lecterns) >= self.max_blocks:
+                return
             rec = _LecternRecord(world, pos, ItemStack(self._written_book_item, 1), 0, 1)
             self._lecterns[key] = rec
         if rec is None:
             return
         await self._open_lectern(player, world, pos, rec)
 
+    async def _on_screen(self, event: InventoryScreenEvent):
+        if event.owner is not self and event.player in self._lectern_sessions:
+            await self._close_lectern(event.player, send=True)
+
     async def _open_lectern(self, player, world, pos, rec: _LecternRecord):
         await self._close_lectern(player, send=True)
-        window = self.inventory.acquire_menu(player, self)
+        window = await self.inventory.open_menu(player, self)
+        if window is None:
+            return
+        if not self._active or player.instance is not world or self._lecterns.get((world, pos)) is not rec:
+            self.inventory.release_menu(player, self, window)
+            return
         session = _LecternSession(player, window, world, pos, state_id=1)
         self._lectern_sessions[player] = session
         try:
@@ -1080,20 +1094,18 @@ class DecorBlocksModule:
         world = event.player.instance
         pos = event.position
         key = (world, pos)
-        bname = self._idata.block(event.state).name
+        # Loot is prepared before commit. Only BlocksChangedEvent may clear storage.
+        bname = self._idata.block(event.previous_state).name
         if bname == "decorated_pot" and key in self._pots:
-            event.stacks = (*event.stacks, self._pots.pop(key))
+            event.stacks = (*event.stacks, self._pots[key])
         elif bname == "chiseled_bookshelf" and key in self._bookshelves:
-            slots = self._bookshelves.pop(key)
-            self._bookshelf_last.pop(key, None)
+            slots = self._bookshelves[key]
             books = tuple(s for s in slots if s is not None)
             if books:
                 event.stacks = (*event.stacks, *books)
         elif bname == "lectern" and key in self._lecterns:
-            rec = self._lecterns.pop(key)
+            rec = self._lecterns[key]
             event.stacks = (*event.stacks, rec.book)
-        elif event.state in self._potted_drops:
-            pass  # Vanilla block loot handles potted plant or handled via drop fallback
 
     async def _on_blocks_changed(self, event):
         if not self._active:

@@ -90,7 +90,7 @@ class ProcessingModule(ContainerModule):
         for player in tuple(self.inventory.inventories):await self.book.refresh(player)
 
     async def on_leave(self,event):
-        await super().on_leave(event);self.book.settings.pop(event.player,None)
+        await super().on_leave(event);self.book.forget(event.player)
 
     def _unlink(self):
         if getattr(self.inventory,'_processing_service',None) is self:del self.inventory._processing_service

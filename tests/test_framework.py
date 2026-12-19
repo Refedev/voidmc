@@ -170,6 +170,31 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(s.connections)
         self.assertFalse(s._tasks)
 
+    async def test_demo_entity_update_survives_transient_chunk_writer_contention(self):
+        from mcserver import VanillaPreset
+        server = Server()
+        self.addAsyncCleanup(server.shutdown)
+        runtime = VanillaPreset.creative(type='platform').install(server, create_demo_zombie=False)
+        c = Connection(server, asyncio.StreamReader(), Writer())
+        c.set_state(State.PLAY)
+        c.play.instance = runtime.lobby
+        c.play.joined = True
+        entities = server.require_service('entities')
+        await c._send_lock.acquire()
+        asyncio.get_running_loop().call_later(.35, c._send_lock.release)
+        packet = SystemChat(nbt.text_component('delivery'))
+        self.assertTrue(await entities._send(c.play.player, packet))
+        self.assertEqual(c.packets_out, 1)
+        self.assertFalse(c.closing)
+        # A genuinely stalled writer is still bounded and the first closer is visible.
+        c.writer.stall = True
+        entities.write_timeout = .02
+        with self.assertLogs('mc.conn', level='WARNING') as logs:
+            self.assertFalse(await entities._send(c.play.player, packet))
+        self.assertTrue(c.closing)
+        self.assertIn('LivingEntitiesModule._send', logs.output[0])
+        self.assertIn('TimeoutError', logs.output[0])
+
     async def test_writer_timeout(self):
         c = Connection(Server(ServerConfig(write_timeout=0.02)), asyncio.StreamReader(), Writer(True))
         c.set_state(State.PLAY)
@@ -212,7 +237,7 @@ class Client:
         if self.threshold >= 0:
             size = r.read_varint(); r = PacketReader(zlib.decompress(r.read_rest()) if size else r.read_rest())
         return r.read_varint(), r
-    async def configure(self, name):
+    async def configure(self, name, view_distance=2):
         await self.send(0, PacketWriter().write_varint(775).write_string("localhost").write_ushort(25565).write_varint(2).getvalue())
         await self.send(0, PacketWriter().write_string(name).write_bytes(b"\0"*16).getvalue())
         pid, r = await self.recv()
@@ -220,7 +245,7 @@ class Client:
         assert pid == 2, pid
         await self.send(3)
         while (await self.recv())[0] != 3: pass
-        data = (PacketWriter().write_string("en_us").write_byte(2).write_varint(0).write_bool(True)
+        data = (PacketWriter().write_string("en_us").write_byte(view_distance).write_varint(0).write_bool(True)
                 .write_ubyte(127).write_varint(1).write_bool(False).write_bool(True).write_varint(0).getvalue())
         await self.send(0, data); await self.send(3)
     async def ack(self): await self.send(11, struct.pack(">f", 7.0))

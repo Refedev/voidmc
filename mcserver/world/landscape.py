@@ -167,6 +167,15 @@ class _CaveColumn:
             self.writes[y] = state
 
 
+@lru_cache(maxsize=1)
+def _rock_hash_lanes():
+    """One 64-bit lane per X/Z in section order, shared by all landscapes."""
+    ones = sum(1 << (i * 64) for i in range(256))
+    offsets = sum((((i & 15) * 374761393 + (i >> 4) * 668265263) & 0xFFFFFFFF)
+                  << (i * 64) for i in range(256))
+    return ones, offsets, ones * 0xFFFFFFFF, ones * 0x3FFFFFFF
+
+
 class LandscapeGenerator:
     is_flat = False
     __slots__ = (
@@ -243,6 +252,27 @@ class LandscapeGenerator:
         n = (x * 374761393 + z * 668265263 + self.seed * 1274126177 + salt * 1442695041) & 0xFFFFFFFF
         n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
         return n ^ (n >> 16)
+
+    def _rock_samples(self, x0, z0, salt, *, bedrock=False):
+        """256 low hash bytes, or exact hash % 5 for the bedrock gradient."""
+        if type(self)._hash is not LandscapeGenerator._hash:
+            # A custom terrain hash must still agree with single-block queries.
+            return bytes((self._hash(x0+x, z0+z, salt) % (5 if bedrock else 256))
+                         for z in range(16) for x in range(16))
+        ones, offsets, mask32, mask30 = _rock_hash_lanes()
+        origin = (x0 * 374761393 + z0 * 668265263 + self.seed * 1274126177
+                  + salt * 1442695041) & 0xFFFFFFFF
+        # Match _hash. Each product fits in 64 bits. Mask out bits from the
+        # next lane after right shifts, before using the result again.
+        n = (offsets + ones * origin) & mask32
+        n = (((n ^ (n >> 13)) & mask32) * 1274126177) & mask32
+        n = (n ^ (n >> 16)) & mask32
+        if bedrock:
+            # ceil(2**34 / 5) gives exact division for unsigned 32-bit n.
+            # Quotients fit in 30 bits, the two higher bits are the next lane.
+            quotient = ((n * 0xCCCCCCCD) >> 34) & mask30
+            n -= quotient * 5
+        return n.to_bytes(256 * 8, 'little')[::8]
 
     def _noise(self, x, z, scale, salt):
         return lattice_sample(self._hash, x, z, scale, salt)
@@ -597,10 +627,13 @@ class LandscapeGenerator:
                     if (noise >> 2) % mod == 0:
                         ndir_dx, ndir_dz, ncode = _BEE_NEST_DIRS[(noise >> 24) & 3]
                         crown_bottom_dy = layout[1][0][0] - 1
-                        nx = x + layout[1][0][1] + ndir_dx
-                        nz = z + layout[1][0][2] + ndir_dz
+                        # A cherry crown can lean one block away from the
+                        # trunk. Hang the nest from the log at this height.
+                        log_dx, log_dz = layout[0][crown_bottom_dy - 1]
+                        nx, nz = x + log_dx + ndir_dx, z + log_dz + ndir_dz
                         ny = h + crown_bottom_dy
-                        nest = (nx, ny, nz, ncode)
+                        if ny > self.height_at(nx, nz):
+                            nest = (nx, ny, nz, ncode)
                 yield x, z, h, tree, layout, nest
 
     def bee_nests_in_chunk(self, cx: int, cz: int) -> list[tuple[int, int, int]]:

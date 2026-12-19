@@ -30,6 +30,21 @@ class Clock:
     def advance(self,seconds):self.now+=seconds
 
 
+def combat_packets(client):
+    result=[]
+    for name,body in client.packets:
+        if name=='enter_combat_event':
+            if body:raise AssertionError('non-empty combat entry')
+            result.append('enter')
+        elif name=='end_combat_event':
+            reader=PacketReader(body)
+            result.append(reader.read_varint())
+            if reader.remaining():raise AssertionError('combat duration tail')
+        elif name=='death_combat_event':
+            result.append('death')
+    return result
+
+
 def health(body):
     r=PacketReader(body);result=r.read_float(),r.read_varint(),r.read_float()
     if r.remaining():raise AssertionError('health tail')
@@ -62,6 +77,18 @@ def respawn(body):
 
 
 class VitalCodecTests(unittest.TestCase):
+    def test_combat_packet_layout_26_1(self):
+        # 26.1 GameProtocols clientbound registration order and the two
+        # ClientboundPlayerCombat{Enter,End}Packet stream codecs.
+        from mcserver.protocol.packets.protocol_extra import EnterCombatEvent,EndCombatEvent
+        self.assertEqual((EndCombatEvent.ID,EnterCombatEvent.ID,wire.DeathCombatEvent.ID),(0x42,0x43,0x44))
+        for packet,body in ((EnterCombatEvent(),b''),(EndCombatEvent(0),b'\x00'),
+                            (EndCombatEvent(320),b'\xc0\x02')):
+            writer=PacketWriter()
+            packet.write(writer)
+            self.assertEqual(writer.getvalue(),body)
+
+
     def test_codecs_match_independent_target_schema_fixtures(self):
         reference=json.loads((Path(__file__).parent/'data/vitals_wire.json').read_text(encoding='utf-8'))
         for row in reference['cases']:
@@ -189,6 +216,139 @@ class VitalNetworkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.vitals.get(q).health,19.)
         self.assertEqual(health(await b.until('update_health',start=start))[0],19.)
         await b.until('entity_velocity',start=start)
+        self.assertEqual(combat_packets(b),['enter'])
+        self.assertEqual(combat_packets(a),[])
+        self.assertTrue(self.vitals.get(q).in_combat)
+        self.clock.advance(16)
+        queue=self.vitals._combat_queue
+        queue.wake.set()
+        await asyncio.wait_for(queue.worker,2)
+        self.assertIsNone(queue.worker)
+        await a.barrier();await b.barrier()
+        self.assertEqual(combat_packets(b),['enter',320])
+        self.assertEqual(combat_packets(a),[])
+
+    async def test_combat_checks_strict_timeout_and_extends_on_environmental_damage(self):
+        self.vitals._auto_combat=False
+        a=await self.client();b=await self.client('Beta')
+        p,q=self.player(a),self.player(b)
+        self.clock.advance(.75)
+        self.assertTrue(await self.vitals.damage(p,1,attacker=q))
+        queue=self.vitals._combat_queue
+        self.assertIsNone(queue.worker)
+        self.clock.advance(15)
+        self.assertTrue(await self.vitals.damage(p,1))
+        self.assertEqual(len(queue.heap),1)
+        self.clock.advance(.25)
+        await self.vitals.tick_combat()
+        self.assertTrue(self.vitals.get(p).in_combat)
+        self.clock.advance(14.95)
+        self.assertEqual(await self.vitals.tick_combat(),0)
+        self.clock.advance(.05)
+        self.assertEqual(await self.vitals.tick_combat(),1)
+        await a.barrier()
+        self.assertEqual(combat_packets(a),['enter',605])
+        self.assertFalse(self.vitals.get(p).in_combat)
+        self.assertFalse(queue.slots)
+
+    async def test_combat_new_hit_after_301_ticks_ends_previous_before_reentry(self):
+        a=await self.client();b=await self.client('Beta')
+        p,q=self.player(a),self.player(b)
+        for _ in range(2):
+            self.assertTrue(await self.vitals.damage(p,1,attacker=q))
+            self.clock.advance(15.05)
+        self.assertTrue(await self.vitals.damage(p,1))
+        await a.barrier()
+        self.assertEqual(combat_packets(a),['enter',301,'enter',301])
+        self.assertFalse(self.vitals.get(p).in_combat)
+        self.assertFalse(self.vitals._combat_queue.pending)
+
+    async def test_combat_ignores_cancelled_immune_absorbed_and_nonliving_sources(self):
+        from types import SimpleNamespace
+        a=await self.client();b=await self.client('Beta')
+        p,q=self.player(a),self.player(b)
+        remove=self.server.events.on(PlayerDamageEvent,lambda e:setattr(e,'cancelled',True))
+        self.assertFalse(await self.vitals.damage(p,2,attacker=q))
+        remove()
+        self.assertTrue(await self.vitals.damage(p,1))
+        self.assertFalse(await self.vitals.damage(p,1,attacker=q))
+        self.clock.advance(1)
+        projectile=SimpleNamespace(instance=self.world,entity_id=999,position=q.position,can_interact=True)
+        self.assertTrue(await self.vitals.damage(p,1,attacker=projectile))
+        self.clock.advance(1)
+        await self.vitals.set_absorption(p,2.)
+        self.assertTrue(await self.vitals.damage(p,2,attacker=q))
+        await a.barrier()
+        self.assertEqual(combat_packets(a),[])
+        self.assertIsNone(self.vitals._combat_queue)
+        self.clock.advance(1)
+        self.assertTrue(await self.vitals.damage(p,1,attacker=q,direct=projectile))
+        await a.barrier()
+        self.assertEqual(combat_packets(a),['enter'])
+
+    async def test_combat_mob_totem_death_and_respawn(self):
+        from mcserver.modules.entities import LivingEntitiesModule
+        entities=LivingEntitiesModule(auto_tick=False,clock=self.clock)
+        self.server.install(entities)
+        self.creative.inventory.game_modes=frozenset((0,1))
+        self.provider.provide('inventory',self.creative.inventory)
+        mob=entities.create(self.world,'zombie',(2.5,64.,.5))
+        c=await self.client();p=self.player(c)
+        inv=self.creative.inventories[p]
+        inv.slots[45]=self.creative.item('totem_of_undying')
+        self.assertTrue(await self.vitals.damage(p,25,attacker=mob))
+        self.assertIsNone(inv.slots[45])
+        self.assertTrue(self.vitals.get(p).in_combat)
+        self.clock.advance(1.25)
+        await self.kill(c);await c.barrier()
+        self.assertEqual(combat_packets(c),['enter','death',25])
+        self.assertFalse(self.vitals._combat_queue.slots)
+        start=len(c.packets)
+        self.assertTrue(await self.vitals.respawn(p))
+        await self.load_respawn(c,start)
+        self.assertFalse(self.vitals.get(p).in_combat)
+        self.assertTrue(await self.vitals.damage(p,25,attacker=mob))
+        await c.barrier()
+        self.assertEqual(combat_packets(c),['enter','death',25,'enter','death',0])
+        self.assertFalse(self.vitals._combat_queue.slots)
+
+    async def test_combat_cancel_after_entry_write_can_resync_without_duplicate(self):
+        a=await self.client();b=await self.client('Beta')
+        p,q=self.player(a),self.player(b)
+        entered=asyncio.Event()
+        original=type(p.connection).send_packets
+        async def send(connection,packets,*,on_written=None):
+            await original(connection,packets,on_written=on_written)
+            if connection is p.connection and on_written:
+                entered.set()
+                await asyncio.Event().wait()
+        with patch.object(type(p.connection),'send_packets',send):
+            task=asyncio.create_task(self.vitals.damage(p,25,attacker=q))
+            await asyncio.wait_for(entered.wait(),2)
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+        self.assertTrue(await self.vitals.sync(p))
+        await a.barrier()
+        self.assertEqual(combat_packets(a),['enter','death',0])
+        self.assertIsNone(self.vitals._combat_queue)
+
+    async def test_combat_disconnect_and_uninstall_clear_deadlines(self):
+        a=await self.client();b=await self.client('Beta')
+        p,q=self.player(a),self.player(b)
+        for victim,source in ((p,q),(q,p)):
+            self.assertTrue(await self.vitals.damage(victim,1,attacker=source))
+        queue=self.vitals._combat_queue
+        self.assertIsNotNone(queue.worker)
+        left=asyncio.Event()
+        self.server.events.on(PlayerLeaveEvent,lambda e:left.set() if e.player is q else None)
+        await b.close();await asyncio.wait_for(left.wait(),2)
+        self.assertEqual(set(queue.pending),{p.entity_id})
+        self.clock.advance(1.5)
+        await self.handle.aclose();await a.barrier()
+        self.assertEqual(combat_packets(a),['enter',30])
+        self.assertFalse(queue.slots)
+        self.assertIsNone(queue.worker)
+
     async def test_melee_reach_wall_instance_and_ack_guards(self):
         a=await self.client();b=await self.client('Beta');p,q=self.player(a),self.player(b)
         self.world.set_block(1,65,0,1)

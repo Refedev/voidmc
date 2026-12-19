@@ -166,7 +166,7 @@ class WildlifeBehaviorsModule:
 
     def _remove_instance(self, inst) -> None:
         if self.queue is not None:
-            for key in tuple(self.queue.deadlines):
+            for key in tuple(self.queue.pending):
                 if (len(key) >= 2 and getattr(key[1], "instance", key[1]) is inst):
                     self.queue.discard(key)
         for ent in tuple(self._states):
@@ -520,10 +520,10 @@ class WildlifeBehaviorsModule:
 
     # ------------------------------------------------------------------ Interactions & Events
     async def on_interact(self, event: PlayerEntityInteractEvent) -> None:
-        if not self._active or event.handled:
+        if not self._active or event.cancelled or event.handled:
             return
-        ent = self.entities.get(event.entity_id)
-        if ent is None or ent.dead or ent.instance is not event.player.instance:
+        ent = event.entity
+        if not self.entities.contains(ent) or ent.dead or ent.instance is not event.player.instance:
             return
         sp = ent.kind.name
         if sp not in ("turtle", "panda"):
@@ -536,7 +536,7 @@ class WildlifeBehaviorsModule:
             return
         slot = 45 if event.hand else 36 + inv.selected
         item = inv.slots[slot]
-        if item is None:
+        if item is None or item != event.item:
             return
 
         if sp == "turtle" and not ent.baby and item.item_id == self._seagrass_id:
@@ -585,7 +585,7 @@ class WildlifeBehaviorsModule:
     async def on_time_event(self, event: InstanceTimeEvent) -> None:
         if not self._active or not self._traders:
             return
-        await self.update_trader_visibility(event.instance, event.time_of_day)
+        await self.update_trader_visibility(event.instance, event.instance.time_of_day)
 
     async def on_view(self, event: PlayerViewEvent) -> None:
         if not self._active or not self._traders:

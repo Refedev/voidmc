@@ -24,6 +24,60 @@ class CaveTests(unittest.TestCase):
                             for dx in range(0, 20, 4)]
                 self.assertEqual(rows, expected)
 
+    def test_bulk_rock_samples_match_scalar_hash_including_custom_generator(self):
+        class CustomLandscape(LandscapeGenerator):
+            def _hash(self, x, z, salt=0):
+                return (x ^ z ^ salt) & 0xFFFFFFFF
+
+        for generator in (self.g, LandscapeGenerator(-1), CustomLandscape(0)):
+            for x0, z0, salt in ((0, 0, 0), (-32, 48, 208), (29999968, -29999984, 518)):
+                values = [generator._hash(x0+x, z0+z, salt) for z in range(16) for x in range(16)]
+                self.assertEqual(generator._rock_samples(x0, z0, salt), bytes(v & 255 for v in values))
+                self.assertEqual(generator._rock_samples(x0, z0, salt, bedrock=True),
+                                 bytes(v % 5 for v in values))
+
+    def test_density_grid_matches_independent_vertices_at_band_edges(self):
+        from mcserver.world.caves import _density_grid, _vertex_open
+        for seed, sea, x, z in ((42, 62, -16, 32), (0, 63, 0, 0),
+                                 (708, -48, 16, -32), (-73, 287, 29999968, -29999984)):
+            lo = (sea - 122) & ~3
+            grid = _density_grid(seed, sea, x, z, lo, 42)
+            expected = [_vertex_open(seed, sea, x+dx, y, z+dz)
+                        for y in range(lo, lo + 168, 4)
+                        for dz in range(0, 20, 4) for dx in range(0, 20, 4)]
+            self.assertEqual(grid, expected)
+
+    def test_noise_spans_match_every_scalar_block_including_partial_top_cells(self):
+        from mcserver.world.caves import noise_carve_spans, noise_carved_at
+        for seed, sea, x, z, top in ((42, 62, -16, 0, 99), (-73, 63, 32, -48, 66),
+                                      (0, -48, -32, -16, -32), (123, 287, 0, 16, 317)):
+            low = max(-63, sea - 122) & ~3
+            high = min(top, sea + 36)
+            actual = [bytearray(256) for _ in range(high - low + 1)]
+            last = [low - 2] * 256
+            for lx, lz, start, end in noise_carve_spans(seed, sea, x, z, -64, top):
+                col = lz * 16 + lx
+                self.assertGreater(start, last[col] + 1)
+                self.assertLessEqual(start, end)
+                self.assertLessEqual(end, high)
+                last[col] = end
+                for y in range(start, end + 1):
+                    actual[y-low][col] = 1
+            for y, layer in enumerate(actual, low):
+                expected = bytes(noise_carved_at(seed, sea, x+dx, y, z+dz)
+                                 for dz in range(16) for dx in range(16))
+                self.assertEqual(layer, expected, (seed, sea, x, z, y))
+
+    def test_noise_masks_use_strict_positive_and_keep_all_open_runs(self):
+        from unittest.mock import patch
+        from mcserver.world.caves import noise_carve_spans
+        # Vertical interpolation crosses exactly zero at Y=2 and Y=14.
+        grid = [density for density in (-1, 1, 1, 1, -1, -1, 1) for _ in range(25)]
+        with patch('mcserver.world.caves._density_grid', return_value=grid):
+            spans = list(noise_carve_spans(42, 62, 0, 0, -1, 23))
+        self.assertEqual(sorted(spans), [(x, z, start, end) for x in range(16) for z in range(16)
+                                          for start, end in ((3, 13), (23, 23))])
+
     def test_surface_entrance_connects_to_deep_floor_and_exposed_ore(self):
         # Seed 42, region (-2,4). The surface shaft drops to a landing at
         # Y=30. Test walking from that landing, not the safety of the drop.

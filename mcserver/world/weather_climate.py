@@ -15,7 +15,7 @@ _SKEW = (math.sqrt(3) - 1) / 2
 _UNSKEW = (3 - math.sqrt(3)) / 6
 _GRADIENTS = ((1, 1), (-1, 1), (1, -1), (-1, -1), (1, 0), (-1, 0),
               (1, 0), (-1, 0), (0, 1), (0, -1), (0, 1), (0, -1))
-WORLD_SURFACE, MOTION_BLOCKING = 1, 2
+WORLD_SURFACE, MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES = 1, 2, 4
 NONE, RAIN, SNOW = 0, 1, 2
 COLD = f32(.15)
 
@@ -67,9 +67,10 @@ def adjusted_temperature(noise, base, frozen, position, sea_level):
 
 
 def _lit_heightmap_value(lit, min_y: int, height: int, lx: int, lz: int, kind: int) -> int | None:
-    if kind not in (WORLD_SURFACE, MOTION_BLOCKING):
+    if kind not in (WORLD_SURFACE, MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES):
         return None
-    target_pos = 0 if kind == WORLD_SURFACE else 1
+    # The light builder writes the three height-flag bits in order.
+    target_pos = kind.bit_length() - 1
     raw = lit.heightmaps
     r = PacketReader(raw)
     count = r.read_varint()
@@ -101,6 +102,11 @@ def column_height(world, x, z, kind=MOTION_BLOCKING):
             cached_h = _lit_heightmap_value(lit, world.encoder.min_y, world.encoder.height, x & 15, z & 15, kind)
             if cached_h is not None:
                 return cached_h
+    if (cx, cz) not in world._modified:
+        from .encoding import PackedSnapshot
+        snapshot = world._cached_terrain(cx, cz)
+        if isinstance(snapshot, PackedSnapshot):
+            return snapshot.column_height(x & 15, z & 15, light_data().heights, kind)
     return chunk_column_height(world._read_blocks(cx, cz), x & 15, z & 15, kind)
 
 

@@ -282,7 +282,7 @@ class CraftingModule:
 
     async def on_leave(self,event):
         await self.close_player(event.player,send=False)
-        self._hold_grid(event.player);self._settings.pop(event.player,None);self._locks.pop(event.player,None)
+        self._hold_grid(event.player);self.book.forget(event.player);self._locks.pop(event.player,None)
 
     async def on_inventory(self,event):
         if self.inventory.inventories.get(event.player) is event.inventory and self._context is not None and not self._context._closed:
@@ -412,6 +412,8 @@ class CraftingModule:
 
     async def _autofill(self,player,session,p):
         if not 0<=p.recipe<self.recipes.metadata['recipes']:await self.sync(player,force=True);return
+        if not self.book._allows(player,p.recipe):
+            await self.sync(player,force=True);return
         inv=self.inventory.inventories[player];recipe=self.recipes.recipe(p.recipe);width=3 if session else 2
         if recipe.width>width or recipe.height>width or recipe.count>width*width:
             await self.sync(player,force=True);return
@@ -449,8 +451,10 @@ class CraftingModule:
         if not await self._apply(player,session,plan,source):await self.sync(player,force=True)
 
     async def _ghost(self,player,session,recipe):
+        source=self._source(player,session)
         await self.sync(player,force=True)
         async with self._lock(player):
+            if not self.book._allows(player,recipe.index) or not self._valid(player,session,source):return
             await self._send(player,CraftRecipeGhost(session.window if session else 0,self.recipes.displays.get(recipe.index)))
 
     async def on_packet(self,event):

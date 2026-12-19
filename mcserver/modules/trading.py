@@ -775,6 +775,8 @@ class TradingModule:
     async def on_entity_interact(self, event: PlayerEntityInteractEvent) -> None:
         if event.cancelled or event.handled or not self._active:
             return
+        if not self.entities.contains(event.entity) or event.entity.dead:
+            return
         if event.entity.kind.name not in ("villager", "wandering_trader"):
             return
         event.handled = True

@@ -7,13 +7,16 @@ from pathlib import Path
 import time
 from weakref import WeakValueDictionary
 
+from ..deadlines import DeadlineQueue
 from ..events import (PlayerJoinEvent,PlayerLeaveEvent,PacketReceiveEvent,PlayerWorldResetEvent,
     PlayerEntityEvent,PlayerVitalsEvent,PlayerDamageEvent,PlayerHealEvent,PlayerDeathEvent,
     PlayerRespawnEvent,PlayerRespawnedEvent,ItemPickupEvent)
 from ..game_data import game_data
+from ..player import Player
 from ..protocol import nbt
 from ..protocol.state import State
 from ..protocol.packets.effects import NamedSound
+from ..protocol.packets.protocol_extra import EnterCombatEvent,EndCombatEvent
 from ..protocol.packets.entities import EntityMetadata
 from ..protocol.packets.vitals import (ClientCommand,UpdateHealth,SetExperience,EntityAttributes,
     ServerDifficulty,SetSpawnPosition,DamageEvent,HurtAnimation,DeathCombatEvent,EntityStatus,Attack)
@@ -28,12 +31,26 @@ _NEVER=-math.inf
 _XP_WRITER=ContextVar('player_experience_writer',default=None)
 
 
+class _Combat:
+    """26.1 CombatTracker timing only. Never retain attackers or a damage log."""
+    __slots__=('start','last','entered')
+
+    def __init__(self,tick):
+        self.start=self.last=tick
+        self.entered=False
+
+    def deadline(self,joined):
+        # LivingEntity rechecks every 20 ticks, strictly AFTER 300 ticks.
+        return joined+(self.last//20+16)
+
+
 class Vitals:
     """Inspect via get(); mutate using the module's validated APIs."""
     __slots__=('health','max_health','food','saturation','progress','level','experience',
         'dead','respawning','death_location','death_message','revision','busy','healing','idle','immune_until','last_damage','invulnerable',
-        'absorption','sent_absorption')
-    def __init__(self,max_health):
+        'absorption','sent_absorption','_joined','_combat')
+    def __init__(self,max_health,joined=0.):
+        self._joined=joined;self._combat=None
         self.health=self.max_health=max_health;self.food=20;self.saturation=5.
         self.progress=0.;self.level=self.experience=0
         self.dead=self.respawning=self.busy=self.healing=self.invulnerable=False
@@ -41,9 +58,16 @@ class Vitals:
         self.immune_until=_NEVER;self.last_damage=0.
         self.absorption=self.sent_absorption=0.
 
+    @property
+    def in_combat(self):
+        return self._combat is not None and not self.dead
+
+    def _tick(self,now):
+        return int((now-self._joined)*20+1e-7)
+
 
 class VitalsModule:
-    def __init__(self,*,max_health=20.,hurt_interval=.5,difficulty=2,write_timeout=.25,clock=time.monotonic):
+    def __init__(self,*,max_health=20.,hurt_interval=.5,difficulty=2,write_timeout=.25,clock=time.monotonic,auto_combat=True):
         if not math.isfinite(max_health) or not 0<max_health<=1024:raise ValueError('max_health must be finite, in (0,1024]')
         if not math.isfinite(hurt_interval) or not 0<=hurt_interval<=10:raise ValueError('hurt_interval must be 0..10')
         if type(difficulty) is not int or not 0<=difficulty<=3:raise ValueError('difficulty must be 0..3')
@@ -52,6 +76,7 @@ class VitalsModule:
         self.write_timeout,self.clock=write_timeout,clock
         self._states={};self._by_id={};self._jobs={};self._context=None;self._active=False;self._epoch=0
         self.server=None;self._data=None;self._totem_id=-1
+        self._combat_queue=None;self._auto_combat=auto_combat
 
     def setup(self,context):
         if self._active or getattr(context.server,'_vitals_handles',()):
@@ -160,7 +185,7 @@ class VitalsModule:
         player=event.player
         if not self._active or not player.connection.play_joined:return
         if player in self._states:return
-        state=self._states[player]=Vitals(self.default_max_health);self._by_id[player.entity_id]=player
+        state=self._states[player]=Vitals(self.default_max_health,self.clock());self._by_id[player.entity_id]=player
         await self._send(player,ServerDifficulty(self.difficulty))
         await self._send(player,self._attributes(player,state))
         await self._spawn_position(player)
@@ -174,6 +199,70 @@ class VitalsModule:
                 if player in self._states:await self.sync(player)
                 else:await self.on_join(PlayerJoinEvent(player))
 
+    def _record_combat(self,player,state,attacker):
+        """Commit before IO. New damage rechecks the timeout even between polls."""
+        combat=state._combat
+        if combat is None and attacker is None:return None
+        tick=state._tick(self.clock())
+        previous=None
+        if combat is not None and tick-combat.last>300:
+            if combat.entered:previous=EndCombatEvent(tick-combat.start)
+            self._combat_queue.discard(player.entity_id)
+            state._combat=combat=None
+        if combat is None:
+            if attacker is None:return previous
+            if not isinstance(attacker,Player):
+                from .entities import LivingEntity
+                if not isinstance(attacker,LivingEntity):return previous
+            combat=_Combat(tick)
+            if not state.dead:
+                if self._combat_queue is None:
+                    self._combat_queue=DeadlineQueue(self._expire_combat,capacity=16384,
+                                                     auto=self._auto_combat,clock=self.clock)
+                try:self._combat_queue.set(player.entity_id,combat.deadline(state._joined))
+                except MemoryError:
+                    # An exhausted notification queue must not undo committed health.
+                    return previous
+            state._combat=combat
+        else:
+            combat.last=tick
+            if state.dead:self._combat_queue.discard(player.entity_id)
+        return previous
+
+    async def _expire_combat(self,entity_id):
+        player=self._by_id.get(entity_id)
+        state=self.get(player)
+        if not self._live(player,state) or not state.in_combat:return
+        combat=state._combat
+        now=self.clock()
+        deadline=combat.deadline(state._joined)
+        if now<deadline:
+            # Refresh only at the previous deadline, never allocate a timer per hit.
+            self._combat_queue.set(entity_id,deadline)
+            return
+        state._combat=None
+        if combat.entered:await self._send(player,EndCombatEvent(state._tick(now)-combat.start))
+
+    async def tick_combat(self):
+        """Process one bounded batch of due combat exits with auto_combat=False."""
+        return await self._combat_queue.step() if self._combat_queue is not None else 0
+
+    async def _enter_combat(self,player,combat):
+        # A cancelled drain after write must not duplicate entry during sync().
+        def written():combat.entered=True
+        try:
+            await asyncio.wait_for(player.connection.send_packets((EnterCombatEvent(),),on_written=written),
+                                   self.write_timeout)
+        except (ConnectionError,OSError,asyncio.TimeoutError):
+            await player.connection.close()
+
+    async def _death_screen(self,player,state):
+        await self._send(player,DeathCombatEvent(player.entity_id,nbt.text_component(state.death_message)))
+        combat=state._combat
+        if combat is not None and self._live(player,state):
+            await self._send(player,EndCombatEvent(combat.last-combat.start))
+            state._combat=None
+
     async def sync(self,player):
         """Resend authoritative HUD/attributes/metadata after an interrupted publish."""
         state=self.get(player)
@@ -184,7 +273,9 @@ class VitalsModule:
         if not self._live(player,state):return False
         await self._health(player,state,force_absorption=True)
         if not self._live(player,state):return False
-        if state.dead:await self._send(player,DeathCombatEvent(player.entity_id,nbt.text_component(state.death_message)))
+        if state._combat is not None and not state._combat.entered:
+            await self._enter_combat(player,state._combat)
+        if state.dead:await self._death_screen(player,state)
         return True
 
     @staticmethod
@@ -337,6 +428,7 @@ class VitalsModule:
                     state.death_location=(instance.level_name,tuple(math.floor(v) for v in player.position))
                     player._handler._last_death_location=state.death_location
                     state.death_message=f'{player.username} died'
+            previous=self._record_combat(player,state,attacker) if applied>absorbed else None
             if on_commit is not None:
                 try:on_commit()
                 except Exception:
@@ -354,6 +446,12 @@ class VitalsModule:
                     event=await self.server.events.emit(PlayerDeathEvent(player,damage_type,attacker,state.death_message))
                     if not isinstance(event.message,str) or len(event.message)>4096:raise ValueError('invalid death message')
                     state.death_message=event.message
+                if not self._live(player,state):return True
+            if previous is not None:
+                await self._send(player,previous)
+                if not self._live(player,state):return True
+            if state._combat is not None and not state._combat.entered:
+                await self._enter_combat(player,state._combat)
                 if not self._live(player,state):return True
             cause=attacker.entity_id+1 if attacker is not None else 0
             direct_id=direct.entity_id+1 if direct is not None else cause
@@ -377,7 +475,7 @@ class VitalsModule:
                 await self._entity(player,(NamedSound('minecraft:item.totem.use',6,player.position,1.,1.),))
             if state.dead:
                 await self._entity(player,(EntityStatus(player.entity_id,self._data['death_status']),))
-                await self._send(player,DeathCombatEvent(player.entity_id,nbt.text_component(state.death_message)))
+                await self._death_screen(player,state)
             return True
         finally:
             try:
@@ -540,6 +638,7 @@ class VitalsModule:
         player=event.player;state=self.get(player)
         if not self._live(player,state):return
         if state.respawning and not event.preserve_data:
+            state._combat=None;state._joined=self.clock()
             had_absorption=state.absorption>0 or state.sent_absorption>0
             state.health=state.max_health;state.food=20;state.saturation=5.;state.dead=False
             state.absorption=state.sent_absorption=0.
@@ -570,10 +669,14 @@ class VitalsModule:
         player=event.player;job=self._jobs.pop(player,None)
         if job is not None and job is not asyncio.current_task():
             job.cancel();await asyncio.gather(job,return_exceptions=True)
+        if self._combat_queue is not None:self._combat_queue.discard(player.entity_id)
         self._states.pop(player,None);self._by_id.pop(player.entity_id,None)
 
     async def close(self):
         self._active=False;self._epoch+=1
+        if self._combat_queue is not None:
+            await self._combat_queue.close()
+            self._combat_queue=None
         jobs=tuple(j for j in self._jobs.values() if j is not asyncio.current_task())
         for job in jobs:job.cancel()
         if jobs:await asyncio.gather(*jobs,return_exceptions=True)
@@ -583,6 +686,9 @@ class VitalsModule:
             if state.dead or state.respawning:
                 await player.connection.disconnect('Sağlık modülü kaldırıldı')
             else:
+                if state.in_combat and state._combat.entered:
+                    await self._send(player,EndCombatEvent(state._tick(self.clock())-state._combat.start))
+                    state._combat=None
                 await self._send(player,UpdateHealth(20.,20,5.))
                 await self._send(player,SetExperience())
                 await self._send(player,EntityAttributes(player.entity_id,((self._data['attributes']['generic.max_health'],20.,()),)))

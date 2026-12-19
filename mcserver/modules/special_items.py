@@ -48,6 +48,7 @@ from ..protocol.packets.protocol_extra import (
 from ..protocol.packets.vitals import Attack
 from ..protocol.state import State
 from ..world.durability import damage_stack
+from ..world.lighting import CooperativeWork
 from ..world.weather_climate import WORLD_SURFACE, column_height
 from .block_interaction import broadcast_block_sound, broadcast_changes
 from .inventory import copy_inventory, prepare_drops, snapshot
@@ -99,8 +100,9 @@ class _MapRecord:
     center_x: int
     center_z: int
     scale: int
-    colors: bytearray
+    colors: bytearray | None
     locked: bool = False
+    explored_only: bool = False
 
 
 def _map_base_color(block_name: str) -> int:
@@ -532,22 +534,41 @@ class SpecialItemsModule:
         return work
 
     # ------------------------------------------------------------------ Map Rendering & Data
-    def _render_map_rect(self, rec: _MapRecord, inst) -> None:
+    def _render_map_strips(self, rec: _MapRecord, inst, viewer=None):
+        """Yield between chunk-aligned strips, never halfway through a cache lookup."""
+        if rec.colors is None:
+            rec.colors = bytearray(128 * 128)
         step = 1 << rec.scale
         enc = inst.encoder
         lo_y, hi_y = enc.min_y, enc.min_y + enc.height - 1
         start_x = rec.center_x - 64 * step
         start_z = rec.center_z - 64 * step
-        prev_heights = [64] * 128
-        for col in range(128):
-            wx = start_x + col * step
-            wz0 = start_z - step
-            prev_heights[col] = max(lo_y, min(hi_y, column_height(inst, wx, wz0, WORLD_SURFACE) - 1))
-        for row in range(128):
+        prev_heights = [None] * 128
+        pixels_per_chunk = 16 // step
+        columns = range(128)
+        for row in range(-1, 128):
             wz = start_z + row * step
-            for col in range(128):
+            # Map origins are chunk aligned. Reuse each strip of visible columns
+            # without generating distant terrain on the movement packet path.
+            if row == -1 or row % pixels_per_chunk == 0:
+                if row >= 0:
+                    yield
+                if viewer is not None:
+                    cz = wz // 16
+                    columns = []
+                    for col in range(0, 128, pixels_per_chunk):
+                        cx = (start_x + col * step) // 16
+                        if viewer.has_chunk(cx, cz) and ((cx, cz) in inst._modified
+                                or inst._cached_terrain(cx, cz) is not None):
+                            columns.extend(range(col, col + pixels_per_chunk))
+                        else:
+                            prev_heights[col:col + pixels_per_chunk] = [None] * pixels_per_chunk
+            for col in columns:
                 wx = start_x + col * step
                 y = column_height(inst, wx, wz, WORLD_SURFACE) - 1
+                if row == -1:
+                    prev_heights[col] = max(lo_y, min(hi_y, y))
+                    continue
                 if y < lo_y:
                     rec.colors[row * 128 + col] = 0
                     prev_heights[col] = lo_y
@@ -558,7 +579,7 @@ class SpecialItemsModule:
                 if base == 0:
                     rec.colors[row * 128 + col] = 0
                 else:
-                    dy = y - prev_heights[col]
+                    dy = y - prev_heights[col] if prev_heights[col] is not None else 0
                     shade = 2 if dy > 0 else (0 if dy < 0 else 1)
                     rec.colors[row * 128 + col] = base * 4 + shade
                 prev_heights[col] = y
@@ -574,8 +595,13 @@ class SpecialItemsModule:
         rec = self._maps.get(map_id)
         if rec is None:
             return False
-        if not rec.locked and player.instance.encoder.dimension == rec.dimension:
-            self._render_map_rect(rec, player.instance)
+        inst = player.instance
+        if not rec.locked and inst.encoder.dimension == rec.dimension:
+            work = CooperativeWork()
+            for _ in self._render_map_strips(rec, inst, player if rec.explored_only else None):
+                await work.pause()
+                if not self._active or player.instance is not inst or player.connection.closing:
+                    return False
         icons = (self._map_icon_for_player(rec, player),) if player.instance.encoder.dimension == rec.dimension else ()
         pkt = ClientboundMapItemData(
             map_id=rec.map_id,
@@ -586,21 +612,31 @@ class SpecialItemsModule:
             rows=128,
             x=0,
             y=0,
-            data=bytes(rec.colors),
+            data=bytes(rec.colors) if rec.colors is not None else bytes(128 * 128),
         )
         return await self._send_to(player, pkt)
 
-    def create_map(self, inst, pos, *, scale: int = 0) -> _MapRecord | None:
+    def allocate_map(self, inst, x, z, *, scale: int = 0, explored_only=False) -> int | None:
+        """Reserve a map ID without sampling terrain during structure population."""
+        if type(scale) is not int or not 0 <= scale <= 4:
+            raise ValueError("invalid map scale")
         if len(self._maps) >= self.max_maps:
             return None
+        span = 128 * (1 << scale)
+        cx = ((math.floor(x) + 64) // span) * span - 64 + span // 2
+        cz = ((math.floor(z) + 64) // span) * span - 64 + span // 2
         mid = self._next_map_id
         self._next_map_id += 1
-        span = 128 * (1 << scale)
-        cx = ((math.floor(pos[0]) + 64) // span) * span - 64 + span // 2
-        cz = ((math.floor(pos[2]) + 64) // span) * span - 64 + span // 2
-        rec = _MapRecord(mid, inst.encoder.dimension, cx, cz, scale, bytearray(16384), False)
-        self._render_map_rect(rec, inst)
-        self._maps[mid] = rec
+        self._maps[mid] = _MapRecord(mid, inst.encoder.dimension, cx, cz, scale, None, explored_only=explored_only)
+        return mid
+
+    def create_map(self, inst, pos, *, scale: int = 0) -> _MapRecord | None:
+        mid = self.allocate_map(inst, pos[0], pos[2], scale=scale)
+        if mid is None:
+            return None
+        rec = self._maps[mid]
+        for _ in self._render_map_strips(rec, inst):
+            pass
         return rec
 
     def allocate_zoomed_map(self, src_map_id: int) -> int | None:
@@ -613,7 +649,7 @@ class SpecialItemsModule:
         cz = ((src.center_z + 64) // span) * span - 64 + span // 2
         mid = self._next_map_id
         self._next_map_id += 1
-        self._maps[mid] = _MapRecord(mid, src.dimension, cx, cz, scale, bytearray(16384), False)
+        self._maps[mid] = _MapRecord(mid, src.dimension, cx, cz, scale, None, explored_only=src.explored_only)
         return mid
 
     # ------------------------------------------------------------------ Brush decay
@@ -812,9 +848,10 @@ class SpecialItemsModule:
             if item.item_id == self._map_id:
                 event.handled = True
                 try:
-                    rec = self.create_map(player.instance, player.position)
-                    if rec is not None and self._filled_map_id >= 0:
-                        filled = ItemStack(self._filled_map_id, 1).with_map_id(rec.map_id)
+                    x, _, z = player.position
+                    mid = self.allocate_map(player.instance, x, z) if self._filled_map_id >= 0 else None
+                    if mid is not None:
+                        filled = ItemStack(self._filled_map_id, 1).with_map_id(mid)
                         plan = copy_inventory(inv)
                         plan.slots[slot] = item.with_count(item.count - 1) if item.count > 1 else None
                         left = plan._merge(filled, range(36, 45), self.inventory.data)
@@ -825,7 +862,7 @@ class SpecialItemsModule:
                         await self.inventory.refresh_inventory(player)
                         if left is not None and self.items is not None and self.items._active:
                             await self.items.spawn(player.instance, left, player.position)
-                        await self.send_map_data(player, rec.map_id)
+                        await self.send_map_data(player, mid)
                 finally:
                     if p.sequence >= 0:
                         await self._send_to(player, BlockAck(p.sequence))
@@ -973,7 +1010,7 @@ class SpecialItemsModule:
                 return
 
     async def on_entity_interact(self, event: PlayerEntityInteractEvent) -> None:
-        if event.handled or not self._active:
+        if event.cancelled or event.handled or not self._active:
             return
         player, ent, item = event.player, event.entity, event.item
         if item is None or self.entities is None or not self.entities.contains(ent) or ent.dead:

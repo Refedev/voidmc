@@ -13,7 +13,9 @@ from ..events import (
     PacketReceiveEvent,
     PlayerAttackEvent,
     PlayerEntityInteractEvent,
+    PlayerJoinEvent,
     PlayerLeaveEvent,
+    PlayerPositionEvent,
     PlayerViewEvent,
     PlayerWorldResetEvent,
 )
@@ -44,8 +46,10 @@ _PICKUP_BLOCKS = frozenset((
     "grass_block", "dirt", "sand", "red_sand", "gravel",
     "poppy", "dandelion", "clay", "pumpkin", "melon",
 ))
+# Weights and inclusive ranges from 26.1 gameplay/piglin_bartering.
 _BARTER_TABLE: tuple[tuple[int, str, int, int, str | None], ...] = (
-    (20, "ender_pearl", 2, 4, None),
+    (10, "ender_pearl", 2, 4, None),
+    (10, "dried_ghast", 1, 1, None),
     (40, "obsidian", 1, 1, None),
     (40, "crying_obsidian", 1, 3, None),
     (40, "fire_charge", 1, 1, None),
@@ -58,6 +62,7 @@ _BARTER_TABLE: tuple[tuple[int, str, int, int, str | None], ...] = (
     (40, "soul_sand", 2, 8, None),
     (40, "blackstone", 8, 16, None),
     (10, "iron_nugget", 10, 36, None),
+    (10, "potion", 1, 1, "minecraft:water"),
     (8, "potion", 1, 1, "minecraft:fire_resistance"),
     (8, "splash_potion", 1, 1, "minecraft:fire_resistance"),
     (5, "enchanted_book", 1, 1, "soul_speed"),
@@ -73,7 +78,7 @@ class _AbilityState:
     slime_size: int = 1
     creepy: bool = False
     carry_state: int | None = None
-    anger: dict = field(default_factory=dict)  # target -> int 0..150
+    anger: dict | None = None
     sonic_charge_at: float = 0.0
     sonic_target: object = None
     darkness_at: float = 0.0
@@ -87,9 +92,8 @@ class _AbilityState:
     bee_stung: bool = False
     bee_die_at: float = 0.0
     barter_until: float = 0.0
-    barter_by: object = None
     climbing: bool = False
-    summoned_vex: list = field(default_factory=list)
+    summoned_vex: list | None = None
 
 
 @dataclass(slots=True)
@@ -153,6 +157,8 @@ class MobAbilitiesModule:
         self._interactions = None
 
         self._states: dict[object, _AbilityState] = {}
+        # Only Wardens listen for vibrations. The entity limit bounds this index.
+        self._wardens: dict[object, _AbilityState] = {}
         self._equipment: dict[object, list[ItemStack | None]] = {}
         self._projectiles: dict[int, _AbilityProjectile] = {}
         self._slime_split_ids: set[int] = set()
@@ -160,6 +166,8 @@ class MobAbilitiesModule:
         self._pumpkin_id = -1
         self._soul_speed_id = -1
         self._worker = None
+        self._timer = None
+        self.worker_error: str | None = None
         self._removers: list = []
 
     def setup(self, context) -> None:
@@ -193,6 +201,7 @@ class MobAbilitiesModule:
         context.add_cleanup(self.entities._context.add_async_cleanup(context.aclose))
         context.add_cleanup(self.entities.observe_metadata(self._metadata))
         context.add_cleanup(self.entities.observe_removals(self._on_entity_removed))
+        context.add_cleanup(self.entities.observe_cell_changes(self._on_cell_change))
         context.add_cleanup(server.observe_instance_removals(self._remove_instance))
 
         equip_species = (
@@ -213,18 +222,22 @@ class MobAbilitiesModule:
         context.on(PlayerEntityInteractEvent, self.on_interact, priority=8)
         context.on(PlayerAttackEvent, self.on_player_attack, priority=25)
         context.on(EntityDeathEvent, self.on_entity_death, priority=12)
+        context.on(PlayerJoinEvent, self._on_position)
+        context.on(PlayerPositionEvent, self._on_position)
         context.on(PlayerViewEvent, self.on_view)
         context.on(PlayerLeaveEvent, self.on_player_leave)
         context.on(PlayerWorldResetEvent, self.on_player_leave)
 
     def _clear(self) -> None:
         self._active = False
+        self._cancel_timer()
         for rem in self._removers:
             rem()
         self._removers.clear()
         if self.server is not None and getattr(self.server, "_mob_abilities", None) is self:
             delattr(self.server, "_mob_abilities")
         self._states.clear()
+        self._wardens.clear()
         self._equipment.clear()
         self._projectiles.clear()
         self._slime_split_ids.clear()
@@ -234,40 +247,95 @@ class MobAbilitiesModule:
     def _remove_instance(self, inst) -> None:
         for ent in tuple(self._states):
             if ent.instance is inst:
-                self._states.pop(ent, None)
-                self._equipment.pop(ent, None)
+                self._on_entity_removed(ent)
         for pid, pr in tuple(self._projectiles.items()):
             if pr.instance is inst:
                 self._projectiles.pop(pid, None)
 
     def _on_entity_removed(self, entity) -> None:
         self._states.pop(entity, None)
+        self._wardens.pop(entity, None)
         self._equipment.pop(entity, None)
+        if not self._states:
+            self._cancel_timer()
 
-    def _has_work(self) -> bool:
-        return bool(self._states or self._projectiles)
+    @staticmethod
+    def _near_player(entity) -> bool:
+        for player in entity.instance.players:
+            if player.connection.play_joined and not player.connection.closing and math.dist(
+                    player.position, entity.position) <= 64.0:
+                return True
+        return False
+
+    def _on_position(self, event) -> None:
+        if self._worker is not None or not self._states or not self.auto_tick:
+            return
+        if self.entities._has_nearby_tracked(event.player, self._states, 64.0):
+            self._ensure_worker()
+
+    def _needs_tick(self, state):
+        if state.species == "piglin":
+            return self.items is not None and self.items._active
+        return state.species != "mooshroom"
+
+    def _on_cell_change(self, entity, old, new) -> None:
+        if self._worker is None and entity in self._states and self._near_player(entity):
+            self._ensure_worker()
+
+    def _cancel_timer(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
 
     def _ensure_worker(self) -> None:
-        if not (self._active and self.auto_tick and self._has_work() and self._worker is None):
+        if not self._active or not self.auto_tick or self._worker is not None or self.worker_error is not None:
             return
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
+        self._cancel_timer()
+        if not self._projectiles:
+            deadline = math.inf
+            for entity, state in self._states.items():
+                if not self._needs_tick(state):
+                    continue
+                if self._near_player(entity):
+                    break
+                if state.barter_until:
+                    deadline = min(deadline, state.barter_until)
+                if state.bee_die_at:
+                    deadline = min(deadline, state.bee_die_at)
+            else:
+                if deadline == math.inf:
+                    return
+                delay = deadline - self.clock()
+                if delay > 0:
+                    # A single alarm preserves outstanding trades and post-sting deaths.
+                    self._timer = loop.call_later(delay, self._ensure_worker)
+                    return
         self._worker = loop.create_task(self._run(), name="voidmc-mob-abilities")
-        self._worker.add_done_callback(lambda t: setattr(self, "_worker", None) if self._worker is t else None)
+
+    def resume(self) -> None:
+        self.worker_error = None
+        self._ensure_worker()
 
     async def _run(self) -> None:
         try:
-            while self._active and self._has_work():
+            while self._active and self.auto_tick:
                 t0 = self.clock()
-                await self.step()
-                if self._active and self._has_work():
-                    dt = 0.05 if self._projectiles else 0.1
-                    await asyncio.sleep(max(0.0, dt - (self.clock() - t0)))
+                if not await self.step():
+                    break
+                dt = 0.05 if self._projectiles else 0.1
+                await asyncio.sleep(max(0.0, dt - (self.clock() - t0)))
+        except Exception as error:
+            from ..log import get_logger
+            self.worker_error = f"{type(error).__name__}: {error}"
+            get_logger("mob_abilities").exception("Mob abilities worker stopped; call resume()")
         finally:
             if self._worker is asyncio.current_task():
                 self._worker = None
+        self._ensure_worker()
 
     async def _send_to(self, player, pkt) -> bool:
         if player.connection.closing or not player.connection.play_joined:
@@ -424,9 +492,14 @@ class MobAbilitiesModule:
             st = self._states.get(entity)
             if st is None:
                 st = self._states[entity] = _AbilityState(entity, sp)
+            if sp == "warden":
+                if st.anger is None:
+                    st.anger = {}
+                self._wardens[entity] = st
             if sp in ("slime", "magma_cube") and entity.entity_id not in self._slime_split_ids:
                 self.set_slime_size(entity, self.rng.choice((1, 2, 4)))
-            self._ensure_worker()
+            if self._worker is None and self._near_player(entity):
+                self._ensure_worker()
         if sp in (
             "zombie", "husk", "drowned", "skeleton", "stray", "bogged",
             "wither_skeleton", "piglin", "pillager", "vindicator", "zombified_piglin",
@@ -490,6 +563,8 @@ class MobAbilitiesModule:
         if st is None:
             st = self._states[entity] = _AbilityState(entity, "bee")
         if target is not None:
+            if st.anger is None:
+                st.anger = {}
             st.anger[target] = 100
             mob_reg = self.server.service("mob_registry") if self.server is not None else None
             if mob_reg is not None:
@@ -510,6 +585,7 @@ class MobAbilitiesModule:
             if st is not None and not st.bee_stung:
                 st.bee_stung = True
                 st.bee_die_at = self.clock() + self.rng.uniform(50.0, 60.0)
+                self._ensure_worker()
                 if diff >= 2:
                     await self.effects.apply(target, 18, 0, 200 if diff == 2 else 360)
                 mob_reg = self.server.service("mob_registry")
@@ -539,26 +615,38 @@ class MobAbilitiesModule:
                     return True
         return False
 
+    def has_vibration_listener(self, world, pos, source) -> bool:
+        if not self._wardens or not self._active or not isinstance(source, Player):
+            return False
+        if source.instance is not world or source.game_mode not in (0, 2):
+            return False
+        for ent in self._wardens:
+            if ent.instance is world and not ent.dead and math.dist(ent.position, pos) <= 16.0:
+                return True
+        return False
+
     async def on_vibration(self, world, pos: tuple[float, float, float], frequency: int, source=None) -> None:
-        if not self._active:
+        if not self._active or not isinstance(source, Player) or source.game_mode not in (0, 2):
             return
-        for ent, st in tuple(self._states.items()):
-            if st.species != "warden" or ent.instance is not world or ent.dead:
+        for ent, st in tuple(self._wardens.items()):
+            if source.instance is not world or source not in world.players:
+                return
+            if ent.instance is not world or ent.dead or self._wardens.get(ent) is not st:
                 continue
             if math.dist(ent.position, pos) > 16.0:
                 continue
             if self._wool_occluded(world, pos, (ent.position[0], ent.position[1] + 1.5, ent.position[2])):
                 continue
-            if source is not None and isinstance(source, Player) and source.game_mode in (0, 2):
-                cur = st.anger.get(source, 0)
-                new_ang = min(150, cur + 35)
-                st.anger[source] = new_ang
-                if new_ang >= 80:
-                    mob_reg = self.server.service("mob_registry")
-                    if mob_reg is not None and (br := mob_reg._brains.get(ent)) is not None:
-                        br.target = source
-                    if st.sonic_target is None and st.sonic_charge_at <= self.clock():
-                        st.sonic_target = source
+            cur = st.anger.get(source, 0)
+            new_ang = min(150, cur + 35)
+            st.anger[source] = new_ang
+            if new_ang >= 80:
+                mob_reg = self.server.service("mob_registry")
+                if mob_reg is not None and (br := mob_reg._brains.get(ent)) is not None:
+                    br.target = source
+                if st.sonic_target is None and st.sonic_charge_at <= self.clock():
+                    st.sonic_target = source
+            if new_ang != cur:
                 await self.entities.refresh_metadata(ent)
 
     async def on_lightning_strike(self, world, entity) -> bool:
@@ -631,16 +719,32 @@ class MobAbilitiesModule:
                 return stack
         return None
 
-    async def _finish_barter(self, entity, st: _AbilityState) -> None:
-        st.barter_until = 0.0
+    def _begin_barter(self, entity, st, ingot, now):
         slots = self._equipment.get(entity)
-        if slots is not None:
+        if slots is None:
+            slots = self._equipment[entity] = [None] * 6
+        slots[1] = ingot.with_count(1)
+        st.barter_until = now + self.barter_seconds
+        self._ensure_worker()
+
+    async def _finish_barter(self, entity, st: _AbilityState) -> None:
+        items = self.items
+        if items is None or not items._active:
+            return
+        # Keep the payment in the offhand until the reward can be committed.
+        # No await or second loot roll between the capacity check and commit.
+        if len(items._items) + items.reserved_count >= items.max_items:
+            st.barter_until = self.clock() + 1.0
+            return
+        slots = self._equipment[entity]
+        drop = self._roll_barter_item() or slots[1]
+        ex, ey, ez = entity.position
+        with items.reserve(entity.instance, ((drop, (ex, ey + 1.1, ez), (0.0, 0.1, 0.0)),)) as batch:
+            batch.commit()
             slots[1] = None
-            await self.entities.refresh(instance=entity.instance)
-        drop = self._roll_barter_item()
-        if drop is not None and self.items is not None and self.items._active:
-            ex, ey, ez = entity.position
-            await self.items.spawn(entity.instance, drop, (ex, ey + 1.1, ez), (0.0, 0.1, 0.0))
+            st.barter_until = 0.0
+            await batch.publish()
+        await self.entities.refresh(instance=entity.instance)
 
     # ------------------------------------------------------------------ Projectile Helpers
     async def _spawn_proj(self, pr: _AbilityProjectile) -> None:
@@ -722,38 +826,40 @@ class MobAbilitiesModule:
         for ent, st in tuple(self._states.items()):
             if not self.entities.contains(ent) or ent.dead:
                 self._states.pop(ent, None)
+                self._wardens.pop(ent, None)
+                continue
+            if not self._needs_tick(st):
                 continue
             sp = st.species
             inst = ent.instance
             ex, ey, ez = ent.position
-            has_urgent = (sp == "piglin" and st.barter_until > 0) or (sp == "bee" and st.bee_stung and st.bee_die_at > 0)
-            if not has_urgent:
-                if not inst.players:
-                    continue
-                near_player = any(
-                    not p.connection.closing
-                    and p.connection.play_joined
-                    and (p.position[0] - ex) ** 2 + (p.position[1] - ey) ** 2 + (p.position[2] - ez) ** 2 <= 4096.0
-                    for p in inst.players
-                )
-                if not near_player:
-                    continue
+            due = (0 < st.barter_until <= now or 0 < st.bee_die_at <= now)
+            if not due and not self._near_player(ent):
+                continue
             work += 1
 
             # Piglin barter finish
-            if sp == "piglin" and st.barter_until > 0:
-                if now >= st.barter_until:
-                    await self._finish_barter(ent, st)
-                continue
-            if sp == "piglin" and st.barter_until == 0 and self._gold_ingot_id >= 0 and self.items is not None and self.items._active:
-                for it in tuple(getattr(self.items, "_items", {}).values()):
-                    if it.instance is inst and it.stack.item_id == self._gold_ingot_id and math.dist(it.position, ent.position) <= 4.0:
-                        slots = self._equipment.setdefault(ent, [None] * 6)
-                        slots[1] = ItemStack(self._gold_ingot_id, 1)
-                        await self.items.remove(it)
-                        st.barter_until = now + self.barter_seconds
+            if sp == "piglin":
+                items = self.items
+                if st.barter_until > 0:
+                    if now >= st.barter_until:
+                        await self._finish_barter(ent, st)
+                    continue
+                if ent.baby or not items._items or self._gold_ingot_id < 0:
+                    continue
+                item_time = items.clock()
+                for it in items._near(inst, ex, ey, ez):
+                    stack = it.stack
+                    if (stack.item_id != self._gold_ingot_id or it.picking or not it.ready_at <= item_time < it.expires_at
+                            or math.dist(it.position, ent.position) > 4.0):
+                        continue
+                    remaining = stack.with_count(stack.count - 1) if stack.count > 1 else None
+                    if items._automation_take(it, remaining):
+                        self._begin_barter(ent, st, stack, now)
+                        await items.refresh(instance=inst)
                         await self.entities.refresh(instance=inst)
                         break
+                continue
 
             # Slime / Magma Cube hop & size sync
             if sp in ("slime", "magma_cube"):
@@ -872,7 +978,7 @@ class MobAbilitiesModule:
                           key=lambda p: math.dist(p.position, ent.position), default=None)
                 if tgt is not None and now >= st.cooldown_at:
                     st.cooldown_at = now + 4.0
-                    st.summoned_vex = [v for v in st.summoned_vex if self.entities.contains(v) and not v.dead]
+                    st.summoned_vex = [v for v in st.summoned_vex or () if self.entities.contains(v) and not v.dead]
                     if len(st.summoned_vex) < 3 and self.rng.random() < 0.35:
                         for _ in range(2):
                             vx_ent = await self.entities.spawn(inst, "vex", (ex + self.rng.uniform(-1.5, 1.5), ey + 1.0, ez + self.rng.uniform(-1.5, 1.5)))
@@ -1116,27 +1222,31 @@ class MobAbilitiesModule:
                 await self._sync_proj(pr, despawn=True)
 
     async def on_interact(self, event: PlayerEntityInteractEvent) -> None:
-        if event.handled or not self._active:
+        if event.cancelled or event.handled or not self._active:
             return
         ent, item, player = event.entity, event.item, event.player
-        if ent.kind.name != "piglin" or item is None or item.item_id != self._gold_ingot_id:
+        if not self.entities.contains(ent) or ent.dead:
+            return
+        if ent.kind.name != "piglin" or ent.baby or item is None or item.item_id != self._gold_ingot_id:
             return
         st = self._states.get(ent)
-        if st is None or st.barter_until > 0:
+        if st is None or st.barter_until > 0 or self.items is None or not self.items._active:
+            return
+        inv_mod = self.server.service("inventory")
+        if (inv_mod is None or event.hand not in (0, 1) or player.game_mode not in (0, 1, 2)
+                or not inv_mod._active_in(player, ent.instance) or inv_mod.menu_token(player) is not None):
+            return
+        pinv = inv_mod.inventories[player]
+        slot = 45 if event.hand else 36 + pinv.selected
+        if pinv.slots[slot] != item:
             return
         event.handled = True
-        inv_mod = self.server.service("inventory")
-        if inv_mod is not None and (pinv := inv_mod.inventories.get(player)) is not None and player.game_mode == 0:
-            slot = 45 if event.hand else 36 + pinv.selected
+        self._begin_barter(ent, st, item, self.clock())
+        if player.game_mode != 1:
             pinv.slots[slot] = item.with_count(item.count - 1) if item.count > 1 else None
             pinv.bump()
-            await inv_mod.sync_player_slot(player, slot)
-        slots = self._equipment.setdefault(ent, [None] * 6)
-        slots[1] = ItemStack(self._gold_ingot_id, 1)
-        st.barter_until = self.clock() + self.barter_seconds
-        st.barter_by = player
+            await inv_mod.refresh_inventory(player)
         await self.entities.refresh(instance=ent.instance)
-        self._ensure_worker()
 
     async def on_player_attack(self, event: PlayerAttackEvent) -> None:
         if not self._active or event.cancelled:
@@ -1149,6 +1259,7 @@ class MobAbilitiesModule:
     async def on_entity_death(self, event: EntityDeathEvent) -> None:
         ent = event.entity
         st = self._states.pop(ent, None)
+        self._wardens.pop(ent, None)
         slots = self._equipment.pop(ent, None)
         if st is not None and st.species in ("slime", "magma_cube") and st.slime_size > 1:
             child_size = st.slime_size // 2
@@ -1180,6 +1291,7 @@ class MobAbilitiesModule:
                     await self.items.spawn(ent.instance, d_item, ent.position, (0.0, 0.1, 0.0))
 
     async def on_view(self, event: PlayerViewEvent) -> None:
+        self._on_position(event)
         p = event.player
         for pr in tuple(self._projectiles.values()):
             if pr.instance is p.instance:
@@ -1193,7 +1305,8 @@ class MobAbilitiesModule:
     async def on_player_leave(self, event) -> None:
         p = event.player
         for st in self._states.values():
-            st.anger.pop(p, None)
+            if st.anger:
+                st.anger.pop(p, None)
             if st.laser_target is p:
                 st.laser_target = None
             if st.sonic_target is p:

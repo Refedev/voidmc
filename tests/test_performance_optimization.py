@@ -80,6 +80,27 @@ class HeightmapAndInstanceReadTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(column_height(self.world, 5, 7, WORLD_SURFACE), expected_surface)
             self.assertEqual(column_height(self.world, 5, 7, MOTION_BLOCKING), expected_motion)
 
+    async def test_all_spawn_heightmaps_reuse_lit_and_packed_columns_after_eviction(self):
+        from mcserver.world.weather_climate import MOTION_BLOCKING_NO_LEAVES
+        kinds = (WORLD_SURFACE, MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES)
+        for cx, cz in ((-1, -1), (3, -3)):
+            raw = self.gen.generate(cx, cz, self.world.encoder)
+            lit = await self.lighting.chunk(self.world, cx, cz)
+            self.world._remember_snapshot((cx, cz), lit.section_data, None)
+            with patch.object(type(self.world), '_read_blocks', side_effect=AssertionError('regenerated')):
+                for cached in (True, False):
+                    if not cached:
+                        self.lighting.cache.clear()
+                    for kind in kinds:
+                        for x in range(16):
+                            for z in range(16):
+                                self.assertEqual(column_height(self.world, cx*16+x, cz*16+z, kind),
+                                                 chunk_column_height(raw, x, z, kind))
+        x, z = cx*16+1, cz*16+1
+        self.world.set_block(x, 99, z, interaction_data().by_name['oak_leaves'].default)
+        self.assertEqual(column_height(self.world, x, z, WORLD_SURFACE), 100)
+        self.assertLess(column_height(self.world, x, z, MOTION_BLOCKING_NO_LEAVES), 100)
+
     def test_instance_get_block_uses_generator_sampler_when_wire_cached(self) -> None:
         ch = self.gen.generate(0, 0, self.world.encoder)
         sections = self.world.encoder.encode_chunk(ch)
@@ -102,19 +123,34 @@ class PhysicsAndSyncOptimizationTests(unittest.IsolatedAsyncioTestCase):
             world = rt.lobby
             entities = srv.service("entities")
             motion = srv.service("living_physics")
+            motion.auto_tick = False
             idata = interaction_data()
             stone = idata.by_name["stone"].default
             for x in range(-16, 48):
                 for z in range(-16, 48):
                     world.set_block(x, 63, z, stone)
                     world.set_block(x, 64, z, 0)
+                    # A sheep also occupies the block above its feet.
+                    world.set_block(x, 65, z, 0)
 
             for i in range(80):
                 e = await entities.spawn(world, "sheep", ((i % 10) * 3.0 + 0.5, 64.0, (i // 10) * 3.0 + 0.5))
                 motion.track(e)
                 motion.velocity(e, (0.05, 0.0, 0.03))
-            processed = await motion.step()
-            self.assertEqual(processed, 80)
+            # This checks batching and queue fairness, not machine speed.
+            # Stop the first step partway through the batch, then give the
+            # second a full time slice. Only the solver sees this test clock.
+            initial = tuple(motion._queue)
+            self.assertEqual(len(initial), 80)
+            with patch("mcserver.modules.living_physics.time") as clock:
+                clock.perf_counter.side_effect = [0.] * 55 + [(motion.work_ms + 1.) / 1000]
+                self.assertEqual(await motion.step(), 55)
+                self.assertEqual(tuple(motion._queue)[:25], initial[55:])
+                clock.perf_counter.side_effect = None
+                clock.perf_counter.return_value = 1.
+                self.assertEqual(await motion.step(), 80)
+            self.assertTrue(all(e.position[0] != (i % 10) * 3.0 + .5
+                                for i, e in enumerate(initial)))
 
             # Non-overlapping bodies must skip climbable block checks inside _apply_entity_pushing
             class _FarPlayer:

@@ -4,11 +4,12 @@ from contextvars import ContextVar
 import math
 import random
 
-from ..events import EntityDeathEvent, GameRulesChangedEvent, NaturalSpawnEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldResetEvent
+from ..events import EntityDeathEvent, GameRulesChangedEvent, NaturalSpawnEvent, PlayerGameModeChangedEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldResetEvent
 from ..gamerules import world_game_rule
 from ..log import get_logger
 from ..world.item_physics import ItemPhysics
 from ..world.lighting import CooperativeWork
+from ..world.weather_climate import MOTION_BLOCKING_NO_LEAVES, column_height
 from ..world.passive_spawning import passive_spawn_data
 from .entities import living_entity_types
 from .farm_animals import farm_data
@@ -97,6 +98,7 @@ class PassiveSpawningModule:
         context.add_cleanup(context.server.observe_instance_removals(self._on_instance_removed))
         context.on(EntityDeathEvent, lambda event: self._forget(event.entity))
         context.on(PlayerViewEvent, self._on_view)
+        context.on(PlayerGameModeChangedEvent, self._on_view)
         context.on(GameRulesChangedEvent, self._on_rules)
         for event in _COOLDOWN_EVENTS:
             context.on(event, self._on_departure)
@@ -306,16 +308,12 @@ class PassiveSpawningModule:
         if (not self._player(player) or abs(x) >= 29999999 or abs(z) >= 29999999
                 or not player.has_chunk(x//16, z//16)):
             return None
-        chunk = player.instance._read_blocks(x//16, z//16)
-        lx, lz = x%16, z%16
-        heights = self.lighting.data.heights
-        # Bit 4 of the light data is MOTION_BLOCKING_NO_LEAVES. Read the
-        # existing packed snapshot only for candidate columns.
-        for y in range(chunk.get_height(lx, lz)-1, chunk.min_y-1, -1):
-            if heights[chunk.get_block(lx, y, lz)] & 4:
-                position = x, y+1, z
-                return position if self._position_in_view(player, position) else None
-        return None
+        world = player.instance
+        y = column_height(world, x, z, MOTION_BLOCKING_NO_LEAVES)
+        if y <= world.encoder.min_y:
+            return None
+        position = x, y, z
+        return position if self._position_in_view(player, position) else None
 
     async def tick(self):
         """Run at most groups × 8 candidate checks, with one selected type per pack."""

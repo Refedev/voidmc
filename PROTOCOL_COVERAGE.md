@@ -25,10 +25,10 @@ Bu sayı yalnızca paket biçimlerini kapsar. Oynanış desteğini değerlendiri
 | `transport` | 34 | Bağlantı veya veri aktarımı |
 | `unimplemented` | 31 | Paket biçimi kayıtlı değil |
 | `partial` | 78 | Davranışın bir bölümü destekleniyor |
-| `codec_only` | 28 | Yalnız paket biçimi kayıtlı |
+| `codec_only` | 25 | Yalnız paket biçimi kayıtlı |
 | `implemented` | 73 | Belirtilen davranış uygulanmış |
-| `ignored` | 10 | Paket işlenmeden geçiliyor |
-| `module` | 3 | İsteğe bağlı modüle bağlı |
+| `ignored` | 9 | Paket işlenmeden geçiliyor |
+| `module` | 7 | İsteğe bağlı modüle bağlı |
 
 Tabloyu yenilemek için `python tools/protocol_coverage.py --format markdown --output PROTOCOL_COVERAGE.md` çalıştırın.
 
@@ -157,7 +157,7 @@ Tabloyu yenilemek için `python tools/protocol_coverage.py --format markdown --o
 | 0x24 | `pick_item_from_block` | PickBlock | partial | Native static clone result for every 26.1 block state, with creative include-data support for block-state properties. Shared hotbar search and selection Saved block entities, banner patterns, stored container contents and operator-only block-entity data are outside this policy |
 | 0x25 | `pick_item_from_entity` | PickEntity | partial | ACK-visible living targets within eye-to-box reach. Select or swap matching inventory stacks, or create a single native pick result in creative Spawn eggs and armor stand item for supported living entities. No vehicle, item-frame or privileged avatar profile behavior |
 | 0x26 | `ping_request` | PingRequest | implemented | Immediate PingResponse echo for F3+3 latency graph |
-| 0x27 | `craft_recipe_request` | CraftRecipeRequest | partial | Optional 1030 crafting + 107 cooking recipe autofill; own screen/category guards, canonical inputs and ghost Plain componentless material only; cooking overflow return rejected; no advancement discovery |
+| 0x27 | `craft_recipe_request` | CraftRecipeRequest | partial | Optional autofill for 1030 crafting and 107 cooking recipes with per-player unlock, menu and category checks Plain componentless material only; cooking overflow return rejected; no advancement discovery |
 | 0x28 | `abilities` | ClientAbilities | module | Creative/visibility flight toggle and allowed abilities No survival movement simulation |
 | 0x29 | `block_dig` | PlayerDigging | partial | Creative immediate and survival timed start/abort/finish mining; shared paired/support plans, finite tool damage, canonical unenchanted block loot and reserved container content drops; sequence ACK No changing-condition progress retention, enchantments, dynamic loot adapter, XP or full support/physics simulation |
 | 0x2a | `entity_action` | PlayerAction | partial | PlayerVisibilityModule sprint flags and optional bed exit with owner validation Mounted and Elytra actions are open |
@@ -165,7 +165,7 @@ Tabloyu yenilemek için `python tools/protocol_coverage.py --format markdown --o
 | 0x2c | `player_loaded` | PlayerLoaded | ignored | Decoded; no game simulation / reconfiguration behavior |
 | 0x2d | `pong` | PlayPong | ignored | Client pong response decoded cleanly |
 | 0x2e | `recipe_book` | RecipeBookState | partial | Optional four-book open/filter preferences with target enum order No player recipe discovery/advancement persistence |
-| 0x2f | `displayed_recipe` | RecipeSeen | ignored | Optional seen acknowledgement consumed without extra per-player history Module sends no highlight flags; no advancement discovery |
+| 0x2f | `displayed_recipe` | RecipeSeen | module | Clear the acknowledged recipe highlight for this player Only the active crafting and cooking catalogs |
 | 0x30 | `name_item` | NameItem | implemented | Anvil item renaming processed by WorkstationsModule |
 | 0x31 | `resource_pack_receive` | PlayResourcePackStatus | implemented | Decoded and dispatched via ResourcePackStatusEvent |
 | 0x32 | `advancement_tab` | SeenAdvancements | implemented | Native opened-tab and closed-screen actions. Optional module selects known displayed roots. |
@@ -184,7 +184,7 @@ Tabloyu yenilemek için `python tools/protocol_coverage.py --format markdown --o
 | 0x3f | `arm_animation` | SwingArm | module | Visible arm swing / cosmetic crouch metadata Input is not a physics engine |
 | 0x40 | `spectate` | SpectateTeleport | implemented | Spectator player teleportation handled by PlayHandler across same or other instances |
 | 0x41 | `test_instance_block_action` | — | unimplemented |  |
-| 0x42 | `block_place` | UseItemOn | partial | Common placement and toggles, double chests, beds, cauldrons, spawn eggs, redstone dust, diode settings, signs, Nether ignition, respawn anchor charging and binding, and End eyes. Survival consumes placed items. Creative preserves them. Isolated wire supports dot/cross toggling Specialized placement rules are partial. Adventure block edits require application support. |
+| 0x42 | `block_place` | UseItemOn | partial | Common placement and toggles, double chests, beds, cauldrons, spawn eggs, redstone dust, diode settings, signs, Nether ignition, respawn anchor charging and binding, hive harvesting, and End eyes. Survival consumes placed items. Creative preserves them. Isolated wire supports dot/cross toggling Specialized placement rules are partial. Adventure block edits require application support. |
 | 0x43 | `use_item` | UseItem | partial | Optional buckets, timed food/drink including two base Water Breathing potions, shields, ordinary bows, fishing, guided Ender Eyes in generated stronghold worlds and spawn eggs on source fluids. Sequence ACK and active-hand metadata Bows use ordinary ammunition. Flame requires the fire policy. Special arrows and crossbows remain open |
 | 0x44 | `custom_click_action` | — | unimplemented |  |
 
@@ -258,16 +258,16 @@ Tabloyu yenilemek için `python tools/protocol_coverage.py --format markdown --o
 | 0x3f | `craft_recipe_response` | CraftRecipeGhost | partial | Optional normal recipe ghost display for missing materials No special recipe display behavior |
 | 0x40 | `abilities` | PlayerAbilities | transport | Play session, chunk and message transport No automatic vanilla simulation or physical light calculation |
 | 0x41 | `player_chat` | — | unimplemented |  |
-| 0x42 | `end_combat_event` | EndCombatEvent | codec_only | Combat tracker exit notification codec |
-| 0x43 | `enter_combat_event` | EnterCombatEvent | codec_only | Combat tracker entry notification codec |
+| 0x42 | `end_combat_event` | EndCombatEvent | module | Vitals sends the victim the elapsed ticks on death or timeout after the last health damage. 20 Hz projected from the player clock. Up to 16384 pending exits. |
+| 0x43 | `enter_combat_event` | EnterCombatEvent | module | Vitals notifies the victim once on health damage caused by a player or living entity. Uses the projectile owner when supplied. Fully absorbed hits do not start combat. |
 | 0x44 | `death_combat_event` | DeathCombatEvent | partial | Vitals sends the player's entity ID and death message to the victim after fatal damage, and can resend the screen during state repair Message selection is application policy |
 | 0x45 | `player_remove` | PlayerInfoRemove | partial | PlayerVisibilityModule replication, Tab, pose/equipment/animation Player entity subset; no generic mob simulation, online skins or every metadata type |
 | 0x46 | `player_info` | PlayerInfoUpdate | partial | PlayerVisibilityModule replication, Tab, pose/equipment/animation Player entity subset; no generic mob simulation, online skins or every metadata type |
 | 0x47 | `face_player` | FacePlayer | implemented | Player look target helper via Player.face() |
 | 0x48 | `position` | SynchronizePlayerPosition | transport | Position synchronization including same-world End gateway travel with preserved client velocity No automatic vanilla simulation or physical light calculation |
 | 0x49 | `player_rotation` | PlayerRotation | implemented | Player yaw/pitch update helper via Player.set_rotation() |
-| 0x4a | `recipe_book_add` | RecipeBookAdd | partial | Ordered selected crafting/cooking displays; one initial reset, bounded 64-entry batches, rebuild on removal All selected recipes unlocked; special crafting serializers absent |
-| 0x4b | `recipe_book_remove` | RecipeBookRemove | codec_only | Dynamic recipe removal codec |
+| 0x4a | `recipe_book_add` | RecipeBookAdd | partial | Crafting and cooking catalogs with per-player grants, highlights and filtered refresh in batches of up to 64 No unlock toasts, automatic discovery or persistence |
+| 0x4b | `recipe_book_remove` | RecipeBookRemove | module | Revoke individual or all known recipe displays per player in batches of up to 64 Session only, manual crafting remains available |
 | 0x4c | `recipe_book_settings` | RecipeBookSettings | partial | Optional crafting/furnace/blast/smoker preferences Preferences do not implement processing screens |
 | 0x4d | `entity_destroy` | RemoveEntities | partial | Optional ACK-view player, item, living-entity, Ender Eye, primed TNT and lightning cleanup with instance isolation No generic mob behavior, online skins or every metadata type; item physics is bounded and approximate |
 | 0x4e | `remove_entity_effect` | RemoveEntityEffect | partial | Optional expiry, hidden-layer restoration, milk/honey, death and scoped effect cleanup with current-state repair Only the explicitly supported optional status policy |
@@ -309,7 +309,7 @@ Tabloyu yenilemek için `python tools/protocol_coverage.py --format markdown --o
 | 0x72 | `set_title_text` | SetTitleText | implemented | Title text component display via HudModule and /title |
 | 0x73 | `set_title_time` | SetTitleTime | implemented | Title fade-in, stay and fade-out timing via HudModule |
 | 0x74 | `entity_sound_effect` | EntitySoundEffect | codec_only | Entity-tracking inline sound effect codec |
-| 0x75 | `sound_effect` | NamedSound | partial | Inline named sound holder for optional consumables, projectiles, TNT priming, fishing, animals, cauldrons, buckets, signs, chest lids, respawn anchors, Ender Eye launch and death, and comparator mode changes Optional player/spawned-viewer relay; not full sound registry/audibility/ambient simulation |
+| 0x75 | `sound_effect` | NamedSound | partial | Inline named sound holder for optional consumables, projectiles, TNT priming, fishing, animals, cauldrons, buckets, hive harvesting, signs, chest lids, respawn anchors, Ender Eye launch and death, and comparator mode changes Optional player/spawned-viewer relay; not full sound registry/audibility/ambient simulation |
 | 0x76 | `start_configuration` | StartConfiguration | codec_only | Re-enter configuration state packet codec |
 | 0x77 | `stop_sound` | StopSound | implemented | StopSound broadcast via /stopsound command |
 | 0x78 | `store_cookie` | PlayStoreCookie | codec_only | Play store cookie codec |

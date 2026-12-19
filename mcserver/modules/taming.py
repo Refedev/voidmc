@@ -461,6 +461,19 @@ class TamingModule:
             if self._worker is asyncio.current_task():
                 self._worker = None
 
+    async def _mount(self, player, entity) -> None:
+        vehicles = getattr(self.server, "_vehicles", None)
+        if vehicles is not None and vehicles._active:
+            await vehicles.mount_living(player, entity)
+            return
+        packet = SetPassengers(entity.entity_id, (player.entity_id,))
+        for viewer in tuple(entity.instance.players):
+            if viewer.instance is entity.instance and viewer.connection.play_joined and not viewer.connection.closing:
+                try:
+                    await viewer.connection.send(packet)
+                except (ConnectionError, OSError):
+                    pass
+
     async def _broadcast_status(self, entity, status: int) -> None:
         world = entity.instance
         pkt = EntityStatus(entity.entity_id, status)
@@ -657,7 +670,7 @@ class TamingModule:
         if not self._active or event.cancelled or event.handled:
             return
         ent = event.entity
-        if ent.dead or not self.entities.contains(ent):
+        if not self.entities.contains(ent) or ent.dead:
             return
         species = ent.kind.name
         player = event.player
@@ -865,14 +878,7 @@ class TamingModule:
                     return
                 if pet.saddled:
                     event.handled = True
-                    vehicles = getattr(self.server, "_vehicles", None)
-                    if vehicles is not None and vehicles._active:
-                        await vehicles.mount_living(player, ent)
-                    else:
-                        pkt = SetPassengers(ent.entity_id, (player.entity_id,))
-                        for v in tuple(ent.instance.players):
-                            if v.instance is ent.instance and v.connection.play_joined and not v.connection.closing:
-                                await self._send_to(v, pkt)
+                    await self._mount(player, ent)
                 return
             if pet is None and len(self._pets) < self.max_pets:
                 if item is not None and item.item_id in self._horse_food_ids:
@@ -921,17 +927,7 @@ class TamingModule:
                 return
             if pet.saddled or species == "llama":
                 event.handled = True
-                vehicles = getattr(self.server, "_vehicles", None)
-                if vehicles is not None and vehicles._active:
-                    await vehicles.mount_living(player, ent)
-                else:
-                    pkt = SetPassengers(ent.entity_id, (player.entity_id,))
-                    for v in tuple(ent.instance.players):
-                        if v.instance is ent.instance and v.connection.play_joined and not v.connection.closing:
-                            try:
-                                await v.connection.send(pkt)
-                            except (ConnectionError, OSError):
-                                pass
+                await self._mount(player, ent)
 
     def _assign_defenders(self, owner, target) -> None:
         if target is None or getattr(target, "dead", False):
