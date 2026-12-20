@@ -1,4 +1,4 @@
-# VoidMC 0.10.0
+# VoidMC 0.11.0
 
 **Minecraft Java 26.1 · Protokol 775 · Python 3.15+**
 
@@ -43,6 +43,6 @@ asyncio.run(server.run())
 
 ## Projenin durumu
 
-0.10.0 geliştirme sürümüdür. [Oynanış kapsamı ve bilinen eksikler](GAMEPLAY_ROADMAP.md) ile [paket envanteri](PROTOCOL_COVERAGE.md) ayrı tutulur.
+0.11.0 geliştirme sürümüdür. [Oynanış kapsamı ve bilinen eksikler](GAMEPLAY_ROADMAP.md) ile [paket envanteri](PROTOCOL_COVERAGE.md) ayrı tutulur.
 
 [Mimari](ARCHITECTURE.md) · [Testler ve performans](BENCHMARK.md) · [Sürüm politikası](RELEASE_POLICY.md)

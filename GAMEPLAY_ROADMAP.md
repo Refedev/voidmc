@@ -2,16 +2,16 @@
 
 [VoidMC](README.md) · [Modül rehberi](docs/gameplay.md) · [Protokol envanteri](PROTOCOL_COVERAGE.md) · [Geliştirme günlüğü](docs/history/gameplay.md)
 
-0.10.0 sürümünde demo aşağıdaki sistemleri bir araya getirir. Özel bir sunucuda modülleri ayrı ayrı kurabilirsiniz. Her bağlantı ilgili API’yi ve kapsamı açıklar.
+0.11.0 sürümünde demo aşağıdaki sistemleri bir araya getirir. Özel bir sunucuda modülleri ayrı ayrı kurabilirsiniz. Her bağlantı ilgili API’yi ve kapsamı açıklar.
 
 | Alan | Kullanılabilen davranışlar |
 | --- | --- |
 | Dünya | [Overworld, Nether ve End](docs/world.md), biyomlar, ışık, hava durumu, mağaralar, yapılar ve resifler |
 | Oyuncu | [Görünürlük](docs/gameplay.md#oyuncu-görünürlüğü-ve-tab), hareket, [konum çubuğu](docs/gameplay.md#oyuncu-konum-çubuğu), istatistikler ve ilerlemeler |
 | Survival | [Blok kırma ve yerleştirme](docs/gameplay.md#ortak-envanter-ve-temel-survival), açlık, sağlık, ölüm, yatak ve [yeniden doğma çapası](docs/gameplay.md#yeniden-doğma-çapası) |
-| Eşya | [Crafting](docs/gameplay.md#oyuncu-crafting-alanı-ve-çalışma-masası), pişirme, depolar, huniler, deneyim ve balıkçılık |
+| Eşya | [Crafting](docs/gameplay.md#oyuncu-crafting-alanı-ve-çalışma-masası), [tarif kitabı](docs/gameplay.md#oyuncuya-özel-tarif-kitabı), pişirme, depolar, huniler, deneyim ve balıkçılık |
 | Çevre | [Redstone](docs/gameplay.md#temel-redstone), pistonlar, sıvı akışı, ateş ve bitki büyümesi |
-| Canlılar | [Doğal düşman doğması](docs/gameplay.md#doğal-düşman-doğması-ışık-sorgusu-ve-dünya-saati), takip, hasar, çiftlik hayvanları ve üreme |
+| Canlılar | [Doğal düşman doğması](docs/gameplay.md#doğal-düşman-doğması-ışık-sorgusu-ve-dünya-saati), takip, hasar, çiftlik hayvanları, üreme, [arılar ve bal hasadı](docs/gameplay.md#arılar-ve-bal-hasadı), [piglin ile takas](docs/gameplay.md#piglin-ile-takas) |
 | Yolculuk | Nether portalı, [Ender Gözü](docs/gameplay.md#ender-gözü), [End geçitleri](docs/gameplay.md#end-geçitleri), [tekneler ve vagonlar](docs/gameplay.md#tekne-sal-ve-vagonlar) |
 
 ## 1.0 öncesi açık işler

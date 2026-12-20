@@ -2,7 +2,7 @@
 
 [VoidMC](README.md) · [Sürüm notları](CHANGELOG.md) · [Testler](BENCHMARK.md) · [GitHub](https://github.com/Refedev/voidmc)
 
-**0.10.0** · Python 3.15+ · Minecraft Java 26.1 · Protokol 775
+**0.11.0** · Python 3.15+ · Minecraft Java 26.1 · Protokol 775
 
 ## Haftalık commit
 

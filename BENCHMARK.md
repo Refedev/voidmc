@@ -2,6 +2,24 @@
 
 [VoidMC](README.md) · [Mimari](ARCHITECTURE.md) · [Ayrıntılı ölçüm arşivi](docs/history/benchmarks.md)
 
+## 0.11.0 · Bellek
+
+20 Aralık 2026 · Windows 11 · CPython 3.15.2
+
+```bash
+python tools/benchmark_memory.py --count 1000 --radius 8
+```
+
+| Örnek | Tutulan Python tahsisi |
+| --- | ---: |
+| Sunucu ve tek dünya | 489.472 bayt |
+| Bekleyen sahte bağlantı başına | 1.404,9 bayt |
+| Ayrı ölçülen görüş takipçisi başına | 121,8 bayt |
+
+`tracemalloc` yalnızca izlenen Python tahsislerini ölçer. İçe aktarmalar
+ve gerçek soketler kapsam dışıdır. Bu değerlerden toplam işlem belleği veya
+gerçek oyuncu kapasitesi hesaplanamaz.
+
 ## Seyirci uçuşu
 
 ```bash
@@ -36,6 +54,12 @@ Son iki koşuda hazır bir grubun sıkıştırılıp taşıyıcıya yazılması 
 Bu hızda düz uçuş saniyede dört chunk sınırı geçer. 17×17 karenin tamamını
 korumak için saniyede 68 yeni chunk gerekir. İki ayarda da uzak arazi geride kaldı.
 
+20 Aralık’ta dört işçili denemeyi tam test paketi çalışırken tekrarladık.
+960 blok boyunca bağlantı kesilmedi. 15,01 saniyede 444 chunk geldi
+(29,59 chunk/sn). Örneklerin tamamında 3×3 alan hazırdı. 17×17 alanın
+ortalama %41,3’ü yüklendi. Eşzamanlı yük nedeniyle bu koşu hız karşılaştırmasına
+dahil edilmedi.
+
 `center_received_pct`, hareket örneklerinin kaçında oyuncunun hedef chunk’ının
 istemciye önceden ulaştığını gösterir. `complete_3x3_pct` çevredeki dokuz chunk’ın
 tamamının hazır olduğu örneklerin oranıdır. `mean_view_pct` her örnekte hedef görüş
@@ -47,7 +71,7 @@ onay ve bekleyen blok güncellemelerinin işlenmesine kadar geçen süreyi kapsa
 Bu iki ortalamaya başlangıç aktarımı da dahildir. Test istemcisi aynı olay döngüsünde
 çalışır. Bu sonuçlar Minecraft’ın çizim süresini veya FPS’yi ölçmez.
 
-## 0.10.0 sonrası · Overworld üretimi
+## 0.11.0 · Overworld üretimi
 
 ```bash
 python tools/benchmark_terrain.py --layout biomes --count 150 --seed 42 --digest
@@ -84,7 +108,7 @@ kodlanmış bölümleri eşleşti. 384 mağara örneğinde 199.533 boşluk aral�
 aynı sırayla üretildi. [Mağara testleri](tests/test_caves.py) toplu hesabı
 tekil blok ve yoğunluk sorgularıyla da karşılaştırır.
 
-## 0.10.0 sonrası · Savaş takibi
+## 0.11.0 · Savaş takibi
 
 `python tools/benchmark_vitals.py --count 1000 --steps 100`
 
@@ -104,7 +128,7 @@ savaşlardan önce alındı. Önceden oluşturulan bağlantılar ve oyuncular, g
 soketler ve görüntüleme kapsam dışı. Bu değerlerden toplam RAM kullanımı veya
 oyuncu kapasitesi çıkarılamaz.
 
-## 0.10.0 sonrası · Doğma yüksekliği
+## 0.11.0 · Doğma yüksekliği
 
 Seed 42’de başlangıç kıyısının çevresindeki 25 chunk için birer `WORLD_SURFACE`
 sorgusu yapıldı. Windows 11 ve CPython 3.15.2 ile tek koşuda bütün sonuçlar eşleşti.
@@ -165,7 +189,7 @@ python -m tools.benchmark_vehicle_idle --count 100 --seconds 10
 
 50 tekne ve 50 vagon park halindeyken 10,007 saniyede **0 hareket adımı** çalıştı. Süreç CPU sayacı 0,015625 saniye ilerledi. Ölçüm oyuncu, ağ ve arazi üretimi yükü içermiyor. [Deney koşulları](docs/history/benchmarks.md#16-aralık-2026--park-edilmiş-araçlar) sayaç çözünürlüğünü ve elle güncelleme karşılaştırmasını içerir.
 
-## Doğrulama
+### 0.10.0 doğrulaması
 
 | Kontrol | Sonuç |
 | --- | --- |
@@ -176,6 +200,25 @@ python -m tools.benchmark_vehicle_idle --count 100 --seconds 10
 
 TCP denemeleri yerel geçici portlarda, seed 42 ve görüş yarıçapı 4 ile yapıldı. İki demoda da bağlantılar ve özel işçi havuzları kapandı. Tam test koşusu sırasında ayrı kontroller de çalıştığı için toplam süre performans karşılaştırmasına uygun değildir.
 
+## Doğrulama
+
+20 Aralık 2026 · 0.11.0 · Windows 11 · CPython 3.15.2
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Tam test koşusu | 1.771 test geçti, 789,444 saniye |
+| Creative ve Survival, `--cores 4` | İki modda da bağımsız TCP istemcisi geçti |
+| Creative, `--cores 6 --chunk-workers 4` | Normal konsolda `run.py` ve TCP istemcisi geçti |
+| 24 ardışık seyirci bağlantısı | Görüş yarıçapı 2 ile oturumların yarısı ilk gruptan sonra kapatıldı. Çöp toplama sonrası bu oturumlardan `Player` veya `Connection` nesnesi kalmadı |
+| Platform dünyası | 62 ayrı `--no-…` seçeneği tek tek denendi. Kapanışta bekleyen görev veya açık işçi havuzu kalmadı |
+| Overworld, seed 42 | 150 chunk’ın bölüm özeti [beklenen değerle](#0110--overworld-üretimi) eşleşti |
+
+TCP denemelerinde sunucunun görüş yarıçapı 8, istemcinin talebi 4 chunk’tı.
+İstemci giriş, chunk aktarımı, geçersiz hareketin düzeltilmesi, sohbet,
+keep-alive ve uyumsuz protokol sürümünün reddedilmesini kontrol etti.
+Tam test sırasında başka kontroller de çalıştığı için toplam süre sürümler
+arasında hız karşılaştırması yapmak için uygun değildir.
+
 ```bash
 python -m unittest discover -s tests -v
 ```
@@ -183,7 +226,7 @@ python -m unittest discover -s tests -v
 İstemci denemesi için ilk terminalde demoyu başlatın. İkinci terminalde `python tools/fake_client.py` çalıştırın. Denemeden sonra sunucuyu `Ctrl+C` ile durdurun.
 
 ```bash
-python run.py --host 127.0.0.1 --view-distance 4 --seed 42
+python run.py --host 127.0.0.1 --seed 42
 ```
 
 Gerçek Minecraft istemcisiyle görsel doğrulama ayrıca yapılmalıdır. [Açık kontroller](GAMEPLAY_ROADMAP.md#10-öncesi-açık-işler) listelenmiştir.

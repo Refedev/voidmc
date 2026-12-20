@@ -1,5 +1,5 @@
 """Small, standard-library-only Minecraft Java framework (26.1)."""
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 # Keep the public facade cheap in isolated chunk interpreters. Python 3.15
 # resolves each export on first access, including explicit and star imports.

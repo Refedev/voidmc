@@ -1131,6 +1131,22 @@ Yakındaki arıların tepki vermesi için canlı ve davranış modülleri gereki
 Kamp ateşinin dumanı kontrol edilirken ilk beş blok taranır. Duman yolunu
 bir blok keserse hemen altındaki yanan kamp ateşi de hesaba katılır.
 
+## Piglin ile takas
+
+`MobAbilitiesModule` ve yerdeki eşyaları yöneten `ItemEntitiesModule` kuruluysa
+yetişkin piglin, toplama gecikmesi dolmuş bir yığından tek altın külçesi alır.
+Oyuncu envanteri ve canlı etkileşimi açıkken iki elden biriyle de takas
+başlatabilirsiniz. Creative modunda elinizdeki külçe korunur.
+
+Piglin külçeyi ikinci elinde varsayılan olarak altı saniye tutar. Bu sırada
+yeni bir takas kabul etmez. Yerdeki eşya sınırına ulaşılırsa külçe korunur ve
+bir saniye sonra tekrar yer aranır. Ödül yalnızca yer bulunduğunda seçilir.
+
+Yakında oyuncu ve işlenecek mermi kalmadığında modülün düzenli güncellemeleri
+durur. Bekleyen takaslar ve sokmuş arıların ölüm süreleri için modül tek bir
+zamanlayıcı kurar. [Davranış testleri](../tests/test_mob_abilities.py)
+oyuncunun bölgeden ayrılmasını da kapsar.
+
 ## Sağma, kırkma ve koyun durumu
 
 `AnimalProductsModule(inventory, entities)` yetişkin inek ve mantar ineğine boş kovayla sağ tıklamayı süt kovasına dönüştürür. Mantar ineğine kaseyle tıklamak mantar çorbası verir. İki el desteklenir. Survival bir boş kap tüketir; dolu eşya önce ele veya envantere yerleşir, taşan eşya mevcut drop sağlayıcısıyla hazırlanır. Kapasite ayrılamazsa işlem kaynak tüketmez. Creative boş kabı korur ve elde olmayan ürünü envantere bir kez ekler; dolu envanterde ürün düşürmez.

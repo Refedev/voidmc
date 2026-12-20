@@ -2,6 +2,25 @@
 
 [VoidMC](README.md) · [Sürüm politikası](RELEASE_POLICY.md) · [Bilinen eksikler](GAMEPLAY_ROADMAP.md)
 
+## 0.11.0 — 2026-12-20
+
+### Dünya ve bağlantı
+
+- Hızlı uçuşta görüş merkezi değiştiğinde hazırlanmış gruptaki hâlâ görünür chunk’lar gönderiliyor. Küçük gruplarda ışık hesabı için gereken komşu verileri işçiler arasında paylaşılıyor.
+- Overworld üretiminde kaya ve mağara hesapları toplu yapılıyor. Kiraz ağaçlarında arı yuvasının konumu düzeltildi.
+- Gömülü hazine haritası hazırlanırken ve domuza doğurma yumurtasıyla tıklanırken bağlantıyı kesen iki modül hatası giderildi. Sunucu günlüğü artık bağlantının nasıl sonlandığını gösteriyor.
+
+### Oynanış
+
+- Tarif kitabı oyuncuya özel durumu ve `/recipe give` ile `/recipe take` komutlarını destekliyor.
+- Dolu kovanlardan ve arı yuvalarından elle veya dispenser ile bal şişesi ve petek alınabiliyor.
+- Yetişkin piglin yerden bir seferde bir külçe alıyor. Ödül için yer açılana kadar takas bekliyor. Oyuncular uzaklaştığında bekleyen takaslar ve arı sokması sonrası ölüm için tek zamanlayıcı kullanılıyor.
+- Gece doğumları, oyun modu değişiklikleri ve savaş takibi düzeltildi. Modüllerdeki uyumsuz alan ve metot kullanımlarını yakalamak için [testler](tests/test_module_contracts.py) eklendi.
+
+### Doğrulama ve sınırlar
+
+Yerel [seyirci uçuşu ölçümünde](BENCHMARK.md#seyirci-uçuşu) dört işçiyle merkezdeki 3×3 alan hazır kaldı. Saniyede 64 blok hızla ilerlerken 17×17 alanın tamamı hâlâ yetişmiyor. Bu sürümün görsel kontrolü gerçek Minecraft istemcisinde yapılmadı.
+
 ## 0.10.0 — 2026-12-16
 
 ### Dünya ve oynanış
