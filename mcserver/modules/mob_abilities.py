@@ -20,6 +20,7 @@ from ..events import (
     PlayerWorldResetEvent,
 )
 from ..game_data import game_data
+from ..gamerules import world_game_rule
 from ..interaction_data import interaction_data
 from ..player import Player
 from ..protocol.packets.effects import NamedSound
@@ -477,6 +478,8 @@ class MobAbilitiesModule:
             return not self.wearing_gold(player)
         if sp == "warden":
             return st is not None and st.anger.get(player, 0) >= 80
+        if sp == "bee":
+            return st is None or not st.bee_stung
         return True
 
     # ------------------------------------------------------------------ Spawn & Metadata
@@ -562,10 +565,9 @@ class MobAbilitiesModule:
         st = self._states.get(entity)
         if st is None:
             st = self._states[entity] = _AbilityState(entity, "bee")
+        if st.bee_stung:
+            return False
         if target is not None:
-            if st.anger is None:
-                st.anger = {}
-            st.anger[target] = 100
             mob_reg = self.server.service("mob_registry") if self.server is not None else None
             if mob_reg is not None:
                 mob_reg.provoke(entity, target)
@@ -573,11 +575,12 @@ class MobAbilitiesModule:
         return True
 
     async def on_melee_hit(self, entity, target) -> None:
-        if not self._active or not isinstance(target, Player) or self.effects is None or not self.effects._active:
+        if not self._active or not isinstance(target, Player):
             return
         sp = entity.kind.name
         diff = self.vitals.difficulty if self.vitals is not None else 2
-        if sp == "cave_spider" and diff >= 2:
+        poison = diff >= 2 and self.effects is not None and self.effects._active
+        if sp == "cave_spider" and poison:
             ticks = 140 if diff == 2 else 300
             await self.effects.apply(target, 18, 0, ticks)
         elif sp == "bee":
@@ -586,17 +589,17 @@ class MobAbilitiesModule:
                 st.bee_stung = True
                 st.bee_die_at = self.clock() + self.rng.uniform(50.0, 60.0)
                 self._ensure_worker()
-                if diff >= 2:
-                    await self.effects.apply(target, 18, 0, 200 if diff == 2 else 360)
                 mob_reg = self.server.service("mob_registry")
                 if mob_reg is not None:
                     br = mob_reg._brains.get(entity)
                     if br is not None:
                         br.target = br.provoked_by = None
-                    for other in tuple(self.entities._entities.values()):
-                        if other.instance is entity.instance and other is not entity and other.kind.name == "bee" and not other.dead:
-                            if math.dist(other.position, entity.position) <= 22.0:
-                                mob_reg.provoke(other, target)
+                        mob_reg._targeted.discard(entity)
+                    for other in self.entities._nearby_species(entity.instance, entity.position, 22.0, "bee"):
+                        if other is not entity:
+                            mob_reg.provoke(other, target)
+                if poison:
+                    await self.effects.apply(target, 18, 0, 200 if diff == 2 else 360)
                 await self.entities.refresh_metadata(entity)
 
     def _wool_occluded(self, inst, a: tuple[float, float, float], b: tuple[float, float, float]) -> bool:
@@ -779,6 +782,20 @@ class MobAbilitiesModule:
                 pr.viewers.discard(p)
                 await self._send_to(p, RemoveEntities((pr.entity_id,)))
 
+    @staticmethod
+    async def _publish_blocks(inst, changes, previous):
+        from .block_interaction import publish_changes
+        await publish_changes(inst, changes, previous)
+
+    @staticmethod
+    def _edit_block(inst, pos, state):
+        # The caller has just read the block, with no intervening await.
+        try:
+            return inst.set_block(*pos, state)
+        except MemoryError:
+            # A full edit store must not stop the AI for every other mob.
+            return False
+
     async def _toggle_breeze_blocks(self, inst, pos: tuple[float, float, float]) -> None:
         cx, cy, cz = math.floor(pos[0]), math.floor(pos[1]), math.floor(pos[2])
         enc = inst.encoder
@@ -793,6 +810,8 @@ class MobAbilitiesModule:
                     if dx * dx + dy * dy + dz * dz > 9:
                         continue
                     bx, bz = cx + dx, cz + dz
+                    if len(changes) >= 64 or (bx, y, bz) in changes:
+                        continue
                     st = inst.get_block(bx, y, bz)
                     blk = self._interactions.block(st)
                     bname = blk.name
@@ -806,13 +825,29 @@ class MobAbilitiesModule:
                             continue
                         props = blk.properties(st)
                         new_st = blk.state(st, open=not props.get("open", False))
+                        if bname.endswith("_door"):
+                            # A door can straddle the scan radius or batch boundary.
+                            other_y = y + (1 if props["half"] == "lower" else -1)
+                            if len(changes) > 62 or not enc.min_y <= other_y < enc.min_y + enc.height:
+                                continue
+                            other = (bx, other_y, bz)
+                            paired = inst.get_block(*other)
+                            if (self._interactions.block(paired) is not blk
+                                    or blk.properties(paired)["half"] == props["half"]):
+                                continue
+                            changes[other] = blk.state(paired, open=not props["open"])
+                            prev[other] = paired
                         changes[(bx, y, bz)] = new_st
                         prev[(bx, y, bz)] = st
         if changes:
-            for p, ns in list(changes.items())[:64]:
-                inst.set_block(*p, ns)
-            from .block_interaction import broadcast_changes
-            await broadcast_changes(inst, changes, previous=prev)
+            gd = game_data()
+            edits = ((*p, state, gd.fluid(state)) for p, state in changes.items())
+            try:
+                committed = inst.set_blocks(edits, expected=prev)
+            except MemoryError:
+                return
+            if committed:
+                await self._publish_blocks(inst, changes, prev)
 
     # ------------------------------------------------------------------ 10 Hz / 20 Hz Step
     async def step(self) -> int:
@@ -877,6 +912,10 @@ class MobAbilitiesModule:
             # Enderman gaze, water aversion & block carry
             if sp == "enderman":
                 bx, by, bz = math.floor(ex), math.floor(ey), math.floor(ez)
+                bottom = inst.encoder.min_y
+                top = bottom + inst.encoder.height
+                if not bottom <= by < top:
+                    continue
                 rain_wet = False
                 if getattr(self.server, "_precipitation", None) is not None:
                     rain_wet = self.server._precipitation.raining_at(inst, ent.position)
@@ -913,11 +952,16 @@ class MobAbilitiesModule:
                     await self.entities.refresh_metadata(ent)
                 if now >= st.cooldown_at:
                     st.cooldown_at = now + 8.0
-                    if st.carry_state is None and self.rng.random() < 0.25:
+                    if (st.carry_state is None and world_game_rule(inst, "mob_griefing", True)
+                            and self.rng.random() < 0.25):
                         px, py, pz = bx + self.rng.randint(-2, 2), by + self.rng.randint(-1, 1), bz + self.rng.randint(-2, 2)
+                        if not bottom <= py < top:
+                            continue
                         cst = inst.get_block(px, py, pz)
-                        if self._interactions.block(cst).name in _PICKUP_BLOCKS and inst.set_block(px, py, pz, 0):
+                        pos = (px, py, pz)
+                        if self._interactions.block(cst).name in _PICKUP_BLOCKS and self._edit_block(inst, pos, 0):
                             st.carry_state = cst
+                            await self._publish_blocks(inst, {pos: 0}, {pos: cst})
                             await self.entities.refresh_metadata(ent)
                 continue
 
@@ -1089,6 +1133,9 @@ class MobAbilitiesModule:
             # Bee pollination & post-sting death
             if sp == "bee":
                 if st.bee_stung and st.bee_die_at > 0 and now >= st.bee_die_at:
+                    # Consume the deadline even if an application cancels damage.
+                    # An expired alarm must not restart the AI while nobody is near.
+                    st.bee_die_at = 0.0
                     await self.entities.damage(ent, ent.max_health * 2.0, damage_type="minecraft:generic")
                     continue
                 if now >= st.cooldown_at:
@@ -1115,10 +1162,14 @@ class MobAbilitiesModule:
                                 blk = self._interactions.block(bst)
                                 if blk.name in ("bee_nest", "beehive"):
                                     hl = blk.properties(bst).get("honey_level", 0)
-                                    if hl < 5:
-                                        ns = blk.state(bst, honey_level=hl + 1)
-                                        inst.set_block(xx, yy, zz, ns)
+                                    if hl >= 5:
+                                        continue
+                                    ns = blk.state(bst, honey_level=hl + 1)
+                                    pos = (xx, yy, zz)
+                                    if not self._edit_block(inst, pos, ns):
+                                        break
                                     st.bee_nectar = False
+                                    await self._publish_blocks(inst, {pos: ns}, {pos: bst})
                                     await self.entities.refresh_metadata(ent)
                                     break
                 continue

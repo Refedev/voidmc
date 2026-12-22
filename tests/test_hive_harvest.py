@@ -1,11 +1,14 @@
 """26.1 BeehiveBlock.useItemOn and harvest/beehive loot through loopback TCP."""
 import unittest
+from unittest.mock import patch
 
 from mcserver import CommandEvent, PlatformGenerator, Server, ServerConfig
 from mcserver.events import BlocksChangedEvent, InventoryPacketEvent, ItemDropEvent
 from mcserver.interaction_data import interaction_data
+from mcserver.modules.entities import LivingEntitiesModule
 from mcserver.modules.items import ItemEntitiesModule
 from mcserver.modules.mechanisms import MechanismsModule
+from mcserver.modules.mob_abilities import MobAbilitiesModule
 from mcserver.modules.player_inventory import PlayerInventoryModule
 from mcserver.protocol.buffer import PacketReader
 from mcserver.protocol.packets.gameplay import UseItemOn, read_position
@@ -38,6 +41,32 @@ class HiveHarvestTests(unittest.IsolatedAsyncioTestCase):
         server.events.on(CommandEvent, lambda e: e.player.send_message("barrier"))
         self.home.set_block(*POS, hive(5))
         self.port = (await server.start()).sockets[0].getsockname()[1]
+
+    async def test_bee_fills_last_level_for_both_viewers_then_player_harvests(self):
+        entities = LivingEntitiesModule(auto_tick=False)
+        self.server.install(entities)
+        abilities = MobAbilitiesModule(entities, auto_tick=False)
+        self.server.install(abilities)
+        self.home.set_block(*POS, hive(4))
+        client, player = await self.connect()
+        peer, _ = await self.connect("Bob")
+        bee = entities.create(self.home, "bee", (1.5, 65., 2.5))
+        abilities.on_spawn(bee)
+        state = abilities._states[bee]
+        state.bee_nectar = True
+        observed = []
+        self.server.events.on(BlocksChangedEvent, lambda e: observed.append((state.bee_nectar, e.changes)))
+        starts = len(client.packets), len(peer.packets)
+        with patch.object(abilities.rng, "randint", side_effect=(0, -1, 0)):
+            await abilities.step()
+        self.assertEqual(observed, [(False, ((POS, hive(4), hive(5)),))])
+        for viewer, start in zip((client, peer), starts):
+            body = PacketReader(await viewer.until("block_change", start=start))
+            self.assertEqual((read_position(body), body.read_varint()), (POS, hive(5)))
+        await self.inv.set_item(player, 36, self.inv.item("glass_bottle"))
+        await self.click(client)
+        self.assertEqual(self.home.get_block(*POS), hive(0))
+        self.assertEqual(self.inv.inventories[player].held, self.inv.item("honey_bottle"))
 
     async def test_last_offhand_bottle_and_peer_see_same_committed_harvest(self):
         c, p = await self.connect()

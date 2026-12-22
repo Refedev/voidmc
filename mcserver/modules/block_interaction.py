@@ -23,6 +23,17 @@ from ..events import PlayerWorldResetEvent
 FACES=((0,-1,0),(0,1,0),(0,0,-1),(0,0,1),(-1,0,0),(1,0,0))
 
 
+async def publish_changes(instance, changes, previous):
+    """Notify policies of committed edits, then replicate only states still current."""
+    events = instance.server.events
+    if events.has(BlocksChangedEvent):
+        rows = tuple((pos, previous[pos], state) for pos, state in changes.items())
+        await events.emit(BlocksChangedEvent(instance, rows))
+        changes = {pos: state for pos, state in changes.items() if instance.get_block(*pos) == state}
+    if changes:
+        await broadcast_changes(instance, changes, previous=previous)
+
+
 async def broadcast_changes(instance,changes,*,previous=None,breaker=None,broken_pos=None):
     """Bounded block replication shared by world policies and containers."""
     redstone = getattr(instance.server, '_redstone', None)

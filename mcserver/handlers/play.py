@@ -405,6 +405,10 @@ class PlayHandler(Handler):
                 return
             self._chunk_task = asyncio.create_task(self._stream_chunks(), name=f"chunks-{self.conn.id}")
 
+    def _prefetch_batch(self, batch):
+        return batch, self._instance_revision(), asyncio.create_task(
+            self.instance.chunks_async(batch), name=f"chunk-prefetch-{self.conn.id}")
+
     async def _stream_chunks(self):
         c = self.conn
         try:
@@ -444,12 +448,16 @@ class PlayHandler(Handler):
                 try:
                     while not self._chunk_reload and not c.closing:
                         if self._desired_view != view:
-                            interrupted = True
-                            break
-                        if depth:
-                            while len(prefetch) <= depth and (upcoming := next(batches, None)):
-                                prefetch.append((upcoming, self._instance_revision(), asyncio.create_task(
-                                    self.instance.chunks_async(upcoming), name=f"chunk-prefetch-{c.id}")))
+                            nx, nz, nr = self._desired_view
+                            # Reuse the single small batch started during the ACK
+                            # only if it still covers part of the requested view.
+                            if not (moving and prefetch and any(
+                                    abs(x - nx) <= nr and abs(z - nz) <= nr for x, z in prefetch[0][0])):
+                                interrupted = True
+                                break
+                        if depth or prefetch:
+                            while depth and len(prefetch) <= depth and (upcoming := next(batches, None)):
+                                prefetch.append(self._prefetch_batch(upcoming))
                             if not prefetch:
                                 break
                             batch, rev_snap, task = prefetch.popleft()
@@ -491,6 +499,12 @@ class PlayHandler(Handler):
                                              on_written=self._batch_written)
                         if c.closing:
                             return
+                        # Start at most four more chunks after this batch has
+                        # reached the transport. Do not send them until the ACK.
+                        if (moving and c.cfg.chunk_prefetch_batches and not interrupted
+                                and not self._chunk_reload and self._desired_view == view
+                                and (upcoming := next(batches, None))):
+                            prefetch.append(self._prefetch_batch(upcoming))
                         # Reader runs independently; prefetched batches build while awaiting ACK.
                         await asyncio.wait_for(self._batch_ack.wait(), c.cfg.read_timeout)
                         self._awaiting_batch = False

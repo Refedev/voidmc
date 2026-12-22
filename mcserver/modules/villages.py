@@ -6,12 +6,17 @@ from collections import OrderedDict
 import math
 import random
 
-from ..events import EntityDeathEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldChangedEvent
+from ..events import (
+    EntityDeathEvent, PlayerGameModeChangedEvent, PlayerLeaveEvent, PlayerPositionEvent,
+    PlayerViewEvent, PlayerWorldChangedEvent,
+)
 from ..interaction_data import interaction_data
 from ..protocol.packets.gameplay import ItemStack
 from ..world import nether_fortress, structures
+from ..world.item_physics import ItemPhysics
 from ..world.landscape import LandscapeGenerator
 from ..world.nether import NetherGenerator
+from .entities import living_entity_types
 
 _BLACKSMITH_LOOT: tuple[tuple[str, int, int, int], ...] = (
     ("iron_ingot", 1, 5, 45),
@@ -208,6 +213,8 @@ class VillagePopulationModule:
     ) -> None:
         if type(max_chunks) is not int or not 16 <= max_chunks <= 65536:
             raise ValueError("max_chunks must be 16..65536")
+        if type(max_spawners) is not int or max_spawners < 0:
+            raise ValueError("max_spawners must be a nonnegative integer")
         if activate is not None and not callable(activate):
             raise ValueError("activate must be callable")
         self.entities = entities
@@ -219,8 +226,10 @@ class VillagePopulationModule:
         self.rng = random.Random() if rng is None else rng
         self._requested = instances
         self._instances: set[str] = set()
-        self._populated: OrderedDict[tuple[str, int, int], None] = OrderedDict()
-        self._spawners: OrderedDict[tuple[str, int, int, int], str] = OrderedDict()
+        # Only one-time population is tracked. The flag records spawner presence.
+        self._populated: OrderedDict[tuple[str, int, int], bool] = OrderedDict()
+        self._spawners: OrderedDict[tuple[str, int, int], tuple] = OrderedDict()
+        self._spawner_count = 0
         self._owned: set[object] = set()
         self._active = False
         self._context = None
@@ -239,6 +248,7 @@ class VillagePopulationModule:
         self._context = context
         self._active = True
         self._spawner_id = interaction_data().by_name["spawner"].default
+        self._collision = ItemPhysics()
         worlds = self._requested or tuple(w for w in context.server.instances.values() if self._supported_world(w))
         for world in worlds:
             inst = context.server.instances[world] if isinstance(world, str) else world
@@ -253,7 +263,9 @@ class VillagePopulationModule:
         context.add_cleanup(context.server.observe_instance_removals(self._on_instance_removed))
         context.on(EntityDeathEvent, lambda event: self._forget(event.entity))
         context.on(PlayerViewEvent, self.on_view)
-        context.on(PlayerWorldChangedEvent, lambda e: self._ensure_spawner_worker())
+        context.on(PlayerPositionEvent, self._on_position)
+        context.on(PlayerWorldChangedEvent, self._on_player_change)
+        context.on(PlayerGameModeChangedEvent, self._on_player_change)
         context.on(PlayerLeaveEvent, lambda e: self._maybe_stop_worker())
 
     def attach(self, world) -> None:
@@ -264,6 +276,7 @@ class VillagePopulationModule:
         self._active = False
         self._populated.clear()
         self._spawners.clear()
+        self._spawner_count = 0
         self._instances.clear()
         self._context = None
 
@@ -277,44 +290,88 @@ class VillagePopulationModule:
                 self._populated.pop(key, None)
         for key in tuple(self._spawners):
             if key[0] == world.name:
-                self._spawners.pop(key, None)
+                self._spawner_count -= len(self._spawners.pop(key))
+        self._maybe_stop_worker()
         for ent in tuple(self._owned):
             if ent.instance is world:
                 self.entities._retire(ent)
 
-    def _active_spawner_players(self) -> bool:
+    def _remember_spawners(self, key, rows):
+        if not rows or not self.max_spawners:
+            return
+        rows = rows[:self.max_spawners]
+        self._spawner_count -= len(self._spawners.pop(key, ()))
+        self._spawners[key] = rows
+        self._spawner_count += len(rows)
+        while self._spawner_count > self.max_spawners:
+            self._spawner_count -= len(self._spawners.popitem(last=False)[1])
+
+    def _nearby_spawners(self, player):
+        world = player.instance
+        if (world is None or world.name not in self._instances or player.game_mode == 3
+                or player.connection.closing or not player.connection.play_joined):
+            return
+        x, y, z = player.position
+        cx, cz = math.floor(x) // 16, math.floor(z) // 16
+        for ax in range(cx - 1, cx + 2):
+            for az in range(cz - 1, cz + 2):
+                key = (world.name, ax, az)
+                rows = self._spawners.get(key)
+                if not rows or not player.has_chunk(ax, az):
+                    continue
+                for row in rows:
+                    sx, sy, sz, _ = row
+                    if (x - sx - 0.5) ** 2 + (y - sy) ** 2 + (z - sz - 0.5) ** 2 <= 256.0:
+                        yield key, row
+
+    def _active_spawners(self):
         if not self._active or self._context is None or not self._spawners:
-            return False
+            return
         server = self._context.server
         for name in self._instances:
             world = server.instances.get(name)
-            if world is not None and any(not p.connection.closing and p.connection.play_joined for p in world.players):
-                return True
-        return False
+            if world is not None:
+                for player in world.players:
+                    yield from self._nearby_spawners(player)
+
+    def _on_position(self, event):
+        if self._spawners and self._worker is None:
+            self._ensure_spawner_worker(event.player)
+
+    def _on_player_change(self, event):
+        self._maybe_stop_worker()
+        self._on_position(event)
 
     def _maybe_stop_worker(self) -> None:
-        if self._worker is not None and not self._active_spawner_players():
+        if self._worker is not None and not any(self._active_spawners()):
             self._worker.cancel()
 
-    def _ensure_spawner_worker(self) -> None:
-        if self._worker is not None or not self._active_spawner_players():
+    def _ensure_spawner_worker(self, player=None) -> None:
+        if self._worker is not None or not self._active or not self._spawners:
+            return
+        if not any(self._active_spawners() if player is None else self._nearby_spawners(player)):
             return
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
         self._worker = loop.create_task(self._spawner_loop(), name="voidmc-spawners")
-        self._worker.add_done_callback(lambda t: setattr(self, "_worker", None) if self._worker is t else None)
+        self._worker.add_done_callback(self._worker_done)
+
+    def _worker_done(self, task):
+        if self._worker is task:
+            self._worker = None
+            if not task.cancelled() and (error := task.exception()) is not None:
+                from ..log import get_logger
+                get_logger("villages").error("Spawner task failed", exc_info=error)
+                return
+            # A player may have returned between cancellation and this callback.
+            self._ensure_spawner_worker()
 
     async def _spawner_loop(self) -> None:
-        try:
-            while self._active_spawner_players():
-                await asyncio.sleep(12.0)
-                if not self._active_spawner_players():
-                    break
-                await self.tick_spawners()
-        except asyncio.CancelledError:
-            pass
+        while any(self._active_spawners()):
+            await asyncio.sleep(12.0)
+            await self.tick_spawners()
 
     async def tick_spawners(self) -> int:
         if not self._active or not self.entities._active or not self._spawners:
@@ -322,36 +379,40 @@ class VillagePopulationModule:
         server = self._context.server
         spawned_worlds = set()
         spawned = 0
-        for key, species in tuple(self._spawners.items()):
-            wname, sx, sy, sz = key
-            world = server.instances.get(wname)
+        # Deduplicate overlapping player views before reading any terrain.
+        for key, row in dict.fromkeys(self._active_spawners()):
+            sx, sy, sz, species = row
+            world = server.instances.get(key[0])
             if world is None or world.get_block(sx, sy, sz) != self._spawner_id:
-                self._spawners.pop(key, None)
+                remaining = tuple(r for r in self._spawners.pop(key) if r != row)
+                self._spawner_count -= 1
+                if remaining:
+                    self._spawners[key] = remaining
                 continue
-            if not any(
-                not p.connection.closing
-                and p.game_mode != 3
-                and ((p.position[0] - sx - 0.5) ** 2 + (p.position[1] - sy) ** 2 + (p.position[2] - sz - 0.5) ** 2) <= 256.0
-                for p in world.players
-            ):
+            kind = living_entity_types().get(species)
+            if kind is None:
                 continue
-            nearby = sum(
-                1
-                for ent in self.entities.entities
-                if ent.instance is world
-                and not ent.dead
-                and ent.kind.name == species
-                and ((ent.position[0] - sx) ** 2 + (ent.position[1] - sy) ** 2 + (ent.position[2] - sz) ** 2) <= 144.0
-            )
-            if nearby >= 6:
+            room = 6
+            for _ in self.entities._nearby_species(world, (sx, sy, sz), 12, species):
+                room -= 1
+                if not room:
+                    break
+            if not room:
                 continue
-            for _ in range(self.rng.randint(1, 2)):
+            cache = {}
+            for _ in range(min(room, self.rng.randint(1, 2))):
                 if len(self.entities._entities) >= self.entities.max_entities:
                     break
                 px = sx + 0.5 + self.rng.uniform(-2.2, 2.2)
                 pz = sz + 0.5 + self.rng.uniform(-2.2, 2.2)
-                py = float(sy) if world.get_block(math.floor(px), sy, math.floor(pz)) == 0 else float(sy + 1)
-                if world.get_block(math.floor(px), math.floor(py), math.floor(pz)) != 0:
+                bx, bz = math.floor(px), math.floor(pz)
+                py = sy if self._collision.state(world, bx, sy, bz, cache) == 0 else sy + 1
+                radius = kind.width * 0.5
+                body = (px - radius, py, pz - radius, px + radius, py + kind.height, pz + radius)
+                if (py + kind.height > world.encoder.min_y + world.encoder.height
+                        or self._collision.state(world, bx, py, bz, cache) != 0
+                        or self.entities._intersects_body(world, body)
+                        or not self._collision.clear(world, body, cache)):
                     continue
                 try:
                     ent = self.entities.create(world, species, (px, py, pz), max_health=20.0)
@@ -483,15 +544,25 @@ class VillagePopulationModule:
         if not self._supported_world(world):
             return 0
         key = (world.name, cx, cz)
+        mod = structures if isinstance(gen, LandscapeGenerator) else nether_fortress
         if key in self._populated:
             self._populated.move_to_end(key)
+            # The active spawner budget can be smaller than the one-time loot history.
+            if key in self._spawners:
+                self._spawners.move_to_end(key)
+            elif self._populated[key] and self.max_spawners:
+                self._remember_spawners(key, mod.spawners_in_chunk(gen, cx, cz))
             return 0
-        self._populated[key] = None
+        chests, spawners, rows = mod.population_in_chunk(gen, cx, cz)
+        if spawners:
+            self._remember_spawners(key, spawners)
+        if not chests and not rows:
+            return 0
+        self._populated[key] = bool(spawners)
         while len(self._populated) > self.max_chunks:
             self._populated.popitem(last=False)
 
-        mod = structures if isinstance(gen, LandscapeGenerator) else nether_fortress
-        for x, y, z, loot_kind in mod.chests_in_chunk(gen, cx, cz):
+        for x, y, z, loot_kind in chests:
             self._populate_chest(world, x, y, z, loot_kind)
             if loot_kind == "jungle_temple":
                 mech = getattr(world.server, "_mechanisms", None)
@@ -507,16 +578,6 @@ class VillagePopulationModule:
                             if st is not None and not any(st._slots):
                                 st._apply_slots(((0, ItemStack(arrow_id, 16)),))
 
-        for sx, sy, sz, species in mod.spawners_in_chunk(gen, cx, cz):
-            skey = (world.name, sx, sy, sz)
-            if skey not in self._spawners:
-                self._spawners[skey] = species
-                while len(self._spawners) > self.max_spawners:
-                    self._spawners.popitem(last=False)
-        if self._spawners:
-            self._ensure_spawner_worker()
-
-        rows = mod.spawns_in_chunk(gen, cx, cz)
         if not rows:
             return 0
 
@@ -568,6 +629,7 @@ class VillagePopulationModule:
             if not self._active or event.player.instance is not world:
                 break
             await self.populate_chunk(world, cx, cz)
+        self._on_position(event)
 
     async def close(self) -> None:
         worker = self._worker

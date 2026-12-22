@@ -57,12 +57,17 @@ class NestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bee.position, (-1595.5, 85.125, -2037.5))
         self.assertEqual(self.wildlife._spawn_nests_in_chunk(world, -100, -128, 2), 0)
 
+    async def test_no_room_does_not_permanently_skip_a_nest(self):
+        wildlife = self.wildlife
+        self.assertEqual(wildlife._spawn_nests_in_chunk(self.world, -100, -128, wildlife.max_land + 8), 0)
+        self.assertGreater(wildlife._spawn_nests_in_chunk(self.world, -100, -128, 0), 0)
+
     async def test_batch_counts_land_animals_once_and_limits_final_group(self):
         wildlife = self.wildlife
         wildlife.max_land = 1
         for i in range(6):
             self.entities.create(self.world, 'rabbit', (i+0.5, 80., 0.5))
-        player = SimpleNamespace(instance=self.world)
+        player = SimpleNamespace(instance=self.world, game_mode=0)
         event = PlayerViewEvent(player, ((-100, -128), (-102, -136)))
         with patch.object(wildlife, '_try_land_pack', return_value=0), \
              patch.object(wildlife, '_try_aquatic_pack', return_value=0):

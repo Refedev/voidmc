@@ -216,8 +216,11 @@ Byte bütçesi toplam işlem RAM sınırı değildir. Python nesneleri, socket b
 
 ### Hızlı uçuş ve bağlantı tanılama
 
-Görüş merkezi sürekli değişirken sunucu yarım saniye boyunca küçük gruplar kullanır.
-Bu sürede sonraki grupları önceden hazırlamaz. Merkez tekrar değişirse süre yeniden başlar.
+Görüş merkezi değiştiğinde sunucu yarım saniye boyunca en fazla dört chunk’lık
+gruplar kullanır. Merkez tekrar değişirse süre yeniden başlar. Bu sırada istemci
+onayı beklenirken en fazla bir sonraki grup hazırlanır. `--chunk-prefetch 0`
+bu hazırlığı kapatır. Hazırlık sırasında bir blok değişirse sunucu paketi
+göndermeden önce dünya ve ışık verilerinin güncelliğini kontrol eder.
 Önceki merkeze göre hazırlanmış gruptan hâlâ görüşte kalan chunk’lar gönderilir.
 Aktarım bitmeden bir sonraki merkeze geçilirse önce oyuncunun bulunduğu chunk,
 ardından hareket yönündeki yakın komşular yüklenir. Uzak ışınlanmada bu öncelik uygulanmaz.

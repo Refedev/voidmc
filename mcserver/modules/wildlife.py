@@ -6,7 +6,10 @@ from collections import OrderedDict
 import math
 import random
 
-from ..events import EntityDeathEvent, GameRulesChangedEvent, NaturalSpawnEvent, PlayerLeaveEvent, PlayerViewEvent, PlayerWorldResetEvent
+from ..events import (
+    EntityDeathEvent, GameRulesChangedEvent, NaturalSpawnEvent, PlayerGameModeChangedEvent,
+    PlayerLeaveEvent, PlayerViewEvent, PlayerWorldResetEvent,
+)
 from ..gamerules import world_game_rule
 from ..interaction_data import interaction_data
 from ..log import get_logger
@@ -67,6 +70,8 @@ _OVERWORLD_EXTRA_HOSTILE: dict[str, tuple[tuple[int, str, int, int], ...]] = {
 _DEFAULT_OVERWORLD_EXTRA = ((60, "spider", 1, 2), (72, "enderman", 1, 2), (76, "witch", 1, 1))
 
 _NEST_FRONT = {"north": (0, -1), "south": (0, 1), "west": (-1, 0), "east": (1, 0)}
+_NEST_CHECKED = 1
+_PACK_CHECKED = 2
 _LAND_SPECIES = frozenset((
     "horse", "donkey", "mule", "wolf", "fox", "rabbit", "polar_bear", "armadillo",
     "llama", "frog", "turtle", "goat", "parrot", "panda", "ocelot", "bee",
@@ -151,8 +156,7 @@ class WildlifeSpawningModule:
         self._requested = instances
         self._selected: set[str] = set()
         self._owned: set[object] = set()
-        self._visited_nests: OrderedDict[tuple[str, int, int], None] = OrderedDict()
-        self._visited_land_chunks: OrderedDict[tuple[str, int, int], None] = OrderedDict()
+        self._visited: OrderedDict[tuple[str, int, int], int] = OrderedDict()
         self._active = False
         self._ticking = False
         self._worker = None
@@ -199,14 +203,14 @@ class WildlifeSpawningModule:
         context.on(EntityDeathEvent, lambda event: self._forget(event.entity))
         context.on(PlayerViewEvent, self._on_view)
         context.on(GameRulesChangedEvent, self._on_rules)
-        context.on(PlayerLeaveEvent, lambda e: self._wake.set())
-        context.on(PlayerWorldResetEvent, lambda e: self._wake.set())
+        context.on(PlayerGameModeChangedEvent, self._on_mode)
+        context.on(PlayerLeaveEvent, lambda e: self._on_departure(e.player.instance))
+        context.on(PlayerWorldResetEvent, lambda e: self._on_departure(e.previous_instance))
         self._ensure_worker()
 
     def _release(self) -> None:
         self._active = False
-        self._visited_nests.clear()
-        self._visited_land_chunks.clear()
+        self._visited.clear()
         self._selected.clear()
         self._context = None
 
@@ -216,10 +220,9 @@ class WildlifeSpawningModule:
 
     def _on_instance_removed(self, world) -> None:
         self._selected.discard(world.name)
-        for dct in (self._visited_nests, self._visited_land_chunks):
-            for key in tuple(dct):
-                if key[0] == world.name:
-                    dct.pop(key, None)
+        for key in tuple(self._visited):
+            if key[0] == world.name:
+                self._visited.pop(key, None)
         for ent in tuple(self._owned):
             if ent.instance is world:
                 self.entities._retire(ent)
@@ -244,7 +247,7 @@ class WildlifeSpawningModule:
             if not self._world_ok(world) or not world.players:
                 continue
             for p in world.players:
-                if p.can_interact and not p.connection.closing and p.connection.play_joined:
+                if p.game_mode != 3 and p.can_interact and not p.connection.closing and p.connection.play_joined:
                     px, _, pz = p.position
                     if p.has_chunk(math.floor(px) // 16, math.floor(pz) // 16):
                         out.append(p)
@@ -280,23 +283,18 @@ class WildlifeSpawningModule:
                 return name
         return None
 
-    def _clear_space(self, world, kind: str, point: tuple[float, float, float], *, water_ok: bool = False, cache=None) -> bool:
+    def _clear_space(self, world, kind: str, point: tuple[float, float, float], *, cache=None) -> bool:
         dim = self._kinds.get(kind)
         if dim is None:
             return False
         x, y, z = point
         r = dim.width * 0.5
         body = (x - r, y, z - r, x + r, y + dim.height, z + r)
-        if not water_ok and not self._collision.clear(world, body, cache if cache is not None else {}):
+        if y < world.encoder.min_y or y + dim.height > world.encoder.min_y + world.encoder.height:
             return False
-        for ent in self.entities._entities.values():
-            if ent.dead or ent.instance is not world:
-                continue
-            ex, ey, ez = ent.position
-            er = ent.width * 0.5
-            if self._collision.overlaps(body, (ex - er, ey, ez - er, ex + er, ey + ent.height, ez + er)):
-                return False
-        return True
+        if self.entities._intersects_body(world, body):
+            return False
+        return self._collision.clear(world, body, cache if cache is not None else {})
 
     def _spawn_now(self, world, kind: str, point: tuple[float, float, float]) -> object | None:
         if len(self.entities._entities) >= self.entities.max_entities:
@@ -324,10 +322,15 @@ class WildlifeSpawningModule:
 
     async def try_spawn_species(self, world, species: str, position: tuple[int, int, int]):
         """Public/test helper to spawn a wildlife/aquatic species safely at integer position."""
-        if not self._world_ok(world):
+        if not self._world_ok(world) or not isinstance(species, str):
             return None
         x, y, z = position
+        if not self._in_bounds(world, x, y, z):
+            return None
+        species = species.removeprefix("minecraft:")
         point = (x + 0.5, float(y), z + 0.5)
+        if not self._clear_space(world, species, point):
+            return None
         ent = self._spawn_now(world, species, point)
         if ent is not None:
             await self.entities.refresh(instance=world)
@@ -350,19 +353,22 @@ class WildlifeSpawningModule:
         e = world.encoder
         return abs(x) < 29_999_999 and abs(z) < 29_999_999 and e.min_y + 1 < y < e.min_y + e.height - 2
 
+    def _mark_visited(self, key, flag):
+        self._visited[key] = self._visited.get(key, 0) | flag
+        if len(self._visited) > 4096:
+            self._visited.popitem(last=False)
+
     def _spawn_nests_in_chunk(self, world, cx: int, cz: int, c_land: int) -> int:
         gen = world.generator
         if not isinstance(gen, LandscapeGenerator):
             return 0
         key = (world.name, cx, cz)
-        if key in self._visited_nests:
+        if self._visited.get(key, 0) & _NEST_CHECKED:
             return 0
-        self._visited_nests[key] = None
-        while len(self._visited_nests) > 4096:
-            self._visited_nests.popitem(last=False)
         room = min(self.max_land + 8 - c_land, self.entities.max_entities - len(self.entities._entities))
         if room <= 0:
             return 0
+        self._mark_visited(key, _NEST_CHECKED)
         added = 0
         for nx, ny, nz in gen.bee_nests_in_chunk(cx, cz):
             # Generation supplies candidates only. Players can remove a nest,
@@ -437,6 +443,9 @@ class WildlifeSpawningModule:
         return spawned
 
     def _try_aquatic_pack(self, player, world, ax: int, az: int, counts: dict[str, int]) -> int:
+        if (counts["wa"] >= self.max_water_ambient and counts["wc"] >= self.max_water_creature
+                and counts["uwc"] >= self.max_underground_water):
+            return 0
         if not player.has_chunk(ax // 16, az // 16) or abs(ax) >= 29_999_999 or abs(az) >= 29_999_999:
             return 0
         sea = world.sea_level
@@ -469,6 +478,7 @@ class WildlifeSpawningModule:
 
         target = self.random.randint(lo, hi)
         spawned = 0
+        cache = {}
         for _ in range(target * 2):
             if counts[bucket] + spawned >= cap or spawned >= target:
                 break
@@ -477,13 +487,16 @@ class WildlifeSpawningModule:
             fz = az + self.random.randint(-3, 3)
             if not self._in_bounds(world, fx, fy, fz) or not player.has_chunk(fx // 16, fz // 16):
                 continue
-            if world.get_block(fx, fy, fz) != self._water_id:
+            if self._collision.state(world, fx, fy, fz, cache) != self._water_id:
                 continue
             pt = (fx + 0.5, float(fy), fz + 0.5)
             if not self._distance_ok(world, pt, 10.0, 64.0 if bucket == "wa" else 112.0):
                 continue
+            if not self._clear_space(world, kind, pt, cache=cache):
+                continue
             if self._spawn_now(world, kind, pt) is not None:
                 spawned += 1
+        counts[bucket] += spawned
         return spawned
 
     def _monsters_allowed(self, world, count):
@@ -539,7 +552,7 @@ class WildlifeSpawningModule:
         if y < world.sea_level - 4 and counts["amb"] < self.max_ambient and self.random.randrange(5) == 0:
             if world.get_block(ax, y, az) == 0 and world.get_block(ax, y + 1, az) == 0:
                 pt = (ax + 0.5, float(y), az + 0.5)
-                if self._distance_ok(world, pt, 12.0, 64.0):
+                if self._distance_ok(world, pt, 12.0, 64.0) and self._clear_space(world, "bat", pt):
                     return 1 if self._spawn_now(world, "bat", pt) is not None else 0
         if not allow_monsters:
             return 0
@@ -581,7 +594,7 @@ class WildlifeSpawningModule:
         threshold = monster_light_roll(sky, block, self.random, *self._light_limits[dim])
         if threshold is None or monster_brightness(world, sky, block) > threshold:
             return 0
-        if not self._clear_space(world, kind, pt, water_ok=kind == "drowned"):
+        if not self._clear_space(world, kind, pt):
             return 0
         return 1 if self._spawn_now(world, kind, pt) is not None else 0
 
@@ -607,19 +620,30 @@ class WildlifeSpawningModule:
             return 0
         llamas = []
         for dx in (1.5, -1.5):
-            llama = self._spawn_now(world, "trader_llama", (pt[0] + dx, pt[1], pt[2]))
+            point = (pt[0] + dx, pt[1], pt[2])
+            if not player.has_chunk(math.floor(point[0]) // 16, az // 16):
+                continue
+            if not self._clear_space(world, "trader_llama", point):
+                continue
+            llama = self._spawn_now(world, "trader_llama", point)
             if llama is not None:
                 llamas.append(llama)
         wb = getattr(self.entities.server, "_wildlife_behaviors", None)
         if wb is not None and getattr(wb, "_active", False):
-            wb.register_trader(trader, llamas)
+            if not wb.register_trader(trader, llamas):
+                for llama in llamas:
+                    self.entities._retire(llama)
+                self.entities._retire(trader)
+                return 0
         return 1 + len(llamas)
 
     def _despawn_distant(self, world) -> bool:
         changed = False
         peers = tuple(p for p in world.players if p.game_mode != 3 and not p.connection.closing)
         for ent in tuple(self._owned):
-            if ent.instance is not world or not self.entities.contains(ent) or ent.dead:
+            if ent.instance is not world:
+                continue
+            if not self.entities.contains(ent) or ent.dead:
                 self._owned.discard(ent)
                 continue
             k = ent.kind.name
@@ -679,7 +703,7 @@ class WildlifeSpawningModule:
             return
         player = event.player
         world = player.instance
-        if not self._world_ok(world):
+        if player.game_mode == 3 or not self._world_ok(world):
             return
         self._ensure_worker()
         if not event.confirmed or world.encoder.dimension not in ("minecraft:overworld", "minecraft:overworld_caves"):
@@ -694,22 +718,27 @@ class WildlifeSpawningModule:
                 counts["land"] += n_nests
                 added += n_nests
             key = (world.name, cx, cz)
-            if key not in self._visited_land_chunks:
-                self._visited_land_chunks[key] = None
-                while len(self._visited_land_chunks) > 4096:
-                    self._visited_land_chunks.popitem(last=False)
-                # Initial chunk wildlife / fish pop on 1 in 4 newly explored chunks
-                if (hash((cx, cz, getattr(world.generator, "seed", 42))) & 3) == 0:
-                    n_land = self._try_land_pack(player, world, cx * 16 + 8, cz * 16 + 8, counts)
-                    if n_land:
-                        counts["land"] += n_land
-                        added += n_land
-                    n_wa = self._try_aquatic_pack(player, world, cx * 16 + 8, cz * 16 + 8, counts)
-                    if n_wa:
-                        counts["wa"] += n_wa
-                        added += n_wa
+            if self._visited.get(key, 0) & _PACK_CHECKED:
+                continue
+            # Only eligible chunks need a separate pack marker.
+            if (hash((cx, cz, getattr(world.generator, "seed", 42))) & 3) == 0:
+                self._mark_visited(key, _PACK_CHECKED)
+                n_land = self._try_land_pack(player, world, cx * 16 + 8, cz * 16 + 8, counts)
+                counts["land"] += n_land
+                added += n_land
+                added += self._try_aquatic_pack(player, world, cx * 16 + 8, cz * 16 + 8, counts)
         if added:
             await self.entities.refresh(instance=world)
+
+    def _on_departure(self, world):
+        # With no players the periodic worker exits before its next cleanup pass.
+        if self.auto_tick and world is not None and world.name in self._selected and not world.players:
+            self._despawn_distant(world)
+        self._wake.set()
+
+    def _on_mode(self, event):
+        self._wake.set()
+        self._ensure_worker()
 
     def _on_rules(self, event: GameRulesChangedEvent) -> None:
         if event.instance.name in self._selected:

@@ -179,6 +179,7 @@ def _rock_hash_lanes():
 class LandscapeGenerator:
     is_flat = False
     __slots__ = (
+        '__weakref__',
         '_seed', '_sea_level', 'materials', 'geology', 'rock_boundary',
         '_palette', '_codes', '_runs', '_plant_codes', '_plant_states', '_fluid_states', '_beds',
         '_samples', 'sample_cache_bytes', 'sample_cache_entries',

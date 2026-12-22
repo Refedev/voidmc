@@ -131,12 +131,7 @@ class ZombieSpawningModule:
         if not flags[world.get_block(x,y-1,z)]&1 or not flags[world.get_block(x,y,z)]&2 or not flags[world.get_block(x,y+1,z)]&2:return False
         width,height=self._size[kind or 'zombie'];r=width/2
         body=(point[0]-r,y,point[2]-r,point[0]+r,y+height,point[2]+r)
-        if not self._collision.clear(world,body,{}):return False
-        for entity in self.entities._entities.values():
-            if entity.instance is not world or entity.dead:continue
-            ex,ey,ez=entity.position;r=entity.width/2
-            if self._collision.overlaps(body,(ex-r,ey,ez-r,ex+r,ey+entity.height,ez+r)):return False
-        return True
+        return not self.entities._intersects_body(world, body) and self._collision.clear(world,body,{})
 
     async def try_spawn(self,player,position):
         """Try one candidate with all rules and a bounded pending reservation."""

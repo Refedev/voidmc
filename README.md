@@ -2,10 +2,12 @@
 
 **Minecraft Java 26.1 · Protokol 775 · Python 3.15+**
 
-VoidMC, Python ile Minecraft sunucusu ve özel oyunlar geliştirmek için modüler bir kütüphanedir.
-Çekirdek bağlantıları ve dünya aktarımını yönetir. Envanter, fizik, canlılar ve kayıt gibi oyun kurallarını siz seçersiniz. Çalışma zamanında yalnızca Python standart kütüphanesini kullanır.
+VoidMC ile Python’da kendi Minecraft sunucunuzu ve oyun kurallarınızı yazabilirsiniz.
+Çekirdek bağlantıları, oyuncu hareketini ve chunk aktarımını yönetir.
+Fizik, envanter, canlı davranışları ve dünya kaydı isteğe bağlı modüllerdir.
+Çalışma zamanında yalnızca Python standart kütüphanesi gerekir.
 
-[Hızlı başlangıç](#hızlı-başlangıç) · [Geliştirici rehberi](docs/developer-guide.md) · [Oynanış](docs/gameplay.md) · [Dünya üretimi](docs/world.md) · [Sürüm notları](CHANGELOG.md)
+[Hızlı başlangıç](#hızlı-başlangıç) · [Geliştirici rehberi](docs/developer-guide.md) · [Oynanış](docs/gameplay.md) · [Dünya üretimi](docs/world.md) · [Performans](BENCHMARK.md)
 
 | Başlangıç kıyısı | Orman ve kiraz ağaçları | Mercan resifi |
 | :---: | :---: | :---: |
@@ -22,13 +24,16 @@ python run.py --host 127.0.0.1
 ```
 
 Minecraft Java **26.1** ile `localhost:25565` adresine bağlanın. Demo Creative modunda açılır.
-Survival için `python run.py --host 127.0.0.1 --gamemode 0` kullanın.
+Survival için komuta `--gamemode 0`, dünya ve oyuncu kaydı için `--save-dir world-data` ekleyin.
+[Tüm başlangıç seçenekleri](docs/developer-guide.md#hemen-çalıştır)
 
 > [!IMPORTANT]
 > Demo çevrimdışı giriş kullanır. Oyuncu adları Mojang üzerinden doğrulanmaz.
-> Dünya kaydını açmak için `--save-dir world-data` ekleyin.
+> Yukarıdaki komut bağlantıları kendi bilgisayarınızla sınırlar.
 
 ## Kendi sunucunuzu kurun
+
+Aşağıdaki örnek, demo modüllerini yüklemeden tek bir platform dünyası açar.
 
 ```python
 import asyncio
@@ -41,8 +46,11 @@ asyncio.run(server.run())
 
 [Özel sunucu](examples/custom_server.py) · [İki dünya](examples/two_instances.py) · [Survival](examples/survival_server.py)
 
-## Projenin durumu
+## Geliştirme durumu
 
-0.11.0 geliştirme sürümüdür. [Oynanış kapsamı ve bilinen eksikler](GAMEPLAY_ROADMAP.md) ile [paket envanteri](PROTOCOL_COVERAGE.md) ayrı tutulur.
+Son etiketli sürüm [0.11.0](CHANGELOG.md#0110--2026-12-20). Bu sürümden sonra
+[hızlı uçuşta chunk aktarımı](BENCHMARK.md#seyirci-uçuşu), [canlıların doğma koşulları](docs/gameplay.md#yapı-canlıları-ve-spawnerlar)
+ve [kaplumbağa yavruları](docs/gameplay.md#kaplumbağalar-ve-yavrular) üzerinde çalışıldı.
+Gerçek Minecraft istemcisindeki görsel kontrol hâlâ bekliyor.
 
-[Mimari](ARCHITECTURE.md) · [Testler ve performans](BENCHMARK.md) · [Sürüm politikası](RELEASE_POLICY.md)
+[Sürüm notları](CHANGELOG.md) · [Bilinen eksikler](GAMEPLAY_ROADMAP.md) · [Mimari](ARCHITECTURE.md) · [Protokol](PROTOCOL_COVERAGE.md) · [Sürüm politikası](RELEASE_POLICY.md)

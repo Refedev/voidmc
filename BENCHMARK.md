@@ -20,6 +20,57 @@ python tools/benchmark_memory.py --count 1000 --radius 8
 ve gerçek soketler kapsam dışıdır. Bu değerlerden toplam işlem belleği veya
 gerçek oyuncu kapasitesi hesaplanamaz.
 
+## 0.11.0 sonrası · Keşif ve yapı belleği
+
+21 Aralık 2026 · Windows 11 · CPython 3.15.2 · Yerel karşılaştırma
+
+| Senaryo | Önce | Sonra |
+| --- | ---: | ---: |
+| Yapı içeriği olmayan 3.996 chunk için köy modülünde tutulan kayıt | 3.996 | 0 |
+| Aynı karakola dönüşte yeniden oluşturulan yağmacı | 5 | 0 |
+| Oyuncusuz dünyada 256 kayıtlı spawner için tek turda blok okuması | 256 | 0 |
+| Kullanım sonrası bellekte kalan arazi üreticisi (24 örnek) | 24 | 0 |
+
+İlk iki ölçümde seed 42 kullanıldı. Her iki eksende −32 ile 31 arasındaki
+4.096 chunk tarandı. Sandık, spawner veya başlangıç canlısı içermeyen 3.996
+chunk ayrı sayıldı. Karakol denemesinde kayıt sınırı 16'ya indirildi.
+(-24, -6) konumundaki karakoldan sonra 16 boş chunk ziyaret edilip geri dönüldü.
+
+Üretici denemesinde 0–23 arasındaki her seed için 1.024 sütun örneği ve
+(0, 0) konumundaki yapı bilgisi sorgulandı. Örnek önbelleği üretici başına
+512 KiB ve 1.024 girişle sınırlandı. Çöp toplama sonrasında canlı nesneler
+`weakref` ile sayıldı. Bu sayım işlem RAM'ini ölçmez.
+
+İlgili [yapı testleri](tests/test_village_population.py) ve
+[canlı testleri](tests/test_wildlife_lifecycle.py) daha küçük örneklerle
+aynı davranışları denetler.
+
+## Doğma alanı kontrolü
+
+```bash
+python tools/benchmark_spawning.py --space --steps 200
+```
+
+22 Aralık 2026 · Windows · CPython 3.15.2
+
+Boş bir dünyada, blok okumaları önbellekteyken bir ineğin doğacağı alanda
+çakışma olup olmadığını ölçtük. Diğer canlıların tamamı en az 1.024 blok
+uzaktaydı. İki sürümde de aynı ölçüm aracını kullandık. Her süreçte 200
+kontrollük beş grubun medyanını aldık. Tablo her sürüm için üç ayrı süreçte
+elde edilen sonuçların medyanını gösterir.
+
+| Uzak canlı sayısı | 0.11.0 | Güncel kod |
+| ---: | ---: | ---: |
+| 0 | 8,75 µs | 8,44 µs |
+| 32 | 26,75 µs | 9,35 µs |
+| 256 | 151,60 µs | 9,22 µs |
+| 1.024 | 567,21 µs | 9,27 µs |
+
+Süreler tek bir alan kontrolü içindir. Arazi üretimi, dünya genelindeki canlı
+sayımı ve ağ aktarımı kapsam dışıdır. Yakın hücrelerdeki canlı yoğunluğu sonucu
+değiştirebilir. İki dünyaya dağıtılmış 133 canlıyla yapılan ayrı bir kontrolde
+5.000 rastgele sorgu, tüm canlıları tarayan yöntemle aynı sonucu verdi.
+
 ## Seyirci uçuşu
 
 ```bash
@@ -33,6 +84,61 @@ seyirci modunda saniyede 20 konum paketi gönderir. Seed 42, görüş yarıçap�
 8 ve uçuş hızı saniyede 64 bloktur. Varsayılan koşu ilk 16 chunk’tan sonra,
 `--warm 289` ise ilk 17×17 kare yüklendikten sonra hareketi başlatır.
 `--ack-ms` her grubun onayına sabit bir gecikme ekler.
+
+### 0.11.0 ile yerel değişikliklerin karşılaştırması
+
+```bash
+python tools/benchmark_flight.py --workers 4 --seconds 15 --ack-ms 20 --warm 289 --settle 25
+```
+
+21 Aralık 2026 · Windows 11 · CPython 3.15.2 · Yerel TCP
+
+İki sürümde de güncel ölçüm aracını kullandık. Her deneme ayrı bir süreçte,
+289 chunk yüklendikten sonra başladı. Aynı 960 blokluk düz rotayı sırayla
+eski, yeni, yeni, eski, eski, yeni kodla uçtuk. Tablo üçer koşunun medyanını
+gösteriyor.
+
+| Ölçüm | v0.11.0 | Yerel kod |
+| --- | ---: | ---: |
+| İlk yükleme | 9,27 sn | 6,85 sn |
+| Uçuşta teslim edilen chunk | 444 | 1.002 |
+| Chunk/sn | 29,60 | 66,80 |
+| 17×17 görüş alanının ortalama doluluğu | %41,6 | %92,2 |
+| Durduktan sonra eksik alanın tamamlanması | 5,48 sn | 0,22 sn |
+
+Altı denemenin tamamında merkezdeki 3×3 alan her örnekte hazırdı. Kopma veya
+boşaltılmadan tekrar gönderilen chunk görülmedi. Uçuşta görüş alanının tamamını
+korumak için 68 chunk/sn gerekiyor. Uzak kenarlar hâlâ geride kalabiliyor.
+Bu sonuçlar tek bir sentetik istemci içindir. Gerçek istemcinin çizim süresini
+ve çok oyunculu sunucu kapasitesini ölçmez.
+
+Yapı ve canlı takibi değişikliklerinden sonra aynı komutla bir kontrol
+uçuşu daha yaptık. 960 blok boyunca 1.003 chunk geldi (66,87 chunk/sn).
+3×3 alan her örnekte hazırdı. 17×17 alan ortalama %94,1 doluydu ve durduktan
+188 ms sonra tamamlandı. Kopma ve tekrar gönderim görülmedi. Bu tek koşu
+yukarıdaki medyanlara dahil edilmedi.
+
+### Dönüş ve eksik alan kontrolü
+
+```bash
+python tools/benchmark_flight.py --route corner --seconds 8 --workers 4 --ack-ms 35 --settle 20
+python tools/benchmark_flight.py --route return --seconds 8 --workers 4 --ack-ms 100 --settle 20
+```
+
+`corner` uçuşun yarısında 90° döner. `return` aynı yoldan başlangıç noktasına
+döner. `distance` başlangıç ile bitiş arasındaki yatay uzaklıktır. İki rotada da
+512 blok yol alınır. `--settle 20` hareket bittikten sonra en fazla 20 saniye
+daha bekler. `settled_ms` hedefteki 17×17 alanın tamamlanması için geçen ek
+süredir. Bu sırada gelen chunk’lar uçuş hızına dahil edilmez. İstemci bir
+chunk’ı boşaltmadan tekrar alırsa veya süre dolduğunda hâlâ eksik chunk varsa
+araç hata koduyla çıkar.
+
+20 Aralık’ta 0.11.0 sonrası kodla iki denemede de bağlantı açık kaldı, tekrarlı
+chunk sayısı sıfırdı. Görüş alanı 90° dönüşün ardından 5,85 saniyede, geri
+dönüşün ardından 7,33 saniyede tamamlandı. Onay gecikmeleri farklıydı ve
+arka planda testler çalışıyordu. Süreler rotaları kıyaslamak için kullanılamaz.
+
+### 0.11.0 ölçümleri
 
 İlk 16 chunk’tan hemen sonra başlayan uçuşta önceki kod, 640 blok boyunca
 yeni bir grup teslim edemedi. Merkez değiştikçe hazırlanmış grup iptal oluyordu.
@@ -70,6 +176,47 @@ taşıyıcıya yazılması için geçen ortalama süredir. `mean_ack_flush_ms` y
 onay ve bekleyen blok güncellemelerinin işlenmesine kadar geçen süreyi kapsar.
 Bu iki ortalamaya başlangıç aktarımı da dahildir. Test istemcisi aynı olay döngüsünde
 çalışır. Bu sonuçlar Minecraft’ın çizim süresini veya FPS’yi ölçmez.
+
+## 0.11.0 sonrası · Işık hesabı
+
+```bash
+python tools/benchmark_lighting.py --solver --count 42
+python tools/benchmark_lighting.py --solver --count 3 --memory
+```
+
+İlk komut seed 42 ile x ekseninde 1’den başlayarak dörder chunk ilerler.
+Her x için z sırasıyla −4, 0 ve 4’tür. Her merkez için 3×3 komşuluk hazırlanır.
+Ölçülen süre yalnızca tek işçinin senkron ışık hesabını ve paket için ışık
+verisini hazırlamasını kapsar. Arazi üretimi, işçiler arası aktarım ve ağ
+hariçtir. İkinci komut süre yerine her hesapta `tracemalloc` ile izlenen
+Python tahsislerinin tepe değerini ölçer. Bu değer toplam işlem belleğini
+veya oyuncu kapasitesini göstermez.
+
+| Merkez | 0.11.0 tepe tahsisi | Yeni tepe tahsisi |
+| --- | ---: | ---: |
+| (1, −4) | 2.075.044 bayt | 1.408.189 bayt |
+| (1, 0) | 2.078.756 bayt | 1.399.987 bayt |
+| (1, 4) | 2.131.684 bayt | 1.376.058 bayt |
+
+Gökyüzü ışığı paketlendikten sonra çalışma tamponu bırakılıyor. Blok ışığı
+yalnızca komşulukta bir ışık kaynağı varsa hesaplanıyor. Üç örnekteki tepe
+tahsisleri %32–35 azaldı. Tek kaynaklı veya tamamen boş sahnelerde aynı
+oranda düşüş beklenmemeli.
+
+Eski ve yeni çözücüye aynı girdiler verildi. Overworld’de iki seed ile 62,
+Nether ve End’de yirmişer olmak üzere 102 merkezin ışık, yükseklik ve bölüm
+verileri byte düzeyinde eşleşti. İlk 42 merkezin ışık verilerinin birleştirilmiş
+SHA-256 özeti `84fe3b850714a14842c10a1b7b8fcabd733f2784c03d93be47dd6fc88346b4e6`.
+21 Aralık’ta aynı araçla her sürümü bir kez çalıştırdık. İlk 42 merkez için
+ortalama çözüm süresi 34,865 ms’den 7,786 ms’ye, medyan süre 30,127 ms’den
+6,698 ms’ye düştü.
+
+İşçiler, paylaşılan komşu önbelleği kullanıldığında yalnızca ışık hesabının
+girdilerini alıyor. Bölüm ve yükseklik verileri ana yorumlayıcıda kalıyor.
+Seed 42 ile (1, 0), (21, 0) ve (49, 0) merkezlerinin dokuzar chunk’lık
+girdileri `pickle.dumps` ile ölçüldüğünde %34,6–37,6 daha az yer kapladı.
+Bu, Python içindeki serileştirme boyutudur. İstemciye giden protokol
+verileri değişmedi.
 
 ## 0.11.0 · Overworld üretimi
 
@@ -201,6 +348,27 @@ python -m tools.benchmark_vehicle_idle --count 100 --seconds 10
 TCP denemeleri yerel geçici portlarda, seed 42 ve görüş yarıçapı 4 ile yapıldı. İki demoda da bağlantılar ve özel işçi havuzları kapandı. Tam test koşusu sırasında ayrı kontroller de çalıştığı için toplam süre performans karşılaştırmasına uygun değildir.
 
 ## Doğrulama
+
+### 0.11.0 sonrası yerel kod
+
+21 Aralık 2026’da Windows 11 ve CPython 3.15.2 ile **1.807 test** geçti
+(854,607 saniye). TCP testleri kaplumbağaların beslenmesini, yumurtanın
+çatlamasını ve çıkan yavruların oyuncuya görünmesini de kapsıyor.
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+İki TCP istemcisinin aynı yöne uçtuğu ek denemede ilk istemci dört chunk’lık
+grubu onaylamadan ayrıldı. Diğeri beş konum değişikliğinde beklenen tüm
+chunk’ları aldı. Sunucu kapandıktan sonra açık bağlantı, çalışan işçi havuzu
+veya bekleyen görev kalmadı.
+
+Oynanış düzeltmelerinden sonra dört işçiyle 960 blokluk düz uçuş tekrarlandı.
+15 saniyede 1.003 chunk ulaştı. Görüş ortalama %93,3 doluydu ve uçuş bittikten
+203 ms sonra tamamlandı. Bu ek kontrol üç koşuluk medyana dahil edilmedi.
+
+### 0.11.0 sürümü
 
 20 Aralık 2026 · 0.11.0 · Windows 11 · CPython 3.15.2
 

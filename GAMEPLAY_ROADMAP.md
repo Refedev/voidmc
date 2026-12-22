@@ -2,7 +2,7 @@
 
 [VoidMC](README.md) · [Modül rehberi](docs/gameplay.md) · [Protokol envanteri](PROTOCOL_COVERAGE.md) · [Geliştirme günlüğü](docs/history/gameplay.md)
 
-0.11.0 sürümünde demo aşağıdaki sistemleri bir araya getirir. Özel bir sunucuda modülleri ayrı ayrı kurabilirsiniz. Her bağlantı ilgili API’yi ve kapsamı açıklar.
+Demo aşağıdaki sistemleri bir araya getirir. Özel bir sunucuda modülleri ayrı ayrı kurabilirsiniz. [Sürüm notları](CHANGELOG.md) son etiketli sürümden sonra eklenen özellikleri de gösterir.
 
 | Alan | Kullanılabilen davranışlar |
 | --- | --- |
@@ -12,6 +12,7 @@
 | Eşya | [Crafting](docs/gameplay.md#oyuncu-crafting-alanı-ve-çalışma-masası), [tarif kitabı](docs/gameplay.md#oyuncuya-özel-tarif-kitabı), pişirme, depolar, huniler, deneyim ve balıkçılık |
 | Çevre | [Redstone](docs/gameplay.md#temel-redstone), pistonlar, sıvı akışı, ateş ve bitki büyümesi |
 | Canlılar | [Doğal düşman doğması](docs/gameplay.md#doğal-düşman-doğması-ışık-sorgusu-ve-dünya-saati), takip, hasar, çiftlik hayvanları, üreme, [arılar ve bal hasadı](docs/gameplay.md#arılar-ve-bal-hasadı), [piglin ile takas](docs/gameplay.md#piglin-ile-takas) |
+| Doğal yaşam | [Yapı canlıları ve spawner’lar](docs/gameplay.md#yapı-canlıları-ve-spawnerlar), su canlıları, [kaplumbağalar ve yavrular](docs/gameplay.md#kaplumbağalar-ve-yavrular) |
 | Yolculuk | Nether portalı, [Ender Gözü](docs/gameplay.md#ender-gözü), [End geçitleri](docs/gameplay.md#end-geçitleri), [tekneler ve vagonlar](docs/gameplay.md#tekne-sal-ve-vagonlar) |
 
 ## 1.0 öncesi açık işler

@@ -403,6 +403,10 @@ class MobRegistryModule:
         brain = self._brains.get(entity)
         if brain is None or not brain.definition.neutral:
             return False
+        if entity.kind.name == "bee":
+            abilities = self._context.server.service("mob_abilities")
+            if abilities is not None and not abilities.should_target_player(entity, player):
+                return False
         brain.provoked_by = player
         if self._eligible(entity, player, brain):
             brain.target = player
@@ -439,6 +443,9 @@ class MobRegistryModule:
             if self.vitals.difficulty == 0:
                 return False
         elif defn.neutral:
+            if entity.kind.name == "bee" and abilities is not None and abilities._active:
+                if not abilities.should_target_player(entity, player):
+                    return False
             if entity.kind.name == "piglin" and abilities is not None and abilities._active:
                 if self.vitals.difficulty == 0:
                     return False
@@ -503,11 +510,9 @@ class MobRegistryModule:
         defn = brain.definition
         if isinstance(attacker, Player):
             if defn.neutral:
-                brain.provoked_by = attacker
-                if self._eligible(entity, attacker, brain):
-                    brain.target = attacker
-                    self._targeted.add(entity)
-            elif defn.hostile:
+                self.provoke(entity, attacker)
+                return
+            if defn.hostile:
                 if self._eligible(entity, attacker, brain):
                     brain.target = attacker
                     self._targeted.add(entity)

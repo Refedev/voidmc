@@ -324,11 +324,7 @@ class WorldCycleModule:
         living = self.server.service("entities") if self.server is not None else None
         if living is not None and getattr(living, "_active", True):
             px, py, pz = event.position
-            found_bees = [
-                e for e in tuple(living._entities.values())
-                if e.instance is world and not e.dead and e.kind.name == "bee"
-                and (e.position[0] - px) ** 2 + (e.position[1] - py) ** 2 + (e.position[2] - pz) ** 2 <= 256.0
-            ]
+            found_bees = list(living._nearby_species(world, event.position, 16.0, "bee"))
             if not found_bees and len(living._entities) < living.max_entities:
                 try:
                     bee = await living.spawn(world, "bee", (px + 0.5, float(py), pz + 0.5), max_health=10.0)

@@ -167,6 +167,20 @@ def halo_coords(cx, cz):
             yield x, z
 
 
+@dataclass(frozen=True, slots=True)
+class _LightInput:
+    properties: tuple
+    patterns: tuple
+    emission_sections: int
+
+
+def _solve_shared_group(spec, coords, max_cells, inputs):
+    encoder, _ = _interp_context(spec)
+    engine = _interp_light(max_cells)[1]
+    return tuple(engine.solve_light_sync([inputs[pos] for pos in halo_coords(*center)], encoder)
+                 for center in coords)
+
+
 def _build_lit_group(spec, coords, max_cells, prepared=None):
     """Use shared immutable snapshots when supplied, otherwise a worker-local LRU."""
     encoder, generator = _interp_context(spec)
@@ -480,13 +494,26 @@ class ServerWorkers:
         pool = self._get_chunk_pool()
         loop = asyncio.get_running_loop()
         groups = group_chunk_coords(coords, self.layout.chunk_workers, max_group=4)
+        if prepared is not None and self.layout.chunk_backend == "subinterpreters":
+            # Keep immutable section payloads and heightmaps in their owning
+            # interpreter. Only light inputs cross the boundary, once per group.
+            inputs = {pos: _LightInput(p.properties, p.patterns, p.emission_sections)
+                      for pos, p in prepared.items()}
+            tasks = []
+            for group in groups:
+                subset = {pos: inputs[pos] for center in group for pos in halo_coords(*center)}
+                tasks.append(loop.run_in_executor(pool, _solve_shared_group, spec, group, max_cells, subset))
+            results = await asyncio.gather(*tasks)
+            merged = []
+            for group, lights in zip(groups, results, strict=True):
+                for (x, z), light in zip(group, lights, strict=True):
+                    center = prepared[x, z]
+                    merged.append((x, z, center.section_data, light, center.heightmaps))
+            self.chunks_offloaded += len(merged)
+            return merged
         tasks = []
         for group in groups:
-            # Do not serialize the entire batch to every interpreter.
-            subset = None if prepared is None else {
-                pos: prepared[pos] for center in group for pos in halo_coords(*center)
-            }
-            tasks.append(loop.run_in_executor(pool, _build_lit_group, spec, group, max_cells, subset))
+            tasks.append(loop.run_in_executor(pool, _build_lit_group, spec, group, max_cells, prepared))
         results = await asyncio.gather(*tasks)
         merged: list[tuple[int, int, bytes, bytes, bytes]] = []
         for group_res in results:

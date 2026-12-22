@@ -281,3 +281,126 @@ class DistanceTcpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({(c['x'], c['z']) for c in chunks}, square(-11, 10, 2))
         self.assertFalse(self.player.has_chunk(0, 0))
         self.assertIsNone(self.player._handler._partial_loaded)
+
+    async def start_move(self):
+        await self.player.teleport(32.5, 64., .5)
+        batch = []
+        while True:
+            pid, reader = await self.recv()
+            if pid == ChunkDataAndLight.ID:
+                batch.append((reader.read_int(), reader.read_int()))
+            elif pid == ChunkBatchFinished.ID:
+                self.assertEqual(reader.read_varint(), 4)
+                self.assertEqual(len(batch), 4)
+                return batch
+
+    async def test_moving_prefetch_is_bounded_and_refreshes_edits_before_sending(self):
+        await self.join()
+        await self.client.load()
+        await self.finish()
+        self.server.cfg.chunk_prefetch_batches = 8
+        completed = []
+        ready = asyncio.Event()
+        original = type(self.world).chunks_async
+
+        async def record(world, coords):
+            result = await original(world, coords)
+            completed.append(tuple(coords))
+            if len(completed) == 2:
+                ready.set()
+            return result
+
+        with patch.object(type(self.world), 'chunks_async', record):
+            first = await self.start_move()
+            await asyncio.wait_for(ready.wait(), 3)
+            with self.assertRaises(asyncio.TimeoutError):
+                await asyncio.wait_for(self.client.recv(), .05)
+            self.assertEqual(list(map(len, completed)), [4, 4])
+            self.assertFalse(any(self.player.has_chunk(*pos) for batch in completed for pos in batch))
+            cx, cz = completed[1][0]
+            self.assertTrue(self.world.set_block(cx * 16, 64, cz * 16, 1))
+            await self.client.ack()
+            rest, _, _ = await self.client.load(6)
+            await self.finish()
+        self.assertEqual(completed[1], completed[2])
+        by_pos = {(c['x'], c['z']): c['nonair'] for c in rest}
+        self.assertEqual(by_pos[cx, cz], 1)
+        self.assertCountEqual(first + list(by_pos), square(2, 0, 2) - square(0, 0, 2))
+
+    async def test_distant_turn_cancels_moving_prefetch_and_releases_old_view(self):
+        await self.join()
+        await self.client.load()
+        await self.finish()
+        original = type(self.world).chunks_async
+        entered, cancelled = asyncio.Event(), asyncio.Event()
+        calls = 0
+
+        async def hold_second(world, coords):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                entered.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+            return await original(world, coords)
+
+        with patch.object(type(self.world), 'chunks_async', hold_second):
+            await self.start_move()
+            await asyncio.wait_for(entered.wait(), 3)
+            await self.player.teleport(-160.5, 64., 160.5)
+            await self.client.ack()
+            await asyncio.wait_for(cancelled.wait(), 3)
+            rest, _, _ = await self.client.load()
+            await self.finish()
+        self.assertCountEqual([(c['x'], c['z']) for c in rest], square(-11, 10, 2))
+        self.assertFalse(self.player.has_chunk(3, 0))
+        self.assertIsNone(self.player._handler._partial_loaded)
+
+    async def test_adjacent_turn_reuses_unacknowledged_prefetch_without_duplicate_chunks(self):
+        await self.join()
+        await self.client.load()
+        await self.finish()
+        original = type(self.world).chunks_async
+        built = []
+        ready = asyncio.Event()
+
+        async def record(world, coords):
+            built.extend(coords)
+            if len(built) == 8:
+                ready.set()
+            return await original(world, coords)
+
+        with patch.object(type(self.world), 'chunks_async', record):
+            first = await self.start_move()
+            await asyncio.wait_for(ready.wait(), 3)
+            await self.player.teleport(48.5, 64., .5)
+            await self.client.ack()
+            rest, _, _ = await self.client.load(11)
+            await self.finish()
+        expected = square(3, 0, 2) - square(0, 0, 2)
+        self.assertCountEqual(first + [(c['x'], c['z']) for c in rest], expected)
+        self.assertCountEqual(built, expected)
+        self.assertTrue(all(self.player.has_chunk(*pos) for pos in square(3, 0, 2)))
+        self.assertIsNone(self.player._handler._partial_loaded)
+
+    async def test_moving_with_prefetch_disabled_waits_for_ack_before_building(self):
+        self.server.cfg.chunk_prefetch_batches = 0
+        await self.join()
+        await self.client.load()
+        await self.finish()
+        original = type(self.world).chunks_async
+        calls = []
+
+        async def record(world, coords):
+            calls.append(tuple(coords))
+            return await original(world, coords)
+
+        with patch.object(type(self.world), 'chunks_async', record):
+            first = await self.start_move()
+            await self.set_request(2)
+            self.assertEqual(calls, [tuple(first)])
+            await self.client.ack()
+            await self.client.load(6)
+            await self.finish()

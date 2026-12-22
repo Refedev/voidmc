@@ -6,12 +6,14 @@ import json
 from pathlib import Path
 import platform
 import random
+from statistics import median
 import sys
 import time
+import timeit
 import tracemalloc
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from mcserver import Server,PlatformGenerator,PlayerJoinEvent
+from mcserver import Server,ServerConfig,PlatformGenerator,PlayerJoinEvent
 from mcserver.connection import Connection
 from mcserver.handlers.login import offline_uuid
 from mcserver.protocol.state import State
@@ -34,6 +36,36 @@ class Writer:
 
 
 def retained():gc.collect();return tracemalloc.get_traced_memory()[0]
+
+
+async def measure_space(steps):
+    """Isolate a warm spawn-volume check from terrain, networking and population counts."""
+    from mcserver.modules.wildlife import WildlifeSpawningModule
+
+    server = Server(ServerConfig(worker_cores=1))
+    try:
+        world = server.create_instance("space")
+        entities = LivingEntitiesModule(max_entities=1024, auto_tick=False)
+        server.install(entities)
+        wildlife = WildlifeSpawningModule(entities, world, auto_tick=False)
+        server.install(wildlife)
+        cache = {}
+
+        def check():
+            return wildlife._clear_space(world, "cow", (.5, 70., .5), cache=cache)
+
+        samples = {}
+        for count in (0, 32, 256, 1024):
+            while len(entities._entities) < count:
+                entities.create(world, "cow", (1024. + len(entities._entities), 70., .5))
+            if not check():
+                raise AssertionError("distant body blocked the empty spawn space")
+            times = timeit.repeat(check, number=steps, repeat=5)
+            samples[count] = round(median(times) * 1e6 / steps, 2)
+        return {"python": platform.python_version(), "checks_per_run": steps, "runs": 5,
+                "median_us_per_check_by_distant_count": samples}
+    finally:
+        await server.shutdown()
 
 
 async def run(steps,memory):
@@ -85,7 +117,12 @@ async def run(steps,memory):
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--steps',type=int,default=160);parser.add_argument('--memory',action='store_true')
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--steps',type=int,default=160)
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--memory',action='store_true')
+    mode.add_argument('--space',action='store_true',help='time a cached spawn-space check with distant mobs')
     args=parser.parse_args()
-    if not 1<=args.steps<=10000:parser.error('steps must be1..10000')
-    print(json.dumps(asyncio.run(run(args.steps,args.memory)),indent=2))
+    if not 1<=args.steps<=10000:parser.error('steps must be 1..10000')
+    job=measure_space(args.steps) if args.space else run(args.steps,args.memory)
+    print(json.dumps(asyncio.run(job),indent=2))

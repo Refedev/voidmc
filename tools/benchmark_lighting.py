@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import gc
+import hashlib
 import json
 from pathlib import Path
 import platform
@@ -13,6 +14,47 @@ import tracemalloc
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mcserver import LandscapeGenerator, PlatformGenerator, Server
 from mcserver.modules.lighting import LightingModule
+
+
+async def measure_solver(args):
+    """Use the same prepared 3x3 inputs as a worker. Exclude terrain preparation."""
+    from mcserver.workers import _interp_context, _interp_light, _prepare_neighbor, generator_spec, halo_coords
+
+    server = Server()
+    try:
+        world = server.create_instance('benchmark', LandscapeGenerator(42))
+        encoder, generator = _interp_context(generator_spec(world))
+        data, engine, _ = _interp_light(2_000_000)
+        digest = hashlib.sha256()
+        samples = []
+        for i in range(args.count):
+            cx, cz = 1 + 4 * (i // 3), (-4, 0, 4)[i % 3]
+            halo = [_prepare_neighbor(encoder, generator, data, x, z)
+                    for x, z in halo_coords(cx, cz)]
+            if args.memory:
+                gc.collect()
+                tracemalloc.start()
+                try:
+                    lit = engine.solve_sync(halo, encoder)
+                    samples.append(tracemalloc.get_traced_memory()[1])
+                finally:
+                    tracemalloc.stop()
+            else:
+                started = time.perf_counter()
+                lit = engine.solve_sync(halo, encoder)
+                samples.append((time.perf_counter() - started) * 1000)
+            digest.update(lit.light_data)
+            del lit, halo
+        return {
+            'python': platform.python_version(), 'count': args.count, 'seed': 42,
+            'measurement': ('tracemalloc peak bytes per solve, not process RAM or player capacity'
+                            if args.memory else 'milliseconds per synchronous light solve'),
+            'excludes': 'generation, 3x3 halo preparation, worker transfers, network and rendering',
+            'mean': round(statistics.mean(samples), 3), 'median': round(statistics.median(samples), 3),
+            'max': round(max(samples), 3), 'light_sha256': digest.hexdigest(),
+        }
+    finally:
+        await server.shutdown()
 
 
 async def measure(args):
@@ -112,7 +154,11 @@ if __name__ == '__main__':
     parser.add_argument('--scene', choices=('landscape', 'platform', 'empty'), default='landscape')
     parser.add_argument('--count', type=int, default=16)
     parser.add_argument('--memory', action='store_true')
+    parser.add_argument('--solver', action='store_true',
+                        help='measure only the synchronous landscape light solver and hash light packets')
     args = parser.parse_args()
     if not 1 <= args.count <= 1024:
-        parser.error('count must be1..1024')
-    print(json.dumps(asyncio.run(measure(args)), indent=2))
+        parser.error('count must be 1..1024')
+    if args.solver and args.scene != 'landscape':
+        parser.error('--solver requires --scene landscape')
+    print(json.dumps(asyncio.run(measure_solver(args) if args.solver else measure(args)), indent=2))

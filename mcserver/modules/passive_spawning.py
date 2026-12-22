@@ -200,16 +200,7 @@ class PassiveSpawningModule:
         body = (a-radius, y, b-radius, a+radius, y+dimensions.height, b+radius)
         if self._collision is None:
             self._collision = ItemPhysics()
-        if not self._collision.clear(world, body, {}):
-            return False
-        for entity in self.entities._entities.values():
-            if entity.dead or entity.instance is not world:
-                continue
-            ex, ey, ez = entity.position
-            r = entity.width / 2
-            if self._collision.overlaps(body, (ex-r, ey, ez-r, ex+r, ey+entity.height, ez+r)):
-                return False
-        return True
+        return not self.entities._intersects_body(world, body) and self._collision.clear(world, body, {})
 
     async def try_spawn(self, player, position):
         """Try one integer feet position. Species is drawn from its complete biome pool."""

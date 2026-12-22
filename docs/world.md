@@ -200,7 +200,7 @@ Chunk üretilirken taban kayası ve derin kayrak dağılımı bir seferde
 sütun birlikte taranır. Bir sütun kayadan boşluğa veya boşluktan kayaya
 geçtiğinde aralığın sınırı kaydedilir. Gürültü katmanlarının geçici verileri
 aşamalar arasında serbest bırakılır. Tek blok sorguları aynı
-dağılımı bağımsız olarak hesaplar. [Ölçümler ve doğrulama](../BENCHMARK.md#0100-sonrası--overworld-üretimi)
+dağılımı bağımsız olarak hesaplar. [Ölçümler ve doğrulama](../BENCHMARK.md#0110--overworld-üretimi)
 
 Meşe, huş ve kiraz ağaçlarında doğal arı yuvaları bulunabilir. Kiraz
 ağaçlarında eğik dalların altındaki yuva gövdenin yanına bağlanır.
@@ -360,12 +360,16 @@ tablolardadır. 29.873 state için toplam 90.202 byte binary veri, 46 yüz ve
 53 örüntü vardır. Bunlar geliştirme sırasında kurulu 26.1 blok kayıtlarından
 derlenmiştir; Python sunucusu Java veya Minecraft process'i çalıştırmaz.
 
-Tek builder 3×3 chunk halo'sunu işler. Güneşin 15 seviyesi, yanal/düşey azalma,
-yeraltı, asılı çatı gölgesi ve block-light kaynakları hesaplanır. Dimension'ın
-gönderilen `has_skylight` değeri izlenir; bu veri setinde End açık, Nether
-kapalıdır. WORLD_SURFACE, MOTION_BLOCKING ve MOTION_BLOCKING_NO_LEAVES
-heightmap'leri native padded long dizileriyle gönderilir. Her section'daki
-block-count / fluid-count short sırası korunur.
+Işık hesabı merkez chunk ile sekiz komşusunu kullanır. Hesap, merkezdeki
+ışığı etkileyebilecek hücrelerle sınırlıdır. Gökyüzü ışığı paketlenince
+geçici tampon serbest bırakılır ve blok ışığı hesaplanır.
+Bu veri kümesinde `has_skylight` End için açık, Nether için kapalıdır.
+[Süre ve bellek ölçümlerini karşılaştırın](../BENCHMARK.md#0110-sonrası--işık-hesabı).
+
+`WORLD_SURFACE`, `MOTION_BLOCKING` ve `MOTION_BLOCKING_NO_LEAVES` yükseklik
+haritaları dolgulu `long` dizileriyle gönderilir. Her chunk bölümünün
+başlığında blok sayısından hemen sonra `fluid count` alanı gelir.
+İki alan da `short` türündedir.
 
 Varsayılan sınırlar: 64 instance, 64 istek, 256 bekleyen çağrı, 2048 kirli
 koordinat. Sonuç cache'i 256 KiB / 32 giriş, hazırlanmış veri cache'i

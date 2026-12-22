@@ -29,6 +29,7 @@ Her `Instance` kendi oyuncu grubuna, generator’a ve blok değişikliklerine sa
 - Değişiklik yoksa üreticinin tek blok örnekleyicisi veya önbellekteki bölüm kullanılabilir. Boş bölümler için blok başına nesne ayrılmaz.
 - Düzenlenmiş chunk’lar ayrı depoda tutulur. `set_blocks` ile en fazla 64 değişiklik atomik uygulanır. Depo dolduğunda eski düzenlemeler sessizce atılmaz.
 - Düzenleme, ilgili chunk’ın önbelleğini ve ışık hesabına katılan komşuları geçersiz kılar. Toplu üretim sırasında değişen önbellek girdileri de yeniden kontrol edilir.
+- Işık hesabı merkez chunk ile sekiz komşusunu birlikte okur. Her yatay adımda ışık en az bir seviye zayıfladığı için merkeze ulaşamayacak ışığın yayılımı durdurulur. [Işık testleri](tests/test_lighting_engine.py) bu sonucu tüm komşuları tarayan bir hesapla karşılaştırır.
 - Java 26.1 bölüm başlığında blok sayısını sıvı sayısı (`fluid count`) izler. İki alan da 16 bittir. [Deniz tabanı testleri](tests/test_oceans.py) su içeren blokları da sınar.
 
 [Blok API’si](docs/developer-guide.md#blok-okuma-ve-değiştirme) ham düzenleme ile oyunculara güncelleme göndermenin farkını örneklerle gösterir.
@@ -38,5 +39,11 @@ Her `Instance` kendi oyuncu grubuna, generator’a ve blok değişikliklerine sa
 Varsayılan işçi dağılımı chunk ve ışık için iki, ağ sıkıştırması için bir, fizik için bir işçidir. Havuzlar iş geldiğinde kurulur. `--cores 1` bu üç havuzu kapatır. Yoğun üretimde tek çekirdek seçimi olay döngüsünü geciktirebilir.
 
 Çekirdeğin zorunlu bir oyun tick döngüsü yoktur. Etkin modüller aboneliklerini ve zamanlanmış işlerini yönetir. Ağ temizliği gerektiren modüller `await handle.aclose()` ile kaldırılır.
+
+Doğal doğma ve spawner kontrolleri, [canlı modülünün](mcserver/modules/entities.py)
+mevcut chunk indeksini paylaşır. Her canlının merkezi tek hücrede tutulur.
+Sorgu, kayıtlı en geniş türün yarıçapı kadar komşu alanı da kapsar ve ardından
+adayların güncel gövde ölçülerini karşılaştırır. Büyük bir canlı sınırı geçtiğinde
+aynı kimliği birden fazla hücreye yazmak gerekmez.
 
 [Kaynak sınırları](docs/developer-guide.md#kaynak-sınırları) · [İşçi ve görünüm ölçümleri](BENCHMARK.md) · [Modül yazma](docs/developer-guide.md#modül-yazma)

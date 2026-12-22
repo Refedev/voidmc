@@ -52,6 +52,12 @@ def living_entity_types():
     return {name:EntityKind(name,identity,width,height) for name,identity,width,height in data['types']}
 
 
+@lru_cache(maxsize=1)
+def _max_body_radius():
+    # Adult registry widths also bound the supported baby and slime variants.
+    return max(kind.width for kind in living_entity_types().values()) * 0.5
+
+
 class LivingEntity:
     """Read state here; change it through its LivingEntitiesModule."""
     __slots__=('entity_id','uuid','instance','kind','_position','_rotation','_health','_max_health',
@@ -171,6 +177,42 @@ class LivingEntitiesModule:
     def entities(self):return tuple(self._entities.values())
 
     def get(self,entity_id):return self._entities.get(entity_id)
+
+    def _intersects_body(self, world, body):
+        """Check live bodies indexed by centre, including those across a cell boundary."""
+        if not self._entities:
+            return False
+        x0, y0, z0, x1, y1, z1 = body
+        pad = _max_body_radius()
+        left, right = math.floor(x0 - pad) // 16, math.floor(x1 + pad) // 16
+        front, back = math.floor(z0 - pad) // 16, math.floor(z1 + pad) // 16
+        for cx in range(left, right + 1):
+            for cz in range(front, back + 1):
+                for identity in self._cells.get((world, cx, cz), ()):
+                    entity = self._entities[identity]
+                    if entity.dead:
+                        continue
+                    x, y, z = entity.position
+                    r = entity.width * 0.5
+                    # ItemPhysics.overlaps tolerance, without allocating a box per candidate.
+                    if (x1 > x - r + 1e-9 and x0 < x + r - 1e-9
+                            and z1 > z - r + 1e-9 and z0 < z + r - 1e-9
+                            and y1 > y + 1e-9 and y0 < y + entity.height - 1e-9):
+                        return True
+        return False
+
+    def _nearby_species(self, world, position, radius, species):
+        """Iterate local cells synchronously. Callers must not move entities while iterating."""
+        if not self._entities:
+            return
+        x, _, z = position
+        for cx in range(math.floor(x - radius) // 16, math.floor(x + radius) // 16 + 1):
+            for cz in range(math.floor(z - radius) // 16, math.floor(z + radius) // 16 + 1):
+                for identity in self._cells.get((world, cx, cz), ()):
+                    entity = self._entities[identity]
+                    if (entity.kind.name == species and not entity.dead
+                            and math.dist(position, entity.position) <= radius):
+                        yield entity
 
     def _has_nearby_tracked(self, player, tracked, radius):
         """Synchronous wake check for optional AI modules, using the smaller search space."""

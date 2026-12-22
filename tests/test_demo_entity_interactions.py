@@ -93,6 +93,41 @@ class DemoInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inv.held, egg)
         self.assertFalse(player.connection.closing)
 
+    async def test_turtle_feeding_and_hatching_through_demo_tcp(self):
+        client, player = await self.connect('TurtleFamily')
+        await player.set_game_mode(0)
+        inv = self.inventory.inventories[player]
+        await self.inventory.set_item(player, 36 + inv.selected, self.inventory.item('seagrass', 4))
+        parents = [self.entities.create(self.world, 'turtle', (x, 64., .5)) for x in (-1.5, 2.5)]
+        await self.entities.refresh(instance=self.world)
+        self.world.set_block(2, 63, 2, interaction_data().by_name['sand'].default)
+        behavior = self.wildlife
+        behavior.queue.auto = False
+        for turtle in (parents[0], parents[0], parents[1], parents[1]):
+            packet = PacketWriter().write_varint(turtle.entity_id).write_varint(0)
+            write_lp_vec3(packet, (0., .2, 0.))
+            await client.send(EntityInteract.ID, packet.write_bool(False).getvalue())
+            await client.barrier()
+        self.assertEqual(inv.held.count, 2)
+        self.assertTrue(behavior._states[parents[1]].has_egg)
+        behavior.queue.set(('turtle_lay', parents[1]), behavior.clock())
+        await behavior.queue.step()
+        key = ('turtle_egg', self.world, (2, 64, 2))
+        self.assertIn(key, behavior.queue.pending)
+        egg = self.world.get_block(2, 64, 2)
+        count = int(interaction_data().by_name['turtle_egg'].properties(egg)['eggs'])
+        for _ in range(3):
+            behavior.queue.set(key, behavior.clock())
+            await behavior.queue.step()
+            self.assertIsNone(behavior.queue.error)
+        await client.barrier()
+        babies = [e for e in self.entities.entities if e.kind.name == 'turtle' and e.baby]
+        self.assertEqual(len(babies), count)
+        self.assertTrue(all(self.entities.visible_to(player, e) for e in babies))
+        self.assertEqual(self.world.get_block(2, 64, 2), 0)
+        self.assertNotIn(key, behavior.queue.slots)
+        self.assertFalse(player.connection.closing)
+
     async def test_lectern_book_menu_and_take_through_demo_tcp(self):
         client, player = await self.connect('Reader')
         await player.set_game_mode(0)

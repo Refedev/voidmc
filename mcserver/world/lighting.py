@@ -4,7 +4,6 @@ import asyncio
 from collections import deque
 from dataclasses import dataclass
 from functools import lru_cache
-from operator import or_ as _or
 import re
 import sys
 import time
@@ -22,13 +21,23 @@ _AIR_DOWN = bytes(15 if value == 15 else max(0, value - 1) for value in range(25
 _EMISSION = bytes(value >> 4 for value in range(256))
 _DAMP = bytes(value & 15 for value in range(256))
 _STEP_DAMP = bytes((value & 15) or 1 for value in range(256))
-_SHIFT4 = bytes((value << 4) & 0xF0 for value in range(256))
 _SKY_STEP = bytes(
     15 if ((key >> 4) == 15 and (key & 15) == 0) else max(0, (key >> 4) - ((key & 15) or 1))
     for key in range(256)
 )
 _BLOCK_SEED_RE = re.compile(rb'[\x02-\x0f]')
-_OFFSETS = (-PLANE, PLANE, -WIDTH, WIDTH, -1, 1)
+_NONZERO_RE = re.compile(rb'[^\x00]')
+_LEVEL_GUARD = int.from_bytes(b'\x7f' * PLANE, 'little')
+_HIGH_BITS = int.from_bytes(b'\x80' * PLANE, 'little')
+_EAST = int.from_bytes((b'\x80' * (WIDTH - 1) + b'\x00') * WIDTH, 'little')
+_WEST = _EAST << 8
+_SOUTH = int.from_bytes(b'\x80' * (PLANE - WIDTH), 'little')
+_NORTH = _SOUTH << (8 * WIDTH)
+# Every horizontal step costs at least one, even for full-strength skylight.
+# Only the middle 16x16 columns are sent to the client.
+_CENTER_DISTANCE = bytes(max(16 - x, x - 31, 0) + max(16 - z, z - 31, 0)
+                         for z in range(WIDTH) for x in range(WIDTH))
+_DISTANCE_LANES = int.from_bytes(_CENTER_DISTANCE, 'little')
 
 
 def sample_light(raw,x,y,z,*,min_y=-64,height=384):
@@ -343,68 +352,40 @@ class LightEngine:
         return (max(0, min(interesting) - 1), min(count + 1, max(interesting) + 1)), uniform
 
     @staticmethod
+    def _fill_layers(chunks, first, last, count, volume, patterns):
+        # Interleave three adjacent sections in 8-byte units. Each 16-byte
+        # row occupies two consecutive words out of six, with no byte swaps.
+        stripe = array('Q', [0]) * (4096 * 3 // 8)
+        columns = [chunk.patterns if patterns else chunk.properties for chunk in chunks]
+        for layer in range(max(first, 1), min(last, count) + 1):
+            for z in range(3):
+                values = [columns[3 * z + x][layer - 1] for x in range(3)]
+                if not any(values):
+                    continue
+                for x, value in enumerate(values):
+                    if isinstance(value, int):
+                        value = bytes((value,)) * 4096
+                    words = array('Q', value)
+                    stripe[2*x::6] = words[::2]
+                    stripe[2*x+1::6] = words[1::2]
+                base = (layer - first) * 16 * PLANE + z * WIDTH * 16
+                for row in range(0, len(stripe), WIDTH * 16 // 8):
+                    volume[base:base + WIDTH * 16] = stripe[row:row + WIDTH * 16 // 8].tobytes()
+                    base += PLANE
+                yield
+
+    @staticmethod
     def _fill_sync(chunks, first, last, count, *, patterns=False):
-        height = (last - first + 1) * 16
-        volume = bytearray(height * PLANE)
-        for index, chunk in enumerate(chunks):
-            dx, dz = index % 3 * 16, index // 3 * 16
-            source = chunk.patterns if patterns else chunk.properties
-            base_xz = dz * WIDTH + dx
-            for layer in range(first, last + 1):
-                si = layer - 1
-                values = source[si] if 0 <= si < count else 0
-                if isinstance(values, int):
-                    if not values:
-                        continue
-                    constant = bytes((values,)) * 16
-                    layer_base = (layer - first) * 16 * PLANE + base_xz
-                    for y in range(16):
-                        target = layer_base + y * PLANE
-                        for _ in range(16):
-                            volume[target:target + 16] = constant
-                            target += WIDTH
-                else:
-                    layer_base = (layer - first) * 16 * PLANE + base_xz
-                    row = 0
-                    for y in range(16):
-                        target = layer_base + y * PLANE
-                        for _ in range(16):
-                            volume[target:target + 16] = values[row:row + 16]
-                            target += WIDTH
-                            row += 16
+        volume = bytearray((last - first + 1) * 16 * PLANE)
+        for _ in LightEngine._fill_layers(chunks, first, last, count, volume, patterns):
+            pass
         return volume
 
     @staticmethod
     async def _fill(chunks, first, last, count, work, *, patterns=False):
-        height = (last - first + 1) * 16
-        volume = bytearray(height * PLANE)
-        for index, chunk in enumerate(chunks):
-            dx, dz = index % 3 * 16, index // 3 * 16
-            source = chunk.patterns if patterns else chunk.properties
-            base_xz = dz * WIDTH + dx
-            for layer in range(first, last + 1):
-                si = layer - 1
-                values = source[si] if 0 <= si < count else 0
-                if isinstance(values, int):
-                    if not values:
-                        continue
-                    constant = bytes((values,)) * 16
-                    layer_base = (layer - first) * 16 * PLANE + base_xz
-                    for y in range(16):
-                        target = layer_base + y * PLANE
-                        for _ in range(16):
-                            volume[target:target + 16] = constant
-                            target += WIDTH
-                else:
-                    layer_base = (layer - first) * 16 * PLANE + base_xz
-                    row = 0
-                    for y in range(16):
-                        target = layer_base + y * PLANE
-                        for _ in range(16):
-                            volume[target:target + 16] = values[row:row + 16]
-                            target += WIDTH
-                            row += 16
-                await work.pause()
+        volume = bytearray((last - first + 1) * 16 * PLANE)
+        for _ in LightEngine._fill_layers(chunks, first, last, count, volume, patterns):
+            await work.pause()
         return volume
 
     @staticmethod
@@ -416,334 +397,108 @@ class LightEngine:
         damp_row = row.translate(_DAMP)
         if damp_row.count(15) == PLANE:
             return bytearray(PLANE)
-        return bytearray(bytes(map(_or, current.translate(_SHIFT4), damp_row)).translate(_SKY_STEP))
+        indices = (int.from_bytes(current, 'little') << 4) | int.from_bytes(damp_row, 'little')
+        return indices.to_bytes(PLANE, 'little').translate(_SKY_STEP)
+
+    def _sky_planes(self, properties, shapes, initial):
+        current = bytes([initial]) * PLANE
+        above = 0
+        for first in range(len(properties) - PLANE, -1, -PLANE):
+            row = properties[first:first + PLANE]
+            current = self._step_sky_plane(current, row)
+            if shapes is not None:
+                # Only nonempty face pairs can block an otherwise lit column.
+                below = int.from_bytes(shapes[first:first + PLANE], 'little')
+                if above or below:
+                    occludes = self.data.occludes
+                    current = bytearray(current)
+                    for match in _NONZERO_RE.finditer((above | below).to_bytes(PLANE, 'little')):
+                        column = match.start()
+                        idx = first + column
+                        source = shapes[idx + PLANE] if above else 0
+                        if current[column] and occludes(source, shapes[idx], 0):
+                            current[column] = 0
+                above = below
+            if current.count(0) == PLANE:
+                break
+            yield first, current
 
     def _direct_sky_sync(self, properties, shapes, initial):
         result = bytearray(len(properties))
-        current = bytearray([initial]) * PLANE
-        previous = bytearray(PLANE) if shapes is not None else None
-        occludes = self.data.occludes if shapes is not None else None
-        for first in range(len(properties) - PLANE, -1, -PLANE):
-            row = properties[first:first + PLANE]
-            if shapes is None:
-                current = self._step_sky_plane(current, row)
-            else:
-                patterns = shapes[first:first + PLANE]
-                for column in range(PLANE):
-                    value, damp = current[column], row[column] & 15
-                    if damp == 15 or occludes(previous[column], patterns[column], 0):
-                        current[column] = 0
-                    elif value != 15 or damp:
-                        v = value - (damp or 1)
-                        current[column] = v if v > 0 else 0
-                previous = patterns
+        for first, current in self._sky_planes(properties, shapes, initial):
             result[first:first + PLANE] = current
-            if not any(current):
-                break
         return result
 
     async def _direct_sky(self, properties, shapes, initial, work):
         result = bytearray(len(properties))
-        current = bytearray([initial]) * PLANE
-        previous = bytearray(PLANE) if shapes is not None else None
-        occludes = self.data.occludes if shapes is not None else None
-        for first in range(len(properties) - PLANE, -1, -PLANE):
-            row = properties[first:first + PLANE]
-            if shapes is None:
-                current = self._step_sky_plane(current, row)
-            else:
-                patterns = shapes[first:first + PLANE]
-                for column in range(PLANE):
-                    value, damp = current[column], row[column] & 15
-                    if damp == 15 or occludes(previous[column], patterns[column], 0):
-                        current[column] = 0
-                    elif value != 15 or damp:
-                        v = value - (damp or 1)
-                        current[column] = v if v > 0 else 0
-                previous = patterns
+        for first, current in self._sky_planes(properties, shapes, initial):
             result[first:first + PLANE] = current
             await work.pause()
-            if not any(current):
-                break
         return result
 
     @staticmethod
-    def _boundary(index, size):
-        row = index % PLANE
-        x, z = row % WIDTH, row // WIDTH
-        return ((index < PLANE) | ((index >= size - PLANE) << 1)
-                | ((z == 0) << 2) | ((z == WIDTH - 1) << 3)
-                | ((x == 0) << 4) | ((x == WIDTH - 1) << 5))
-
-    def _seed_queue(self, light, properties, damp_vol, shapes, sky):
+    def _seed_queue(light, properties, sky):
         size = len(light)
         queued = bytearray(size)
         queue = deque()
         append = queue.append
-        if not sky:
-            for match in _BLOCK_SEED_RE.finditer(light):
-                idx = match.start()
-                queued[idx] = 1
-                append(idx)
-            return queued, queue
-
-        nplanes = size // PLANE
-        non_zero = [any(light[off:off + PLANE]) for off in range(0, size, PLANE)]
-        occludes = self.data.occludes if shapes is not None else None
-        limit_y = size - PLANE
-        for p in range(nplanes):
-            off = p * PLANE
-            if not non_zero[p] and (p == 0 or not non_zero[p - 1]) and (p + 1 == nplanes or not non_zero[p + 1]):
+        # Seed sources that can improve a neighbour. The flood checks faces.
+        for off in range(0, size, PLANE):
+            plane = light[off:off + PLANE]
+            lit = PLANE - plane.count(0)
+            if not lit or (sky and plane.count(15) == PLANE):
                 continue
-            plane_l = light[off:off + PLANE]
-            if plane_l.count(15) == PLANE:
+            if not sky and lit <= 32:
+                # A few torches are cheaper to visit individually.
+                for match in _BLOCK_SEED_RE.finditer(plane):
+                    col = match.start()
+                    if plane[col] > _CENTER_DISTANCE[col]:
+                        queued[off + col] = 1
+                        append(off + col)
                 continue
-            if damp_vol[off:off + PLANE].count(15) == PLANE:
-                continue
-            has_down = off >= PLANE
-            has_up = off < limit_y
-            if shapes is None:
-                for z in range(WIDTH):
-                    row_off = off + z * WIDTH
-                    has_n = z > 0
-                    has_s = z < WIDTH - 1
-                    for x in range(WIDTH):
-                        idx = row_off + x
-                        cur = light[idx]
-                        if cur == 15:
-                            continue
-                        damp = damp_vol[idx]
-                        if damp == 15:
-                            continue
-                        step = damp if damp else 1
-                        best = cur
-                        if has_down:
-                            cand = light[idx - PLANE] - step
-                            if cand > best:
-                                best = cand
-                        if has_up:
-                            uv = light[idx + PLANE]
-                            cand = 15 if (uv == 15 and not damp) else uv - step
-                            if cand > best:
-                                best = cand
-                        if has_n:
-                            cand = light[idx - WIDTH] - step
-                            if cand > best:
-                                best = cand
-                        if has_s:
-                            cand = light[idx + WIDTH] - step
-                            if cand > best:
-                                best = cand
-                        if x > 0:
-                            cand = light[idx - 1] - step
-                            if cand > best:
-                                best = cand
-                        if x < WIDTH - 1:
-                            cand = light[idx + 1] - step
-                            if cand > best:
-                                best = cand
-                        if best > cur:
-                            light[idx] = best
-                            if best > 1:
-                                queued[idx] = 1
-                                append(idx)
-            else:
-                for z in range(WIDTH):
-                    row_off = off + z * WIDTH
-                    has_n = z > 0
-                    has_s = z < WIDTH - 1
-                    for x in range(WIDTH):
-                        idx = row_off + x
-                        cur = light[idx]
-                        if cur == 15:
-                            continue
-                        damp = damp_vol[idx]
-                        if damp == 15:
-                            continue
-                        step = damp if damp else 1
-                        sh_idx = shapes[idx]
-                        best = cur
-                        if has_down:
-                            src = idx - PLANE
-                            cand = light[src] - step
-                            if cand > best and not occludes(shapes[src], sh_idx, 1):
-                                best = cand
-                        if has_up:
-                            src = idx + PLANE
-                            uv = light[src]
-                            cand = 15 if (uv == 15 and not damp) else uv - step
-                            if cand > best and not occludes(shapes[src], sh_idx, 0):
-                                best = cand
-                        if has_n:
-                            src = idx - WIDTH
-                            cand = light[src] - step
-                            if cand > best and not occludes(shapes[src], sh_idx, 3):
-                                best = cand
-                        if has_s:
-                            src = idx + WIDTH
-                            cand = light[src] - step
-                            if cand > best and not occludes(shapes[src], sh_idx, 2):
-                                best = cand
-                        if x > 0:
-                            src = idx - 1
-                            cand = light[src] - step
-                            if cand > best and not occludes(shapes[src], sh_idx, 5):
-                                best = cand
-                        if x < WIDTH - 1:
-                            src = idx + 1
-                            cand = light[src] - step
-                            if cand > best and not occludes(shapes[src], sh_idx, 4):
-                                best = cand
-                        if best > cur:
-                            light[idx] = best
-                            if best > 1:
-                                queued[idx] = 1
-                                append(idx)
+            levels = int.from_bytes(plane, 'little')
+            cost = properties[off:off + PLANE].translate(_STEP_DAMP)
+            target = levels + int.from_bytes(cost, 'little')
+            # Each byte computes 127 + source - (destination + attenuation).
+            # Range 97..142 prevents carry/borrow. Bit 7 means an improvement.
+            # Masks also exclude row wraps and the outer faces of the halo.
+            source = _LEVEL_GUARD + levels
+            seeds = (((source - (target >> 8)) & _EAST)
+                     | ((source - (target << 8)) & _WEST)
+                     | ((source - (target >> (8 * WIDTH))) & _SOUTH)
+                     | ((source - (target << (8 * WIDTH))) & _NORTH))
+            # Direct sky already satisfies every vertical edge: it decreases
+            # downward and cannot brighten a cell above. Emission can do both.
+            if not sky:
+                for other in (off - PLANE, off + PLANE):
+                    if 0 <= other < size:
+                        cost = properties[other:other + PLANE].translate(_STEP_DAMP)
+                        target = (int.from_bytes(light[other:other + PLANE], 'little')
+                                  + int.from_bytes(cost, 'little'))
+                        seeds |= (source - target) & _HIGH_BITS
+            seeds &= source - _DISTANCE_LANES
+            if seeds:
+                for match in _NONZERO_RE.finditer(seeds.to_bytes(PLANE, 'little')):
+                    idx = off + match.start()
+                    queued[idx] = 1
+                    append(idx)
         return queued, queue
 
-    def _flood_sync(self, light, properties, shapes, *, sky=False, damp_vol=None):
-        size = len(light)
-        if damp_vol is None:
-            damp_vol = properties.translate(_DAMP)
-        queued, queue = self._seed_queue(light, properties, damp_vol, shapes, sky)
-        if not queue:
-            return
-        popleft = queue.popleft
-        append = queue.append
-        limit_y = size - PLANE
-        if shapes is None:
-            while queue:
-                idx = popleft()
-                queued[idx] = 0
-                val = light[idx]
-                row = idx % PLANE
-                z = row // WIDTH
-                x = row - z * WIDTH
-                if idx >= PLANE:
-                    t = idx - PLANE
-                    d = damp_vol[t]
-                    cand = 15 if (sky and val == 15 and not d) else val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if idx < limit_y:
-                    t = idx + PLANE
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if z > 0:
-                    t = idx - WIDTH
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if z < WIDTH - 1:
-                    t = idx + WIDTH
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if x > 0:
-                    t = idx - 1
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if x < WIDTH - 1:
-                    t = idx + 1
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-        else:
-            occludes = self.data.occludes
-            while queue:
-                idx = popleft()
-                queued[idx] = 0
-                val = light[idx]
-                sh_idx = shapes[idx]
-                row = idx % PLANE
-                z = row // WIDTH
-                x = row - z * WIDTH
-                if idx >= PLANE:
-                    t = idx - PLANE
-                    d = damp_vol[t]
-                    cand = 15 if (sky and val == 15 and not d) else val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 0):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if idx < limit_y:
-                    t = idx + PLANE
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 1):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if z > 0:
-                    t = idx - WIDTH
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 2):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if z < WIDTH - 1:
-                    t = idx + WIDTH
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 3):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if x > 0:
-                    t = idx - 1
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 4):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if x < WIDTH - 1:
-                    t = idx + 1
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 5):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
+    def _flood_sync(self, light, properties, shapes, *, sky=False):
+        for _ in self._propagate(light, properties, shapes, sky):
+            pass
 
-    async def _flood(self, light, properties, shapes, work, *, sky=False, damp_vol=None):
+    async def _flood(self, light, properties, shapes, work, *, sky=False):
+        for _ in self._propagate(light, properties, shapes, sky):
+            await work.pause()
+
+    def _propagate(self, light, properties, shapes, sky):
+        # At distance >= level the strongest possible contribution to the
+        # center is zero. This also excludes all outer rows (distance >= 16)
+        # before taking +/-1 or +/-WIDTH, since levels never exceed 15.
         size = len(light)
-        if damp_vol is None:
-            damp_vol = properties.translate(_DAMP)
-        queued, queue = self._seed_queue(light, properties, damp_vol, shapes, sky)
-        await work.pause()
+        queued, queue = self._seed_queue(light, properties, sky)
+        yield
         if not queue:
             return
         popleft = queue.popleft
@@ -752,15 +507,17 @@ class LightEngine:
         processed = 0
         if shapes is None:
             while queue:
+                processed += 1
+                if (processed & 1023) == 0:
+                    yield
                 idx = popleft()
                 queued[idx] = 0
                 val = light[idx]
-                row = idx % PLANE
-                z = row // WIDTH
-                x = row - z * WIDTH
+                if val <= _CENTER_DISTANCE[idx % PLANE]:
+                    continue
                 if idx >= PLANE:
                     t = idx - PLANE
-                    d = damp_vol[t]
+                    d = properties[t] & 15
                     cand = 15 if (sky and val == 15 and not d) else val - (d if d else 1)
                     if cand > light[t]:
                         light[t] = cand
@@ -769,140 +526,135 @@ class LightEngine:
                             append(t)
                 if idx < limit_y:
                     t = idx + PLANE
-                    d = damp_vol[t]
+                    d = properties[t] & 15
                     cand = val - (d if d else 1)
                     if cand > light[t]:
                         light[t] = cand
                         if cand > 1 and not queued[t]:
                             queued[t] = 1
                             append(t)
-                if z > 0:
-                    t = idx - WIDTH
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if z < WIDTH - 1:
-                    t = idx + WIDTH
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if x > 0:
-                    t = idx - 1
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if x < WIDTH - 1:
-                    t = idx + 1
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t]:
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                processed += 1
-                if (processed & 1023) == 0:
-                    await work.pause()
+                t = idx - WIDTH
+                d = properties[t] & 15
+                cand = val - (d if d else 1)
+                if cand > light[t]:
+                    light[t] = cand
+                    if cand > 1 and not queued[t]:
+                        queued[t] = 1
+                        append(t)
+                t = idx + WIDTH
+                d = properties[t] & 15
+                cand = val - (d if d else 1)
+                if cand > light[t]:
+                    light[t] = cand
+                    if cand > 1 and not queued[t]:
+                        queued[t] = 1
+                        append(t)
+                t = idx - 1
+                d = properties[t] & 15
+                cand = val - (d if d else 1)
+                if cand > light[t]:
+                    light[t] = cand
+                    if cand > 1 and not queued[t]:
+                        queued[t] = 1
+                        append(t)
+                t = idx + 1
+                d = properties[t] & 15
+                cand = val - (d if d else 1)
+                if cand > light[t]:
+                    light[t] = cand
+                    if cand > 1 and not queued[t]:
+                        queued[t] = 1
+                        append(t)
         else:
             occludes = self.data.occludes
             while queue:
+                processed += 1
+                if (processed & 1023) == 0:
+                    yield
                 idx = popleft()
                 queued[idx] = 0
                 val = light[idx]
                 sh_idx = shapes[idx]
-                row = idx % PLANE
-                z = row // WIDTH
-                x = row - z * WIDTH
+                if val <= _CENTER_DISTANCE[idx % PLANE]:
+                    continue
                 if idx >= PLANE:
                     t = idx - PLANE
-                    d = damp_vol[t]
+                    d = properties[t] & 15
                     cand = 15 if (sky and val == 15 and not d) else val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 0):
+                    if cand > light[t] and (not (sh_idx or shapes[t]) or not occludes(sh_idx, shapes[t], 0)):
                         light[t] = cand
                         if cand > 1 and not queued[t]:
                             queued[t] = 1
                             append(t)
                 if idx < limit_y:
                     t = idx + PLANE
-                    d = damp_vol[t]
+                    d = properties[t] & 15
                     cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 1):
+                    if cand > light[t] and (not (sh_idx or shapes[t]) or not occludes(sh_idx, shapes[t], 1)):
                         light[t] = cand
                         if cand > 1 and not queued[t]:
                             queued[t] = 1
                             append(t)
-                if z > 0:
-                    t = idx - WIDTH
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 2):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if z < WIDTH - 1:
-                    t = idx + WIDTH
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 3):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if x > 0:
-                    t = idx - 1
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 4):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                if x < WIDTH - 1:
-                    t = idx + 1
-                    d = damp_vol[t]
-                    cand = val - (d if d else 1)
-                    if cand > light[t] and not occludes(sh_idx, shapes[t], 5):
-                        light[t] = cand
-                        if cand > 1 and not queued[t]:
-                            queued[t] = 1
-                            append(t)
-                processed += 1
-                if (processed & 1023) == 0:
-                    await work.pause()
+                t = idx - WIDTH
+                d = properties[t] & 15
+                cand = val - (d if d else 1)
+                if cand > light[t] and (not (sh_idx or shapes[t]) or not occludes(sh_idx, shapes[t], 2)):
+                    light[t] = cand
+                    if cand > 1 and not queued[t]:
+                        queued[t] = 1
+                        append(t)
+                t = idx + WIDTH
+                d = properties[t] & 15
+                cand = val - (d if d else 1)
+                if cand > light[t] and (not (sh_idx or shapes[t]) or not occludes(sh_idx, shapes[t], 3)):
+                    light[t] = cand
+                    if cand > 1 and not queued[t]:
+                        queued[t] = 1
+                        append(t)
+                t = idx - 1
+                d = properties[t] & 15
+                cand = val - (d if d else 1)
+                if cand > light[t] and (not (sh_idx or shapes[t]) or not occludes(sh_idx, shapes[t], 4)):
+                    light[t] = cand
+                    if cand > 1 and not queued[t]:
+                        queued[t] = 1
+                        append(t)
+                t = idx + 1
+                d = properties[t] & 15
+                cand = val - (d if d else 1)
+                if cand > light[t] and (not (sh_idx or shapes[t]) or not occludes(sh_idx, shapes[t], 5)):
+                    light[t] = cand
+                    if cand > 1 and not queued[t]:
+                        queued[t] = 1
+                        append(t)
 
     @staticmethod
     def _packed_layer(volume, first_y):
-        values = bytearray(4096)
-        at = 0
+        # Reverse the row interleaving in _fill_layers for the middle chunk.
+        stripe = array('Q')
         for y in range(first_y, first_y + 16):
-            source = y * PLANE + 16 * WIDTH + 16
-            for _ in range(16):
-                values[at:at + 16] = volume[source:source + 16]
-                source += WIDTH
-                at += 16
+            source = y * PLANE + 16 * WIDTH
+            stripe.frombytes(volume[source:source + 16 * WIDTH])
+        words = array('Q', [0]) * (4096 // 8)
+        words[::2], words[1::2] = stripe[2::6], stripe[3::6]
+        values = words.tobytes()
         if values.count(0) == 4096:
             return None
         if values.count(15) == 4096:
             return FULL_LAYER
-        return bytes(map(_or, values[::2], values[1::2].translate(_SHIFT4)))
+        packed = int.from_bytes(values[::2], 'little') | (int.from_bytes(values[1::2], 'little') << 4)
+        return packed.to_bytes(2048, 'little')
 
     def solve_sync(self, chunks, encoder):
         """Synchronous bit-exact solve for off-thread worker pools."""
+        wire = self.solve_light_sync(chunks, encoder)
+        center = chunks[4]
+        return LitChunk(center.section_data, wire, center.heightmaps)
+
+    def solve_light_sync(self, chunks, encoder):
+        """Solve only light, independent of section payloads and heightmaps."""
         if len(chunks) != 9:
-            raise ValueError('lighting requires a3x3 chunk halo')
+            raise ValueError('lighting requires a 3x3 chunk halo')
         band, uniform = self._band(chunks, encoder.section_count, encoder.has_skylight)
         count = encoder.section_count + 2
         sky = [FULL_LAYER if value else None for value in uniform]
@@ -913,27 +665,24 @@ class LightEngine:
             if cells > self.max_cells:
                 raise MemoryError('lighting work volume exceeds max_cells')
             properties = self._fill_sync(chunks, first, last, encoder.section_count)
-            damp_vol = properties.translate(_DAMP)
             complex_shapes = any(any(value if isinstance(value, bytes) else (value,))
                 for chunk in chunks for value in chunk.patterns[max(0, first - 1):min(encoder.section_count, last)])
             shapes = self._fill_sync(chunks, first, last, encoder.section_count, patterns=True) if complex_shapes else None
-            skylight = None
+            # Finish and release sky before allocating a second light volume.
             if encoder.has_skylight:
                 initial = uniform[last + 1] if last + 1 < count else 15
                 skylight = self._direct_sky_sync(properties, shapes, initial)
-                self._flood_sync(skylight, properties, shapes, sky=True, damp_vol=damp_vol)
-            emission = properties.translate(_EMISSION)
-            blocklight = None
-            if any(emission):
-                blocklight = emission
-                self._flood_sync(blocklight, properties, shapes, damp_vol=damp_vol)
-            for layer in range(first, last + 1):
-                sky[layer] = self._packed_layer(skylight, (layer - first) * 16) if skylight is not None else None
-                block[layer] = self._packed_layer(blocklight, (layer - first) * 16) if blocklight is not None else None
-        center = chunks[4]
+                self._flood_sync(skylight, properties, shapes, sky=True)
+                for layer in range(first, last + 1):
+                    sky[layer] = self._packed_layer(skylight, (layer - first) * 16)
+                del skylight
+            if any(chunk.emission_sections for chunk in chunks):
+                blocklight = properties.translate(_EMISSION)
+                self._flood_sync(blocklight, properties, shapes)
+                for layer in range(first, last + 1):
+                    block[layer] = self._packed_layer(blocklight, (layer - first) * 16)
         shared = band is None and (not encoder.has_skylight or all(value == 15 for value in uniform))
-        wire = encoder.light_data if shared else encode_light(sky, block)
-        return LitChunk(center.section_data, wire, center.heightmaps)
+        return encoder.light_data if shared else encode_light(sky, block)
 
     async def solve(self, chunks, encoder, work):
         """Nine PreparedChunks in z-major order; center is index4."""
@@ -949,26 +698,26 @@ class LightEngine:
             if cells > self.max_cells:
                 raise MemoryError('lighting work volume exceeds max_cells')
             properties = await self._fill(chunks, first, last, encoder.section_count, work)
-            damp_vol = properties.translate(_DAMP)
             await work.pause()
             complex_shapes = any(any(value if isinstance(value, bytes) else (value,))
                 for chunk in chunks for value in chunk.patterns[max(0, first - 1):min(encoder.section_count, last)])
             shapes = await self._fill(chunks, first, last, encoder.section_count, work, patterns=True) if complex_shapes else None
             await work.pause()
-            skylight = None
+            # Finish and release sky before allocating a second light volume.
             if encoder.has_skylight:
                 initial = uniform[last + 1] if last + 1 < count else 15
                 skylight = await self._direct_sky(properties, shapes, initial, work)
-                await self._flood(skylight, properties, shapes, work, sky=True, damp_vol=damp_vol)
-            emission = properties.translate(_EMISSION)
-            blocklight = None
-            if any(emission):
-                blocklight = emission
-                await self._flood(blocklight, properties, shapes, work, damp_vol=damp_vol)
-            for layer in range(first, last + 1):
-                sky[layer] = self._packed_layer(skylight, (layer - first) * 16) if skylight is not None else None
-                block[layer] = self._packed_layer(blocklight, (layer - first) * 16) if blocklight is not None else None
-                await work.pause()
+                await self._flood(skylight, properties, shapes, work, sky=True)
+                for layer in range(first, last + 1):
+                    sky[layer] = self._packed_layer(skylight, (layer - first) * 16)
+                    await work.pause()
+                del skylight
+            if any(chunk.emission_sections for chunk in chunks):
+                blocklight = properties.translate(_EMISSION)
+                await self._flood(blocklight, properties, shapes, work)
+                for layer in range(first, last + 1):
+                    block[layer] = self._packed_layer(blocklight, (layer - first) * 16)
+                    await work.pause()
         center = chunks[4]
         shared = band is None and (not encoder.has_skylight or all(value == 15 for value in uniform))
         wire = encoder.light_data if shared else encode_light(sky, block)

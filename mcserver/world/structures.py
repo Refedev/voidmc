@@ -9,9 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 import math
+import weakref
 
 from ..interaction_data import interaction_data
-from .structure_blocks import StructureBlocks
+from .structure_blocks import StructureBlocks, chunk_population
 from .end_portal import EndPortalSquare
 from .classic_structures import (
     DUNGEON_REGION_CHUNKS,
@@ -776,8 +777,25 @@ def _region_structure(seed: int, sea_level: int, caves: bool, rx: int, rz: int, 
     )
 
 
+@lru_cache(maxsize=32)
+def _weak_column(source):
+    # All callers hold the generator for the duration of a synchronous lookup.
+    # A bound method in the region/chunk LRU keys would retain its sample cache.
+    def column(x, z):
+        return source()._column(x, z)
+    return column
+
+
+def _column_reader(gen):
+    try:
+        source = weakref.ref(gen)
+    except TypeError:  # Custom slotted terrain providers without weak reference support.
+        return gen._column
+    return _weak_column(source)
+
+
 def _get(gen, rx: int, rz: int) -> StructureInfo | None:
-    return _region_structure(gen.seed, gen.sea_level, bool(gen.caves), rx, rz, gen._column)
+    return _region_structure(gen.seed, gen.sea_level, bool(gen.caves), rx, rz, _column_reader(gen))
 
 
 # ---------------------------------------------------------------------
@@ -957,11 +975,11 @@ def _add_strongholds(hits, seed, x0, z0, x1, z1):
 
 
 def _get_ocean(gen, rx: int, rz: int) -> StructureInfo | None:
-    return ocean_structure(gen.seed, gen.sea_level, rx, rz, gen._column)
+    return ocean_structure(gen.seed, gen.sea_level, rx, rz, _column_reader(gen))
 
 
 def _get_dungeon(gen, rx: int, rz: int) -> StructureInfo | None:
-    return dungeon_structure(gen.seed, gen.sea_level, rx, rz, gen._column)
+    return dungeon_structure(gen.seed, gen.sea_level, rx, rz, _column_reader(gen))
 
 
 @lru_cache(maxsize=256)
@@ -990,7 +1008,7 @@ def _chunk_structures_cached(
 def _structures_for_chunk(gen, cx: int, cz: int) -> tuple[StructureInfo, ...]:
     if not getattr(gen, "structures", False):
         return ()
-    return _chunk_structures_cached(gen.seed, gen.sea_level, getattr(gen, "caves", False), cx, cz, gen._column)
+    return _chunk_structures_cached(gen.seed, gen.sea_level, getattr(gen, "caves", False), cx, cz, _column_reader(gen))
 
 
 def block_at(gen, x: int, y: int, z: int) -> int | None:
@@ -1009,6 +1027,10 @@ def decorate_chunk(gen, chunk, cx: int, cz: int) -> None:
     """Stamp any deterministic structure intersecting chunk `(cx, cz)`."""
     for entry in _structures_for_chunk(gen, cx, cz):
         entry.blocks.stamp(chunk, cx, cz)
+
+
+def population_in_chunk(gen, cx: int, cz: int):
+    return chunk_population(_structures_for_chunk(gen, cx, cz), cx, cz)
 
 
 def spawns_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str, str | None], ...]:

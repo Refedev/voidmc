@@ -53,6 +53,46 @@ class EntityStoreTests(unittest.IsolatedAsyncioTestCase):
         player=handler.player;handler.instance.players.add(player);self.players.append(player)
         await self.server.events.emit(PlayerJoinEvent(player));return player
     def create(self,pos=(2.5,64.,.5),kind='zombie',**kwargs):return self.module.create(self.world,kind,pos,**kwargs)
+
+    async def test_body_lookup_checks_neighbour_cells_and_live_dimensions_only(self):
+        from mcserver.world.item_physics import ItemPhysics
+        from mcserver.modules.entities import baby_entity_types, _max_body_radius
+        self.assertLessEqual(max(b.width for b, _ in baby_entity_types().values()), 2 * _max_body_radius())
+        dragon = self.create((-23., 64., 16.5), 'ender_dragon')
+        body = (-15.9, 64., 15.2, -15.1, 65., 15.8)
+        self.assertTrue(self.module._intersects_body(self.world, body))
+        self.assertFalse(self.module._intersects_body(self.other, body))
+        await self.module.move(dragon, (1000., 64., 1000.))
+        self.assertFalse(self.module._intersects_body(self.world, body))
+        pig = self.create((-16.1, 64., 15.5), 'pig', baby=True)
+        for baby in (True, False):
+            if not baby:
+                await self.module.set_baby(pig, False)
+            x, y, z = pig.position
+            r = pig.width / 2
+            bounds = (x-r, y, z-r, x+r, y+pig.height, z+r)
+            for delta in (-1e-6, -1e-10, 0., 1e-6):
+                probe = (x+r+delta, y, z, x+2., y+1., z+1.)
+                self.assertEqual(self.module._intersects_body(self.world, probe),
+                                 ItemPhysics.overlaps(probe, bounds))
+            self.assertFalse(self.module._intersects_body(self.world, (x,y+pig.height,z,x+1,y+3,z+1)))
+        await self.module.damage(pig, 100.)
+        self.assertTrue(pig.dead)
+        self.assertFalse(self.module._intersects_body(self.world, bounds))
+
+    async def test_body_lookup_does_not_visit_distant_entities(self):
+        class DistantCell(set):
+            def __iter__(self):
+                raise AssertionError("distant cell scanned")
+        class LocalOnly(dict):
+            def values(self):
+                raise AssertionError("all entities scanned")
+        distant = self.create((128., 64., 128.))
+        cell = self.module._cell(distant)
+        with patch.dict(self.module._cells, {cell: DistantCell({distant.entity_id})}), \
+             patch.object(self.module, '_entities', LocalOnly(self.module._entities)):
+            self.assertFalse(self.module._intersects_body(self.world, (0., 64., 0., 1., 65., 1.)))
+
     async def test_target_registry_only_contains_exact_living_types(self):
         types=living_entity_types();self.assertEqual(len(types),91)
         data=json.loads((Path(__file__).parents[1]/'mcserver/data/living_entities.json').read_text())

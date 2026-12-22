@@ -1624,10 +1624,9 @@ class MechanismsModule:
         if mob_reg is None or not mob_reg._active or self._has_campfire_below(world, pos):
             return
         bx, by, bz = pos
-        for mob in tuple(self.entities.entities):
-            if mob.instance is world and not mob.dead and mob.kind.name == "bee":
-                if math.dist(mob.position, (bx + 0.5, by + 0.5, bz + 0.5)) <= 16.0:
-                    mob_reg.provoke(mob, player)
+        center = (bx + 0.5, by + 0.5, bz + 0.5)
+        for mob in self.entities._nearby_species(world, center, 16.0, "bee"):
+            mob_reg.provoke(mob, player)
 
     # ------------------------------------------------------------------ Container Screens
     def _live(self, player) -> bool:

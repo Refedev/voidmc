@@ -8,8 +8,88 @@ from types import SimpleNamespace
 from mcserver import ChunkBlocks, LandscapeGenerator, PlatformGenerator, Server
 from mcserver.modules.lighting import LightingModule
 from mcserver.world.blocks import BlockSection
+from mcserver.world.lighting import LightEngine, PLANE, WIDTH
 from light_helpers import heightmaps, level, light_layers
 from test_lighting_data import state
+
+
+class LightPropagationTests(unittest.TestCase):
+    @staticmethod
+    def reference(data, properties, shapes, sky):
+        # Scalar relaxation over the entire halo, including its outer faces.
+        # Introduce sky at the top only. Do not use the solver's direct pass,
+        # seed masks, distance pruning or packed buffers.
+        light = bytearray(value >> 4 if not sky else 0 for value in properties)
+        if sky:
+            for i in range(len(light) - PLANE, len(light)):
+                if not data.occludes(0, shapes[i], 0):
+                    light[i] = 15 - (properties[i] & 15)
+        pending = deque(i for i, value in enumerate(light) if value > 1)
+        while pending:
+            i = pending.popleft()
+            y, column = divmod(i, PLANE)
+            z, x = divmod(column, WIDTH)
+            for direction, (dx, dy, dz) in enumerate(((0,-1,0), (0,1,0), (0,0,-1),
+                                                        (0,0,1), (-1,0,0), (1,0,0))):
+                if not (0 <= x + dx < WIDTH and 0 <= z + dz < WIDTH):
+                    continue
+                j = (y + dy) * PLANE + (z + dz) * WIDTH + x + dx
+                if not 0 <= j < len(light):
+                    continue
+                damp = properties[j] & 15
+                value = light[i] - (damp or 1)
+                if sky and dy == -1 and light[i] == 15 and not damp:
+                    value = 15
+                if value > light[j] and not data.occludes(shapes[i], shapes[j], direction):
+                    light[j] = value
+                    if value > 1:
+                        pending.append(j)
+        return light
+
+    def test_center_matches_full_halo_with_dense_sources_and_blocked_sky(self):
+        from mcserver.world.light_data import light_data
+        data = light_data()
+        engine = LightEngine(data)
+        rng = random.Random(775)
+        size = PLANE * 5
+        for shaped in (False, True):
+            shapes = bytearray(size)
+            if shaped:
+                patterns = len(data.patterns) // 6
+                for i in range(1, size, 5):
+                    shapes[i] = rng.randrange(patterns)
+            properties = bytearray(rng.choice((0, 0, 0, 1, 2, 15, 0xf0, 0x70)) for _ in range(size))
+            for sky in (False, True):
+                with self.subTest(shaped=shaped, sky=sky):
+                    expected = self.reference(data, properties, shapes, sky)
+                    faces = shapes if shaped else None
+                    actual = (engine._direct_sky_sync(properties, faces, 15) if sky
+                              else bytearray(value >> 4 for value in properties))
+                    engine._flood_sync(actual, properties, faces, sky=sky)
+                    for y in range(5):
+                        for z in range(16, 32):
+                            start = y * PLANE + z * WIDTH + 16
+                            self.assertEqual(actual[start:start + 16], expected[start:start + 16])
+
+    def test_dense_emission_seeds_only_the_exposed_faces(self):
+        # An enclosed lava volume cannot light an adjacent cell more brightly.
+        sources = bytearray([15]) * (3 * PLANE)
+        _, queue = LightEngine._seed_queue(sources, bytearray(len(sources)), False)
+        self.assertFalse(queue)
+        middle = PLANE + 23 * WIDTH + 23
+        sources[middle] = 0
+        _, queue = LightEngine._seed_queue(sources, bytearray(len(sources)), False)
+        self.assertCountEqual(queue, [middle + d for d in (-1, 1, -WIDTH, WIDTH, -PLANE, PLANE)])
+
+    def test_only_light_that_can_reach_the_center_crosses_the_halo(self):
+        from mcserver.world.light_data import light_data
+        engine = LightEngine(light_data())
+        for dx, dz, expected in ((-14, 0, 1), (-15, 0, 0), (-8, -6, 1), (-8, -7, 0)):
+            center = 16 * WIDTH + 16
+            light = bytearray(PLANE)
+            light[center + dx + dz * WIDTH] = 15
+            engine._flood_sync(light, bytearray(PLANE), None)
+            self.assertEqual(light[center], expected)
 
 
 class LightEngineTests(unittest.IsolatedAsyncioTestCase):

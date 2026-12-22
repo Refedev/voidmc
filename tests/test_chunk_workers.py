@@ -91,6 +91,10 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         await world.chunks_async([(2, 0), (2, 1)])
         self.assertEqual(lighting.prepared.misses, 20)
         self.assertEqual(lighting.prepared.hits, 8)
+        for pos, packet in zip(coords, packets, strict=True):
+            center = lighting.prepared.get((world, *pos))
+            self.assertIs(packet.section_data, center.section_data)
+            self.assertIs(packet.heightmaps, center.heightmaps)
         reference = await server.workers.build_lit_chunks(generator_spec(world), coords)
         expected = {(x, z): (sections, light, heights) for x, z, sections, light, heights in reference}
         self.assertEqual([(p.section_data, p.light_data, p.heightmaps) for p in packets],

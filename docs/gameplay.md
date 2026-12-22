@@ -12,6 +12,7 @@ Bu rehberdeki örnekler `server` ve `instance` nesnelerinin hazır olduğunu var
 | Hayatta kalma | [Sağlık ve ölüm](#sağlık-ölüm-yeniden-doğma-ve-yakın-dövüş) · [Uyku](#yatak-uyku-ve-doğma-noktası) · [Çapa](#yeniden-doğma-çapası) · [Balıkçılık](#balık-avlama) |
 | Mekanizmalar | [Redstone](#temel-redstone) · [Piston](#piston) · [Huni](#huni) · [TNT](#tnt) |
 | Canlılar | [Çiftlik hayvanları](#doğal-çiftlik-hayvanları) · [Arılar](#arılar-ve-bal-hasadı) · [Düşmanlar](#doğal-düşman-doğması-ışık-sorgusu-ve-dünya-saati) · [Savaş](#ateş-savunma-ve-saldırı) |
+| Doğal yaşam | [Yapılar ve spawner’lar](#yapı-canlıları-ve-spawnerlar) · [Kaplumbağalar](#kaplumbağalar-ve-yavrular) · [Canlıların değiştirdiği bloklar](#canlıların-değiştirdiği-bloklar) |
 | Yolculuk | [Nether](#dünyalar-arası-geçiş-ve-nether-portalı) · [Ender Gözü](#ender-gözü) · [End portalı](#end-portalı) · [Geçitler](#end-geçitleri) · [Araçlar](#tekne-sal-ve-vagonlar) |
 
 ## Creative oynanış ve hızlı dünya
@@ -1099,6 +1100,52 @@ Yetişkin için nominal her 0,1 saniyelik fırsatta 1/500, yavru için 1/25 baş
 
 Bu bileşen koyunların çim bulduğunda otlama kararını verir. Gezinme, yeme yönelme ve mantar ineği özel dönüşümleri açık işlerdir. Gerçek GUI doğrulaması açıktır.
 
+## Yapı canlıları ve spawner’lar
+
+`VillagePopulationModule` istemcinin onayladığı chunk içindeki sandıkları,
+spawner’ları ve başlangıç canlılarını birlikte bulur. Sandık ya da başlangıç
+canlısı olmayan chunk’lar tek seferlik içerik geçmişinde yer kaplamaz.
+Varsayılan sınır 4.096 içerikli chunk’tır. Geçmişten düşen eski bir yapıda
+başlangıç canlıları yeniden oluşabilir. Bu geçmiş diske yazılmaz.
+
+Zindan ve kale spawner’ları ayrı bir bütçe kullanır. Varsayılan sınır 256'dır.
+Spawner’ın chunk’ını onaylamış, seyirci olmayan bir oyuncu 16 blok yakına
+geldiğinde görev başlar. Görev 12 saniyede bir uygun spawner’ları kontrol eder.
+İki oyuncu aynı spawner’ı görürse tek deneme grubu çalışır. Spawner, 12 blok
+yarıçap içinde kendi türündeki canlı sayısını altının üzerine çıkarmaz.
+Doğacak canlının gövdesi bloklarla veya başka bir canlıyla çakışıyorsa o konum atlanır.
+
+`WildlifeSpawningModule` seyirci uçuşunda doğal sürü ve arı yuvası taramasını
+atlar. Balık, kalamar/yunus ve yeraltı su canlılarının kotaları ayrı tutulur.
+Otomatik çalışma açıkken son oyuncu dünyadan ayrıldığında modül kendi geçici
+canlılarını kaldırır. Kalıcı kara hayvanları ve uygulamanın ayrıca oluşturduğu
+canlılar korunur.
+
+Doğal doğma denemelerinde balıklar, kalamarlar, yarasalar ve tüccarın lamaları
+da gövdelerine yetecek yer arar. Aynı sürüdeki ilk canlı bir konuma yerleşirse
+sonrakiler o alanı boş saymaz. Su içinde doğabilen bir canlı için de katı
+blokların çarpışma şekilleri geçerlidir. Uygulamanın doğrudan kullandığı
+`LivingEntitiesModule.create()` konumu geliştiriciye bırakır.
+
+## Kaplumbağalar ve yavrular
+
+`WildlifeBehaviorsModule` açıkken birbirine en fazla sekiz blok uzaklıktaki
+iki yetişkin kaplumbağayı deniz otuyla besleyin. Yumurta taşıyan kaplumbağa
+yakınında üstü boş bir kum bloğu arar. Kum yoksa veya blok değişikliği için
+yer kalmamışsa yumurtayı taşımaya devam eder. Deniz otuyla tekrar etkileşim
+kurarak yeni bir deneme başlatabilirsiniz. Bu işlem ek yem tüketmez.
+
+Yumurta bloğu 1–4 yavru içerir. Modül 30 saniyelik aralıklarla iki çatlama
+aşamasını ve ardından çıkışı işler. Chunk’ı onaylamış oyuncu yoksa zamanı
+gelen aşama ilk onayı bekler. Yeterli canlı kapasitesi veya çakışmayan alan
+yoksa yumurta yerinde kalır. Yavrular birlikte çıktığında büyüme takibini
+isteğe bağlı `EntityAgeModule` üstlenir.
+
+Kurbağaların avlanması, sniffer’ların kazması ve zayıf gen taşıyan yavru
+pandaların hapşırması da onaylı görüşe bağlıdır. Bu işler görüş dışında
+zamanlayıcı çalıştırmaz. Bekleyen kayıtlar modülün 512 işlik ortak sınırına
+dahildir. Sınır dolduğunda yeni isteğe bağlı davranışlar planlanamayabilir.
+
 ## Doğal çiftlik hayvanları
 
 Landscape demo ve survival örneğinde uygun yerlerde koyun, domuz, inek ve tavuk sürüleri doğar. Mantar ineği, mantar adası biyomu ve miselyum bulunan uygulama dünyalarında doğabilir. 26.1 biyom ağırlıkları seçilecek türü belirler. Örneğin bir deneme at seçtiğinde bu uygulama at doğurana kadar o deneme boş geçer. Çim ve miselyum, türün gövde boşluğu ve 9 veya daha yüksek ham ışık kontrol edilir. Ham ışık kullanımı, açık gökyüzünde gece doğal hayvan doğmasına da izin verir.
@@ -1130,6 +1177,28 @@ Oyuncu hasadında yere düşecek ürünler `ItemDropEvent` üzerinden hazırlan�
 Yakındaki arıların tepki vermesi için canlı ve davranış modülleri gerekir.
 Kamp ateşinin dumanı kontrol edilirken ilk beş blok taranır. Duman yolunu
 bir blok keserse hemen altındaki yanan kamp ateşi de hesaba katılır.
+
+`MobAbilitiesModule` ile arı, nektarı bıraktığında bal seviyesi bir artar.
+Kovan doluysa veya dünya düzenleme sınırına ulaşıldıysa nektar arıda kalır.
+Seviye değişikliği, kovanın bulunduğu chunk’ı yüklemiş oyunculara iletilir.
+Arı çiçek ve kovan ararken altı saniyede en fazla 16 konum örnekler. Yakında
+oyuncu yokken arama durur.
+
+`MobRegistryModule` ve canlı yetenekleri birlikte kurulduğunda arı yalnızca
+bir kez sokabilir. Zehir için efekt modülü gerekir. Sokma sonrasında 50–60
+saniye içinde ölümcül hasar uygulanır. `EntityDamageEvent` üzerinden bu hasar
+iptal edilirse aynı olay tekrar tekrar tetiklenmez.
+
+## Canlıların değiştirdiği bloklar
+
+Enderman, `mob_griefing` kapalıyken blok alamaz. Breeze’in rüzgâr saldırısı
+tek işlemde en fazla 64 bloğu değiştirir. Kapıların iki yarısı birlikte
+işlenir. Su içeren tuzak kapılarında sıvı bilgisi korunur.
+
+Bu değişiklikler ve arıların bal bırakması `BlocksChangedEvent` üretir.
+Bir dinleyici olay sırasında bloğu değiştirirse eski durum oyunculara
+yeniden gönderilmez. [Davranış testleri](../tests/test_mob_abilities.py)
+ve [iki istemcili kovan testi](../tests/test_hive_harvest.py) bu akışı sınar.
 
 ## Piglin ile takas
 

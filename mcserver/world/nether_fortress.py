@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from ..interaction_data import interaction_data
-from .structure_blocks import StructureBlocks
+from .structure_blocks import StructureBlocks, chunk_population
 
 REGION_CHUNKS = 16  # 256x256 blocks per region
 REGION_BLOCKS = REGION_CHUNKS * 16
@@ -234,6 +234,16 @@ def decorate_chunk(gen, chunk, cx: int, cz: int) -> None:
     if entry is None:
         return
     entry.blocks.stamp(chunk, cx, cz)
+
+
+def population_in_chunk(gen, cx: int, cz: int):
+    entry = _get(gen, cx // REGION_CHUNKS, cz // REGION_CHUNKS)
+    if entry is None:
+        return (), (), ()
+    x0, _, z0, x1, _, z1 = entry.bbox
+    if not (x0 // 16 <= cx <= x1 // 16 and z0 // 16 <= cz <= z1 // 16):
+        return (), (), ()
+    return chunk_population((entry,), cx, cz)
 
 
 def spawns_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str, str | None], ...]:

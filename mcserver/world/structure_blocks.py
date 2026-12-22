@@ -4,6 +4,19 @@ from bisect import bisect_left
 from collections.abc import Mapping
 
 
+def chunk_population(entries, cx, cz):
+    """Filter all three population tables after a single structure lookup."""
+    if not entries:
+        return (), (), ()
+    chests, spawners, spawns = [], [], []
+    for entry in entries:
+        for rows, out in ((entry.chests, chests), (entry.spawners, spawners), (entry.spawns, spawns)):
+            for row in rows:
+                if row[0] // 16 == cx and row[2] // 16 == cz:
+                    out.append(row)
+    return tuple(chests), tuple(spawners), tuple(spawns)
+
+
 class StructureBlocks(Mapping):
     """Immutable after construction. Preserve write order within each palette."""
     __slots__ = ("_chunks", "_count")

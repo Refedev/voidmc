@@ -2,6 +2,14 @@
 
 [VoidMC](README.md) · [Sürüm politikası](RELEASE_POLICY.md) · [Bilinen eksikler](GAMEPLAY_ROADMAP.md)
 
+## Henüz yayımlanmayan değişiklikler
+
+- Hızlı uçuşta istemci onayı beklenirken sıradaki küçük chunk grubu hazırlanıyor. Işık hesabı daha az geçici bellek kullanıyor. [Uçuş ve ışık ölçümleri](BENCHMARK.md#seyirci-uçuşu)
+- Yapı önbellekleri artık kullanılmayan arazi üreticilerini bellekte tutmuyor. Boş chunk’lar karakol ve köylerin başlangıç kayıtlarını silmiyor.
+- Spawner’lar yalnızca yakındaki uygun oyuncular için çalışıyor. Canlıların doğma alanı komşu chunk’lar da hesaba katılarak kontrol ediliyor. Su canlıları türlerine uygun kotayı kullanıyor.
+- Kaplumbağa yumurtaları yavruların tamamı için yer açılana kadar korunuyor. Kurbağa, sniffer ve yavru panda davranışları görüş dışında bekliyor.
+- Arıların bal bırakması ve sokması, Enderman’ın blok taşıması ve Breeze’in blok etkileşimleri düzeltildi. [Oynanış ayrıntıları](docs/gameplay.md#canlıların-değiştirdiği-bloklar)
+
 ## 0.11.0 — 2026-12-20
 
 ### Dünya ve bağlantı

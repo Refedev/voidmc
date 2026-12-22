@@ -74,18 +74,30 @@ async def run(args):
     coverage = []
     pending = []
     radius = min(args.radius, 16)
+    duplicates = 0
+    settled = None
+
+    def target_at(tick):
+        along = args.speed * tick / 20
+        half = args.speed * args.seconds / 2
+        if tick > args.seconds * 10:
+            if args.route == "return":
+                return x + 2 * half - along, z
+            if args.route == "corner":
+                return x + half, z + along - half
+        return x + along, z
 
     async def move():
         for tick in range(1, args.seconds * 20 + 1):
             await asyncio.sleep(max(0, start + (tick - 1) / 20 - now()))
-            target = x + args.speed * tick / 20
-            cx, cz = math.floor(target) >> 4, math.floor(z) >> 4
+            tx, tz = target_at(tick)
+            cx, cz = math.floor(tx) >> 4, math.floor(tz) >> 4
             samples.append((cx, cz) in delivered)
             nearby.append(all((cx + dx, cz + dz) in delivered
                               for dx in (-1, 0, 1) for dz in (-1, 0, 1)))
             coverage.append(sum(abs(px - cx) <= radius and abs(pz - cz) <= radius
                                 for px, pz in delivered) / (2 * radius + 1)**2)
-            await client.send(SetPlayerPosition.ID, struct.pack(">dddB", target, y, z, 0))
+            await client.send(SetPlayerPosition.ID, struct.pack(">dddB", tx, y, tz, 0))
 
     moving = None
     watcher = asyncio.create_task(monitor())
@@ -95,8 +107,18 @@ async def run(args):
     try:
         with patch.object(Connection, "send_packets", send), patch.object(PlayHandler, "_notify_view", notify):
             await client.configure("Flight", view_distance=16)
-            while now() < (login + 60 if moving is None else start + args.seconds):
-                remaining = (login + 60 if moving is None else start + args.seconds) - now()
+            while True:
+                remaining = (login + 60 if moving is None else start + args.seconds + args.settle) - now()
+                if remaining <= 0:
+                    break
+                if args.settle and moving is not None and moving.done() and not pending:
+                    tx, tz = target_at(args.seconds * 20)
+                    cx, cz = math.floor(tx) >> 4, math.floor(tz) >> 4
+                    if (len(delivered) == (2 * radius + 1)**2
+                            and all(abs(px - cx) <= radius and abs(pz - cz) <= radius
+                                    for px, pz in delivered)):
+                        settled = max(0., now() - start - args.seconds)
+                        break
                 try:
                     packet, reader = await asyncio.wait_for(client.recv(), min(10, remaining))
                 except TimeoutError:
@@ -114,7 +136,10 @@ async def run(args):
                 elif name == "keep_alive":
                     await client.send(KeepAliveResponse.ID, reader.read_rest())
                 elif name == "map_chunk":
-                    pending.append((reader.read_int(), reader.read_int()))
+                    pos = reader.read_int(), reader.read_int()
+                    if pos in delivered or pos in pending:
+                        duplicates += 1
+                    pending.append(pos)
                 elif name == "unload_chunk":
                     cz, cx = reader.read_int(), reader.read_int()
                     delivered.discard((cx, cz))
@@ -133,7 +158,7 @@ async def run(args):
                             await client.send(PlayerLoaded.ID)
                             start = now()
                             moving = asyncio.create_task(move())
-                    else:
+                    elif not args.settle or now() - start <= args.seconds:
                         count += n
                         arrivals.append(now() - start)
                 elif name == "kick_disconnect":
@@ -141,11 +166,17 @@ async def run(args):
                     break
     finally:
         elapsed = now() - start
+        if moving is not None and args.settle:
+            elapsed = min(elapsed, args.seconds)
         player = next(iter(runtime.lobby.players), None)
         if moving is not None and moving.done() and not moving.cancelled() and moving.exception():
             error = type(moving.exception()).__name__
         if player is None and error is None:
             error = "session ended"
+        if error is None and args.settle and settled is None:
+            error = "final view incomplete"
+        if error is None and duplicates:
+            error = "duplicate chunk before unload"
         def ms(seconds):
             return round(1000 * seconds, 2)
         print(json.dumps(dict(mode=args.mode, speed=args.speed, radius=args.radius, ack_ms=args.ack_ms,
@@ -159,7 +190,9 @@ async def run(args):
             mean_frame_write_ms=ms(sum(sends)/max(1,len(sends))),
             mean_ack_flush_ms=ms(sum(ack)/max(1,len(ack))),
             max_view_ms=ms(max(views, default=0)), max_loop_delay_ms=ms(max(stalls, default=0)),
-            distance=round(player.position[0]-x, 2) if player and moving else None, error=error)), flush=True)
+            route=args.route, duplicates=duplicates, settled_ms=None if settled is None else ms(settled),
+            distance=round(math.hypot(player.position[0]-x, player.position[2]-z), 2)
+            if player and moving else None, error=error)), flush=True)
         tasks = [watcher] + ([moving] if moving else [])
         for task in tasks:
             task.cancel()
@@ -173,10 +206,14 @@ async def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--route", choices=("straight", "corner", "return"), default="straight",
+                        help="fly straight or turn 90 or 180 degrees halfway through")
+    parser.add_argument("--settle", type=int, default=0,
+                        help="wait up to this many extra seconds for the complete destination view")
     for key, default in dict(seconds=10, radius=8, batch=16, workers=2, speed=64,
                              mode=3, warm=16, ack_ms=0).items():
         parser.add_argument("--" + key.replace("_", "-"), type=int, default=default)
     args = parser.parse_args()
-    if args.seconds < 1 or not 1 <= args.warm <= (2 * min(16, args.radius) + 1)**2 or args.ack_ms < 0:
+    if args.seconds < 1 or not 1 <= args.warm <= (2 * min(16, args.radius) + 1)**2 or args.ack_ms < 0 or args.settle < 0:
         parser.error("invalid duration, initial chunk count or ACK delay")
     raise SystemExit(asyncio.run(run(args)))
