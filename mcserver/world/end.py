@@ -17,10 +17,11 @@ _NEIGHBORS = (_BELOW,((0,1,0),'up'),((1,0,0),'east'),((-1,0,0),'west'),
 _BRANCHES = ((1,0),(-1,0),(0,1),(0,-1))
 
 
-@lru_cache(maxsize=1)
-def _material_data():
+@lru_cache(maxsize=2)
+def _material_data(bedrock_caps=False):
     blocks = interaction_data().by_name
-    base = tuple(blocks[name].default for name in ('air','end_stone','obsidian','end_rod','chorus_flower'))
+    cap = 'bedrock' if bedrock_caps else 'end_rod'
+    base = tuple(blocks[name].default for name in ('air','end_stone','obsidian',cap,'chorus_flower'))
     stem = blocks['chorus_plant']
     palette = base+tuple(range(stem.minimum,stem.maximum+1))
     return palette,{state:index for index,state in enumerate(palette)}
@@ -43,14 +44,15 @@ class EndGenerator:
     """Horizontal profiles, a walkable landing shore and sparse outer islands."""
     is_flat = False
     sea_level = 0
-    __slots__ = ('_seed','_gateway_seed','_palette','_codes','_shore_height','_spires')
+    __slots__ = ('_seed','_gateway_seed','_palette','_codes','_shore_height','_spires','_bedrock_caps')
 
-    def __init__(self,seed=42):
+    def __init__(self,seed=42,*,bedrock_caps=False):
         if type(seed) is not int:
             raise ValueError('seed must be an integer')
         self._seed = seed&0xffffffff
         self._gateway_seed = seed&0xffffffffffff  # Java Random uses 48 bits, terrain uses 32.
-        self._palette,self._codes = _material_data()
+        self._bedrock_caps = bool(bedrock_caps)
+        self._palette,self._codes = _material_data(self._bedrock_caps)
         self._shore_height = self._column(64,0)[1]
         rows = []
         for x,z in _SPIRES:
@@ -63,6 +65,10 @@ class EndGenerator:
     @property
     def seed(self):
         return self._seed
+
+    @property
+    def bedrock_caps(self):
+        return self._bedrock_caps
 
     @staticmethod
     def _validate(encoder):

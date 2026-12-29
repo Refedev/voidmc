@@ -7,6 +7,7 @@ from mcserver import (BlockInteractEvent, CommandEvent, PlatformGenerator, Playe
                       PlayerWorldChangedEvent, PlayerWorldResetEvent, Server, ServerConfig)
 from mcserver.modules.creative import CreativeModule
 from mcserver.modules.effects import StatusEffectsModule
+from mcserver.modules.entities import LivingEntitiesModule
 from mcserver.modules.gamerules import GameRulesModule
 from mcserver.modules.items import ItemEntitiesModule
 from mcserver.modules.nether_portals import NetherPortalModule, PORTAL_RULES
@@ -135,10 +136,12 @@ class PortalNetworkTests(unittest.IsolatedAsyncioTestCase):
         self.visibility = PlayerVisibilityModule(equipment=self.inventory.equipment, health=self.vitals.status,
                                                  extra_packets=self.effects.packets)
         self.sleep = SleepModule(self.inventory, self.vitals, visibility=self.visibility, auto_tick=False)
-        self.portals = NetherPortalModule(self.world, self.nether, auto_tick=False, clock=self.clock)
+        self.entities = LivingEntitiesModule(auto_tick=False, clock=self.clock)
+        self.portals = NetherPortalModule(self.world, self.nether, entities=self.entities,
+                                          auto_tick=False, clock=self.clock)
         self.rules = GameRulesModule(extra_rules=PORTAL_RULES)
         for module in (self.vitals, self.inventory, items, creative, survival, self.effects,
-                       self.visibility, self.sleep, self.portals, self.rules):
+                       self.visibility, self.sleep, self.entities, self.portals, self.rules):
             self.server.install(module)
         self.changed = []
         self.resets = []
@@ -214,6 +217,30 @@ class PortalNetworkTests(unittest.IsolatedAsyncioTestCase):
     async def light(self, world, frame):
         outline(world, self.portals.geometry, frame)
         self.assertEqual(await self.portals.activate(world, frame.base), frame)
+
+    async def test_living_transfer_waits_for_target_chunk_ack_and_removes_old_body(self):
+        await self.light(self.world, PortalFrame((8, 65, 0), 'x', 2, 3))
+        await self.light(self.nether, PortalFrame((1, 65, 0), 'z', 2, 3))
+        local = await self.client()
+        remote = await self.client('NetherPeer', load=False)
+        await self.next_batch(remote)
+        pig = await self.entities.spawn(self.world, 'pig', (9., 65., .5), baby=True)
+        await local.barrier()
+        self.assertTrue(self.entities.visible_to(self.player(local), pig))
+        start = len(local.packets)
+        await self.portals.tick()
+        self.assertIs(pig.instance, self.nether)
+        await local.barrier()
+        removes = [PacketReader(b) for n,b in local.packets[start:] if n=='entity_destroy']
+        self.assertEqual([(r.read_varint(),r.read_varint()) for r in removes], [(1,pig.entity_id)])
+        await remote.barrier()
+        self.assertFalse(self.entities.visible_to(self.player(remote), pig))
+        self.assertFalse(any(n=='spawn_entity' for n,_ in remote.packets))
+        await remote.ack()
+        spawn = parse_spawn(await remote.until('spawn_entity'))
+        self.assertEqual((spawn['uuid'],spawn['id'],spawn['position']), (pig.uuid,pig.entity_id,pig.position))
+        self.assertFalse(self.changed)
+        self.assertFalse(self.resets)
 
     async def test_login_advertises_logical_world_keys_and_live_transfer_preserves_state(self):
         client = await self.client()

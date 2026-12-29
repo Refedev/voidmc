@@ -71,6 +71,43 @@ sayımı ve ağ aktarımı kapsam dışıdır. Yakın hücrelerdeki canlı yoğu
 değiştirebilir. İki dünyaya dağıtılmış 133 canlıyla yapılan ayrı bir kontrolde
 5.000 rastgele sorgu, tüm canlıları tarayan yöntemle aynı sonucu verdi.
 
+## Ateş topu çarpışmaları
+
+```bash
+python -m tools.benchmark_fireballs
+```
+
+CPython 3.15.2 üzerinde 64 ateş topu ve 1.000 canlıyla üç ısınma adımının
+ardından 20 simülasyon adımının medyanı ölçüldü. Her atış bir adımda
+0,1 blok ilerledi. Ölçüm uçuş yolu boyunca blok ve canlı kontrolünü kapsar.
+
+| Canlıların konumu | 64 atış için bir adım |
+| --- | ---: |
+| Yatayda en az 197 blok uzakta | 0,42 ms |
+| Atışların 8 blok altında | 2,75 ms |
+| Aynı yükseklikte, atış yolunun yanında | 5,81 ms |
+
+İlk senaryoda tüm canlıları tarayan eski kod 20,30 ms sürüyordu.
+Yalnızca adım sonunu kontrol eden ara sürümde 0,14 ve 0,23 ms ölçüldü
+ancak hızlı atışlar duvarları geçebiliyordu. Bu deneylerde istemci,
+ağ trafiği veya isabet yok. Gerçek bir çatışmada hasar ve patlama
+hesapları da süreyi etkiler.
+
+### Kartopu uçuşu
+
+Aynı komut, 1.000 uzaktaki canlı ve başlangıç hızı 1,5 blok/adım olan
+16 kartopuyla ayrı bir ölçüm yapar. Aynı çalışma ağacında yalnızca
+`ThrowablesModule` değiştirilerek üç karşılaştırma yapıldı. Her koşunun
+ilk üç adımı dışarıda bırakıldı.
+
+| 20 adımın medyanı | 1. koşu | 2. koşu | 3. koşu |
+| --- | ---: | ---: | ---: |
+| `4cb93ff` sürümündeki atış kodu | 18,59 ms | 14,70 ms | 18,21 ms |
+| Chunk indeksini ve uçuş yolunu kullanan kod | 0,30 ms | 0,28 ms | 0,13 ms |
+
+Kartopları üç denemede de ölçüm boyunca havada kaldı. Sonuçlar yalnızca
+bu yerel simülasyonun süresini gösterir. İstemci ve ağ trafiği dahil değildir.
+
 ## Seyirci uçuşu
 
 ```bash
@@ -335,6 +372,45 @@ python -m tools.benchmark_vehicle_idle --count 100 --seconds 10
 ```
 
 50 tekne ve 50 vagon park halindeyken 10,007 saniyede **0 hareket adımı** çalıştı. Süreç CPU sayacı 0,015625 saniye ilerledi. Ölçüm oyuncu, ağ ve arazi üretimi yükü içermiyor. [Deney koşulları](docs/history/benchmarks.md#16-aralık-2026--park-edilmiş-araçlar) sayaç çözünürlüğünü ve elle güncelleme karşılaştırmasını içerir.
+
+### Hareketli vagonlar
+
+```bash
+python -m tools.benchmark_vehicle_idle --count 100 --seconds 2 --moving
+```
+
+`--moving` seçeneği boşta ölçümünün ardından 20 paralel düz rayda toplam 100 vagonu hareket ettirir. Python 3.15.2 ile art arda üç kez 10 adım ölçüldü. Her grupta 100 vagonu birlikte güncellemenin adım başına ortalama süresi sırasıyla **4,726 ms**, **4,452 ms** ve **4,525 ms** oldu. Bu süreler yalnızca araç güncellemesini kapsar. Ağ trafiği, yolcular, dünya oluşturma ve diğer modüller ölçüme dahil değildir.
+
+### Canlıların End portalından geçişi
+
+```bash
+python -m tools.benchmark_living_portals --count 512 --repeats 10
+```
+
+Aynı portala temas eden 512 canlı için tek bir `living.refresh` çağrısı ölçülür.
+`first_with_platform_ms` ilk iniş platformunu kurma maliyetini içerir.
+`warm_median_ms` ve `warm_max_ms` hazır platformdaki tekrarların ortanca ve
+en yüksek süresini gösterir. Her turda canlılar kaldırılır ve bekleyen temas,
+geçiş gecikmesi veya hücre kaydı kalmadığı doğrulanır. Canlı oluşturma,
+temizleme ve ağ trafiği ölçüme dahil değildir.
+
+Python 3.15.2 ile platformu kuran ilk geçiş 9,972 ms sürdü. Hazır
+platformda 10 tekrarın ortancası **4,555 ms**, en yüksek değer 5,132 ms
+oldu. Süreler 512 canlının tamamını kapsar.
+
+### Canlıların Nether portalından geçişi
+
+```bash
+python -m tools.benchmark_living_portals --nether --count 512 --repeats 10
+```
+
+Python 3.15.2 ve tek çekirdek ayarıyla üretilen Nether arazisinde ilk
+64 canlıyı taşıyan ve çıkışı kuran adım 16,353 ms sürdü. Hazır çıkışta
+512 canlı sekiz adımda taşındı. On tekrarda bu sekiz adımın toplam işlem
+süresinin ortancası **8,869 ms**, en yüksek değer 10,465 ms oldu.
+Test adımları art arda çağırır. Sunucunun 20 Hz zamanlaması, oyuncular
+ve ağ trafiği ölçüme dahil değildir. Her tekrarda hücrelerin ve portal
+kayıtlarının temizlendiği de kontrol edilir.
 
 ### 0.10.0 doğrulaması
 

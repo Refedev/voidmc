@@ -8,6 +8,7 @@ from mcserver.interaction_data import interaction_data
 from mcserver.modules.living_physics import LivingPhysicsModule
 from mcserver.log import get_logger
 from mcserver.world.living_physics import LivingPhysics
+from mcserver.world.item_physics import ItemPhysics, _SHAPE_MIN, _SHAPE_MAX
 from mcserver.protocol.buffer import PacketReader,PacketWriter
 from mcserver.protocol.packets.entities import EntityPositionSync
 from mcserver.protocol.packets.vitals import Attack
@@ -21,6 +22,26 @@ class World:
 
 
 class LivingPhysicsTests(unittest.TestCase):
+    def test_static_sweep_limits_cover_all_packed_collision_shapes(self):
+        data = interaction_data()
+        boxes = data.shape_boxes
+        for axis in range(3):
+            self.assertGreaterEqual(min(boxes[axis::6]), _SHAPE_MIN[axis])
+            self.assertLessEqual(max(boxes[axis+3::6]), _SHAPE_MAX[axis])
+        shapes = {shape: state for state, shape in enumerate(data.state_shapes)}
+        for state in shapes.values():
+            if data.full_cube(state):
+                self.assertEqual(tuple(data.boxes(state)), ((0., 0., 0., 1., 1., 1.),))
+
+    def test_small_sweep_reads_local_cells_and_hits_fence_above_its_block(self):
+        solver = ItemPhysics()
+        fence = interaction_data().by_name['oak_fence'].default
+        world = World([((0, 63, 0), fence)])
+        p, _, grounded, _ = solver.clip(world, (.5, 64.6, .5), (0., -.2, 0.), {})
+        self.assertEqual(p, (.5, 64.5, .5))
+        self.assertTrue(grounded)
+        self.assertLessEqual(world.reads, 3)
+
     def test_air_moves_before_gravity_and_matches_float32_drag(self):
         solver=LivingPhysics(.6,1.95);w=World()
         p,v,g,r=solver.move(w,(.5,70.,.5),(0.,0.,0.),{})

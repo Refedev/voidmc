@@ -2,6 +2,7 @@ import asyncio
 from collections import Counter
 from math import floor
 import unittest
+from unittest.mock import patch
 
 from mcserver import CommandEvent, NetherGenerator, Server, ServerConfig
 from mcserver.interaction_data import interaction_data
@@ -167,6 +168,55 @@ class NetherTerrainTests(unittest.TestCase):
 
 
 class NetherTerrainPortalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_worker_templates_preserve_fluids_and_concurrent_edits(self):
+        server = Server(ServerConfig(worker_cores=4, chunk_workers=2))
+        self.addAsyncCleanup(server.shutdown)
+        world = world_for(server, NetherGenerator())
+        # A generated lava sea ensures the template carries actual fluid flags.
+        pos = (174, 75, -145)
+        key = pos[0]//16, pos[2]//16
+        prepared = await world._prepare_edit_chunks([pos])
+        self.assertEqual(server.workers.chunks_offloaded, 1)
+        blocks = prepared[key]
+        expected = world.generator.generate(*key, world.encoder)
+        self.assertTrue(any(s.fluids for s in blocks._sections.values()))
+        self.assertFalse(blocks._unknown_fluids)
+        self.assertEqual(world.encoder.encode_chunk(blocks), world.encoder.encode_chunk(expected))
+        self.assertEqual(world.modified_chunk_count, 0)
+        self.assertEqual(len(world.cache), 0)
+        marker = (175, 75, -145)
+        stone = interaction_data().by_name['stone'].default
+        world.set_block(*marker, stone)
+        current = world.get_block(*pos)
+        update = (*pos, stone, False)
+        self.assertTrue(world._set_blocks([update], {pos:current}, 1, 1, prepared=prepared))
+        self.assertEqual(world.get_block(*marker), stone)
+        self.assertEqual(world.get_block(*pos), stone)
+        self.assertFalse(world._set_blocks([(*pos,0,False)], {pos:current}, 1, 1, prepared=prepared))
+
+    async def test_terrain_ready_after_origin_lost_does_not_build_exit(self):
+        server = Server(ServerConfig(worker_cores=4, chunk_workers=2))
+        self.addAsyncCleanup(server.shutdown)
+        source = server.create_instance('overworld')
+        world = world_for(server, NetherGenerator())
+        portals = NetherPortalModule(source,world,auto_tick=False)
+        server.install(portals)
+        valid = True
+        prepare = type(server.workers).build_edit_chunks
+
+        async def invalidate(workers, spec, coords):
+            nonlocal valid
+            templates = await prepare(workers, spec, coords)
+            valid = False
+            return templates
+
+        with patch.object(type(server.workers), 'build_edit_chunks', invalidate):
+            frame = await portals._build_exit(world,(0.,75.,-2.),'x', guard=lambda:valid)
+        self.assertFalse(valid)
+        self.assertIsNone(frame)
+        self.assertFalse(portals.frames(world))
+        self.assertEqual(world.modified_chunk_count, 0)
+
     async def test_generated_exit_checks_actual_floor_and_both_paths(self):
         server = Server()
         self.addAsyncCleanup(server.shutdown)

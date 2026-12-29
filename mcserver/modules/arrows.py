@@ -1,4 +1,4 @@
-"""Bounded ordinary arrows: flight, shape hits, ACK-aware replication and pickup.
+"""Bounded arrows: flight, shape hits, ACK-aware replication and pickup.
 
 No idle world tick. One worker serves active flight and embedded-arrow deadlines.
 Owners are entity IDs; an arrow never retains a disconnected player's connection.
@@ -18,6 +18,7 @@ from ..protocol.packets.effects import NamedSound
 from ..world.arrow_physics import bow_data,arrow_rotation,arrow_damage,collision_margin,crosses_water,ArrowContext,ArrowCollision
 from ..world.experience import f32
 from ..game_data import game_data
+from ..potions import INVERTED_HEALING, POTION_CONTENTS, arrow_contents, potion_effects
 from .inventory import snapshot,copy_inventory
 from .entity_replication import EntityReplication,_WRITER
 from .entities import LivingEntity,living_entity_types
@@ -37,14 +38,15 @@ class Arrow:
                'serial','taken_by','taken_count','revision','_payload')
     is_projectile=True
     on_ground=False
-    def __init__(self,module,instance,position,velocity,owner_id,stack,weapon,base,punch,critical,pickup,now,*,flame=False):
+    def __init__(self,module,instance,position,velocity,owner_id,stack,weapon,base,punch,critical,pickup,color,now,*,flame=False):
         self.entity_id=module.server.next_entity_id()
         if not 0<self.entity_id<2147483647:raise OverflowError('arrow entity ID exhausted')
         self.uuid=uuid.uuid4();self.instance=instance;self._owner=module
         self.owner_id,self._stack,self.weapon=owner_id,stack,weapon
         self.base_damage,self.punch=base,punch
         self.x,self.y,self.z=position;self.vx,self.vy,self.vz=velocity;self.rotation=arrow_rotation(velocity)
-        self.critical,self.in_ground=critical,False;self._appearance(1 if flame else None)
+        self.critical,self.in_ground=critical,False;self._payload=PAYLOADS[1 if flame else None][int(critical)]
+        if color is not None:self._payload+=(color,)
         self.water=self.left_owner=False;self.age=0;self.alive=True;self.busy=self.picking=False;self.key=None
         self.last_step=now;self.ready_at=self.expires_at=math.inf;self.ready_checked=self.ground_dirty=False
         self.serial=0;self.taken_by=None;self.taken_count=0;self.revision=0
@@ -60,7 +62,8 @@ class Arrow:
     @property
     def burning(self):return self._payload[2]==1
     def _appearance(self,fire):
-        self._payload=PAYLOADS[fire][2*self.in_ground+int(self.critical)]
+        base=PAYLOADS[fire][2*self.in_ground+int(self.critical)]
+        self._payload=base if len(self._payload)==3 else base+(self._payload[3],)
     @property
     def can_interact(self):return self._owner.contains(self)
 
@@ -155,11 +158,16 @@ class ArrowsModule(EntityReplication):
         if flame and fire is None:raise ValueError('flaming arrows require a fire provider')
         stack=self.inventory.item('arrow') if stack is None else stack
         if stack.item_id not in self._valid_arrow_items or stack.count!=1 or not self.inventory.data.valid_item(stack):raise ValueError('one canonical arrow required')
+        color=None
+        if stack.item_id==self._tipped_item and (pot:=stack._component(POTION_CONTENTS)) is not None:
+            effects,color=arrow_contents(pot)
+            if len(effects)>40 or any(row[2]<-1 for row in effects):
+                raise ValueError('unsupported tipped arrow effects')
         if owner is not None and not self.vitals._valid_attacker(owner,instance):raise ValueError('invalid arrow owner')
         if len(self._items)+self._reserved>=self.max_items:raise MemoryError('arrow capacity reached')
         if sum(len(w.players) for w in self.server.instances.values())>self.max_players:raise MemoryError('arrow player-index capacity reached')
         self._reserved+=1
-        return ArrowReservation(self,(instance,position,velocity,owner.entity_id if owner is not None else 0,stack,weapon,float(base_damage),punch,bool(critical),pickup),fire)
+        return ArrowReservation(self,(instance,position,velocity,owner.entity_id if owner is not None else 0,stack,weapon,float(base_damage),punch,bool(critical),pickup,color),fire)
     async def spawn(self,*args,**kwargs):
         lease=self.reserve(*args,**kwargs)
         try:arrow=lease.commit();await lease.publish();return arrow
@@ -227,7 +235,45 @@ class ArrowsModule(EntityReplication):
         keys,types=self._data['metadata_keys'],self._data['metadata_types']
         entries=((keys['flags'],types['flags'],payload[0]),(keys['in_ground'],types['boolean'],payload[1]))
         if payload[2] is not None:entries=((keys['shared_flags'],types['flags'],payload[2]),)+entries
+        if len(payload)==4:entries+=((11,1,payload[3]),)  # tools/CheckPotionCloud.java
         return EntityMetadata(arrow.entity_id,entries)
+    async def _special_hit(self,arrow,target,living):
+        policy=getattr(self.vitals,'_effect_service',None)
+        if not living and not self.vitals.can_act(target):return
+        if arrow.stack.item_id==self._spectral_item:
+            if living or policy is None or not policy._active:return
+            effects=()
+            additions=(('glowing',0,200,6),)
+        else:
+            pot=arrow.stack._component(POTION_CONTENTS)
+            if pot is None:return
+            effects=potion_effects(pot)
+            if not effects:return
+            additions=((eid,amp,max(1,dur//8) if dur>0 else dur,flags)
+                       for eid,amp,dur,flags in effects)
+        if not living and policy is not None and policy._active:
+            # One guarded transaction for mixtures, preserving flags and infinite durations.
+            try:batch=await policy.prepare(target,additions)
+            except MemoryError:return
+            if batch is not None:
+                try:
+                    if self._active and target.instance is arrow.instance and batch.valid():
+                        batch.commit()
+                        await batch.publish()
+                finally:batch.abort()
+            return
+        provider=self.entities if living else self.vitals
+        for eid,amp,dur,_ in effects:
+            if eid not in (5,6) or not dur:continue
+            if not self._active or target.instance is not arrow.instance:return
+            if living and (target.dead or not provider.contains(target)):return
+            heal=(eid==5)!=(living and target.kind.name in INVERTED_HEALING)
+            if heal:
+                await provider.heal(target,float(4<<min(amp,10)))
+            else:
+                await provider.damage(target,float(6<<min(amp,10)),damage_type='minecraft:indirect_magic',
+                                      attacker=self.owner(arrow))
+
     def _box(self,actor):
         if isinstance(actor,LivingEntity):width,height=f32(actor.width),f32(actor.height)
         else:
@@ -319,23 +365,8 @@ class ArrowsModule(EntityReplication):
             options={'before_health_change':plan.commit} if living and plan is not None else {}
             result=await provider.damage(target,damage,damage_type='minecraft:arrow',attacker=source,direct=arrow,guard=guard,on_commit=commit,**options)
             if result:
-                effects=getattr(self.server,'_effects',None) or self.server.service('effects')
-                if arrow.stack.item_id==self._spectral_item:
-                    if not living and effects is not None and effects._active:
-                        await effects.apply(target,23,0,200)
-                elif arrow.stack.item_id==self._tipped_item:
-                    pot=arrow.stack._component(51)
-                    if pot is not None:
-                        from ..potions import potion_effects
-                        for eid,amp,dur,_flags in potion_effects(pot):
-                            if eid==5 and not living and self.vitals.can_act(target):
-                                await self.vitals.heal(target,4*(1<<amp) if dur<=1 else 1)
-                            elif eid==6:
-                                await provider.damage(target,6*(1<<amp),damage_type='minecraft:indirect_magic',attacker=source)
-                            elif not living and effects is not None and effects._active:
-                                await effects.apply(target,eid,amp,max(1,dur//8))
-                            elif living and (abilities:=getattr(self.server,'_mob_abilities',None)) is not None:
-                                await abilities.apply_mob_effect(target,eid,amp,max(1,dur//8))
+                if arrow.stack.item_id!=self._data['arrow_item'] and target.instance is arrow.instance:
+                    await self._special_hit(arrow,target,living)
                 return True
             if not self.contains(arrow):return False
             if not guard():
@@ -414,10 +445,6 @@ class ArrowsModule(EntityReplication):
                           max(start[1]+.5,start[1]+velocity[1]+.5)+1,max(start[2]+.25,start[2]+velocity[2]+.25)+1)
                 arrow.left_owner=not all(body[i]<expanded[i+3] and body[i+3]>expanded[i] for i in range(3))
         end=tuple(a+b for a,b in zip(start,original));block=self.collision.block(ctx,start,end,has_chunk)
-        if (bosses:=getattr(self.server,'_bosses',None)) is not None and bosses._active:
-            if await bosses.hit_crystal_by_arrow(arrow):
-                self._retire(arrow)
-                return True
         limit=block[0] if block is not None else end;nearest=None;margin=collision_margin(arrow.age-1)
         for target in self._candidates(arrow,start,limit):
             if target.entity_id==arrow.owner_id and not arrow.left_owner:continue
@@ -427,6 +454,12 @@ class ArrowsModule(EntityReplication):
                 if nearest is None or key<nearest[0]:nearest=(key,target,point)
         dirty=False
         contact=nearest[2] if nearest is not None else limit
+        if (bosses:=getattr(self.server,'_bosses',None)) is not None and bosses._active:
+            crystal=bosses.crystal_on_path(arrow.instance,start,contact)
+            if crystal is not None:
+                self._retire(arrow)
+                await bosses.destroy_crystal(crystal,attacker=owner)
+                return True
         fire=self._fire_on_path(arrow,ctx,start,contact)
         # Expiry is after the hit in Projectile.tick. Embedded ticks do not
         # advance age, including after a block edit frees the arrow again.

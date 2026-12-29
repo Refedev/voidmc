@@ -27,6 +27,9 @@ from ..protocol.packets.gameplay import (
 from ..protocol.packets.protocol_extra import ClientboundVehicleMove, EntityTeleport, ServerboundVehicleMove, SetPassengers, SteerBoat
 from ..protocol.packets.vitals import Attack
 from ..protocol.state import State
+from ..world.fire import fluid_data, fluid_height
+from ..world.item_physics import ItemPhysics
+from ..world.vehicle_motion import RAIL_NAMES, RAIL_VECTORS, follow_rail
 from .block_interaction import broadcast_block_sound
 
 _BOAT_TYPES: dict[str, int] = {
@@ -72,21 +75,6 @@ _CHEST_VEHICLES = frozenset((
     "dark_oak_chest_boat", "jungle_chest_boat", "mangrove_chest_boat",
     "oak_chest_boat", "pale_oak_chest_boat", "spruce_chest_boat", "chest_minecart",
 ))
-
-_RAIL_NAMES = frozenset(("rail", "powered_rail", "detector_rail", "activator_rail"))
-_RAIL_VECTORS: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {
-    "north_south": ((0, 0, -1), (0, 0, 1)),
-    "east_west": ((-1, 0, 0), (1, 0, 0)),
-    "ascending_east": ((-1, 0, 0), (1, 1, 0)),
-    "ascending_west": ((1, 0, 0), (-1, 1, 0)),
-    "ascending_north": ((0, 0, 1), (0, 1, -1)),
-    "ascending_south": ((0, 0, -1), (0, 1, 1)),
-    "south_east": ((0, 0, 1), (1, 0, 0)),
-    "south_west": ((0, 0, 1), (-1, 0, 0)),
-    "north_west": ((0, 0, -1), (-1, 0, 0)),
-    "north_east": ((0, 0, -1), (1, 0, 0)),
-}
-
 
 @dataclass(slots=True, eq=False)
 class _Vehicle:
@@ -224,6 +212,9 @@ class VehiclesModule:
         self.server = server
         self._active = True
         self._interactions = interaction_data()
+        self._boat_body = ItemPhysics(*_BOAT_SIZE)
+        self._cart_body = ItemPhysics(*_MINECART_SIZE)
+        self._fluids = fluid_data()
         gdata = self.inventory.data
 
         self._item_map.clear()
@@ -404,6 +395,10 @@ class VehiclesModule:
     async def spawn_vehicle(
         self, world, kind: str, pos: tuple[float, float, float], *, yaw: float = 0.0
     ) -> _Vehicle | None:
+        v = self._create_vehicle(world, kind, pos, yaw)
+        return await self._finish_spawn(v) if v is not None else None
+
+    def _create_vehicle(self, world, kind, pos, yaw):
         if not self._active or self.server.instances.get(world.name) is not world:
             return None
         if len(self._vehicles) >= self.max_vehicles:
@@ -411,6 +406,9 @@ class VehiclesModule:
         etype = _BOAT_TYPES.get(kind)
         if etype is None:
             raise ValueError(f"unknown vehicle kind: {kind!r}")
+        if (not all(math.isfinite(n) for n in (*pos, yaw)) or
+                not world.encoder.min_y <= pos[1] < world.encoder.min_y+world.encoder.height):
+            return None
         eid = self.server.next_entity_id()
         storage = None
         if kind in _CHEST_VEHICLES:
@@ -431,9 +429,12 @@ class VehiclesModule:
             storage=storage,
         )
         self._vehicles[eid] = v
+        return v
+
+    async def _finish_spawn(self, v):
         gateways = getattr(self.server, "_gateway_contacts", None)
         if gateways is None or not await self._try_gateway(v, gateways):
-            for viewer in tuple(world.players):
+            for viewer in tuple(v.instance.players):
                 await self._sync_viewer(v, viewer)
         if not v.alive:
             return None
@@ -901,7 +902,7 @@ class VehiclesModule:
                 if obj.travelling or not obj.passengers or obj.passengers[0] is not player or not obj.is_boat:
                     return
                 dist = math.dist((obj.x, obj.y, obj.z), (pkt.x, pkt.y, pkt.z))
-                if dist > 12.0:
+                if dist > 12.0 or not self._boat_path_clear(obj, pkt):
                     await self._send_to(player, ClientboundVehicleMove(obj.x, obj.y, obj.z, obj.yaw, obj.pitch))
                     return
                 old_cx, old_cz = math.floor(obj.x)//16, math.floor(obj.z)//16
@@ -940,6 +941,29 @@ class VehiclesModule:
                 if math.dist(player.position, (v.x, v.y, v.z)) <= 6.5:
                     event.cancelled = True
                     await self.destroy_vehicle(v, drop_item=(player.game_mode == 0))
+
+    async def _place_vehicle(self, event, slot, kind, pos, sound_pos=None):
+        player, inv = event.player, event.inventory
+        world = player.instance
+        event.handled = True
+        try:
+            # Reserve capacity and consume the stack before any network await.
+            v = self._create_vehicle(world, kind, pos, player.rotation[0])
+            if v is None:
+                await self.inventory.refresh_inventory(player)
+                return
+            consume = player.game_mode == 0
+            if consume:
+                item = inv.slots[slot]
+                inv.slots[slot] = item.with_count(item.count-1) if item.count > 1 else None
+                inv.bump()
+            spawned = await self._finish_spawn(v)
+            if consume:
+                await self.inventory.refresh_inventory(player)
+            if spawned is not None and sound_pos is not None:
+                await broadcast_block_sound(world, sound_pos, ("minecraft:block.wood.place", 8, 1.0, 1.0, 16.0))
+        finally:
+            await self._send_to(player, BlockAck(event.packet.sequence))
 
     async def on_inventory_packet(self, event: InventoryPacketEvent) -> None:
         if event.handled or not self._active:
@@ -984,7 +1008,7 @@ class VehiclesModule:
             if item is None or item.item_id not in self._item_map:
                 return
             kind, _ = self._item_map[item.item_id]
-            if kind == "minecart":
+            if kind.endswith("minecart"):
                 return
             # Place boat on water surface along eye ray
             world = player.instance
@@ -996,14 +1020,13 @@ class VehiclesModule:
                 sx, sy, sz = px + dx * (t * 0.25), py + 1.62 + dy * (t * 0.25), pz + dz * (t * 0.25)
                 bx, by, bz = math.floor(sx), math.floor(sy), math.floor(sz)
                 if world.encoder.min_y <= by < world.encoder.min_y + world.encoder.height:
-                    if self._interactions.block(world.get_block(bx, by, bz)).name == "water":
-                        event.handled = True
-                        if player.game_mode == 0:
-                            inv.slots[slot] = item.with_count(item.count - 1) if item.count > 1 else None
-                            inv.bump()
-                            await self.inventory.refresh_inventory(player)
-                        await self.spawn_vehicle(world, kind, (sx, float(by + 1), sz), yaw=yaw)
-                        await self._send_to(player, BlockAck(pkt.sequence))
+                    state = world.get_block(bx, by, bz)
+                    if self._interactions.block(state).name == "water":
+                        above = self._boat_body.state(world, bx, by+1, bz, {})
+                        surface = by+fluid_height(self._fluids[state], self._fluids[above])
+                        await self._place_vehicle(event, slot, kind, (sx, surface, sz))
+                        return
+                    if self._interactions.full_cube(state):
                         return
             return
 
@@ -1014,13 +1037,13 @@ class VehiclesModule:
                 return
             kind, _ = self._item_map[item.item_id]
             world = player.instance
-            if not self.inventory.in_view(player, pkt.location) or not self.inventory.reachable(player, pkt.location):
+            if not 0 <= pkt.face < 6 or not self.inventory.reachable(player, pkt.location):
                 return
             pos = pkt.location
             st = world.get_block(*pos)
             bname = self._interactions.block(st).name
             if kind.endswith("minecart"):
-                if bname not in _RAIL_NAMES:
+                if bname not in RAIL_NAMES:
                     return
                 spos = (pos[0] + 0.5, pos[1] + 0.0625, pos[2] + 0.5)
             else:
@@ -1028,19 +1051,71 @@ class VehiclesModule:
                 fy = (-1, 1, 0, 0, 0, 0)[pkt.face]
                 fz = (0, 0, -1, 1, 0, 0)[pkt.face]
                 ax, ay, az = pos[0] + fx, pos[1] + fy, pos[2] + fz
-                if world.get_block(ax, ay, az) != 0 and self._interactions.block(world.get_block(ax, ay, az)).name != "water":
+                if not self.inventory.in_view(player, (ax, ay, az)):
+                    return
+                target = world.get_block(ax, ay, az)
+                if target and self._interactions.block(target).name != "water":
                     return
                 spos = (ax + 0.5, float(ay), az + 0.5)
-            event.handled = True
-            try:
-                if player.game_mode == 0:
-                    inv.slots[slot] = item.with_count(item.count - 1) if item.count > 1 else None
-                    inv.bump()
-                    await self.inventory.refresh_inventory(player)
-                await self.spawn_vehicle(world, kind, spos, yaw=player.rotation[0])
-                await broadcast_block_sound(world, pos, ("minecraft:block.wood.place", 8, 1.0, 1.0, 16.0))
-            finally:
-                await self._send_to(player, BlockAck(pkt.sequence))
+            await self._place_vehicle(event, slot, kind, spos, pos)
+
+    def _boat_path_clear(self, boat, pkt):
+        world = boat.instance
+        if not world.encoder.min_y <= pkt.y < world.encoder.min_y+world.encoder.height:
+            return False
+        delta = pkt.x-boat.x, pkt.y-boat.y, pkt.z-boat.z
+        if not any(delta):
+            return True
+        # Keep the axis sweeps local even for a long diagonal driver update.
+        steps = max(1, math.ceil(2 * max(map(abs, delta))))
+        step = tuple(d/steps for d in delta)
+        point, cache = boat.position, {}
+        for _ in range(steps):
+            point, clipped, _, stuck = self._boat_body.clip(world, point, step, cache)
+            if stuck or any(abs(a-b) > 1e-7 for a, b in zip(step, clipped)):
+                return False
+        return True
+
+    def _boat_motion(self, boat, bx, bz):
+        world, by = boat.instance, math.floor(boat.y)
+        fluids = self._fluids
+        value = fluids[world.get_block(bx, by, bz)]
+        if 0 < value <= 8:
+            above = (fluids[world.get_block(bx, by+1, bz)]
+                     if by+1 < world.encoder.min_y+world.encoder.height else 0)
+            gap = by+fluid_height(value, above)-boat.y
+            if gap >= 0:
+                if gap <= .06:
+                    boat.vy = 0.
+                    return gap
+                boat.vy = min(.06, max(0., boat.vy)+.04)
+                return boat.vy
+        else:
+            gap = None
+        dy = self._vertical_motion(boat, bx, bz)
+        if gap is None and boat.y+dy < by and by > world.encoder.min_y:
+            below = fluids[world.get_block(bx, by-1, bz)]
+            if 0 < below <= 8:
+                gap = by-1+fluid_height(below, value)-boat.y
+        if gap is not None and dy <= gap:
+            boat.vy = 0.
+            return gap
+        return dy
+
+    @staticmethod
+    def _free_motion(v, body, dy):
+        if abs(v.vx) <= 1e-4 and abs(v.vz) <= 1e-4:
+            v.vx = v.vz = 0.
+            v.y += dy
+            return
+        position, clipped, _, stuck = body.clip(v.instance, v.position, (v.vx, dy, v.vz), {})
+        v.x, v.y, v.z = position
+        if stuck or clipped[0] != v.vx:
+            v.vx = 0.
+        if stuck or clipped[1] != dy:
+            v.vy = 0.
+        if stuck or clipped[2] != v.vz:
+            v.vz = 0.
 
     def _vertical_motion(self, vehicle, bx, bz):
         """Clip a downward step to the highest supporting face under the center."""
@@ -1087,28 +1162,17 @@ class VehiclesModule:
                 await self.destroy_vehicle(v, drop_item=False)
                 continue
             count += 1
-            old_y = v.y
+            old_x, old_y, old_z = v.position
             old_bx, old_bz = math.floor(v.x), math.floor(v.z)
             old_cx, old_cz = math.floor(v.x)//16, math.floor(v.z)//16
             if v.is_boat:
                 # Apply gentle water buoyancy when unmanned
                 if not v.passengers:
-                    bx, by, bz = math.floor(v.x), math.floor(v.y), math.floor(v.z)
-                    in_water = self._interactions.block(world.get_block(bx, by, bz)).name == "water"
-                    below_water = (by > world.encoder.min_y and
-                                   self._interactions.block(world.get_block(bx, by - 1, bz)).name == "water")
-                    if in_water:
-                        dy = v.vy = min(0.06, v.vy + 0.04)
-                    elif below_water and v.y - by < 0.15:
-                        dy = v.vy = 0.0
-                    else:
-                        dy = self._vertical_motion(v, bx, bz)
-                    if abs(dy) > 1e-4 or abs(v.vx) > 1e-4 or abs(v.vz) > 1e-4:
-                        v.x += v.vx
-                        v.y += dy
-                        v.z += v.vz
-                        v.vx *= 0.85
-                        v.vz *= 0.85
+                    dy = self._boat_motion(v, old_bx, old_bz)
+                    self._free_motion(v, self._boat_body, dy)
+                    v.vx *= .85
+                    v.vz *= .85
+                    if v.x != old_x or v.y != old_y or v.z != old_z:
                         v.on_ground = False
                         gateways = getattr(self.server, "_gateway_contacts", None)
                         if gateways is not None and await self._try_gateway(v, gateways):
@@ -1125,23 +1189,24 @@ class VehiclesModule:
             bx, by, bz = math.floor(v.x), math.floor(v.y), math.floor(v.z)
             st = world.get_block(bx, by, bz)
             blk = self._interactions.block(st)
-            if blk.name not in _RAIL_NAMES and by - 1 >= world.encoder.min_y:
+            if blk.name not in RAIL_NAMES and by - 1 >= world.encoder.min_y:
                 below_st = world.get_block(bx, by - 1, bz)
                 below_blk = self._interactions.block(below_st)
-                if below_blk.name in _RAIL_NAMES:
+                if below_blk.name in RAIL_NAMES:
                     by -= 1
                     st, blk = below_st, below_blk
-            if blk.name in _RAIL_NAMES:
+            if blk.name in RAIL_NAMES:
                 props = blk.properties(st)
                 shape = props.get("shape", "north_south")
-                dirs = _RAIL_VECTORS.get(shape, ((0, 0, -1), (0, 0, 1)))
+                dirs = RAIL_VECTORS.get(shape, ((0, 0, -1), (0, 0, 1)))
                 if blk.name == "powered_rail":
                     if props.get("powered"):
                         spd = math.hypot(v.vx, v.vz)
                         if spd < 1e-4:
                             # Boost along rail axis away from solid block if present, else dirs[1]
                             d = dirs[1]
-                            if any(self._interactions.boxes(world.get_block(bx + d[0], by + d[1], bz + d[2]))):
+                            neighbor = self._cart_body.state(world, bx+d[0], by+d[1], bz+d[2], {})
+                            if any(self._interactions.boxes(neighbor)):
                                 d = dirs[0]
                             v.vx, v.vz = d[0] * 0.4, d[2] * 0.4
                         else:
@@ -1161,49 +1226,28 @@ class VehiclesModule:
                     if v.kind == "tnt_minecart" and v.tnt_fuse < 0:
                         v.tnt_fuse = 80
 
-                # Furnace minecart fuel propulsion
-                if v.kind == "furnace_minecart" and v.fuel_ticks > 0:
-                    v.fuel_ticks -= 1
+                if v.fuel_ticks > 0:
                     spd = math.hypot(v.vx, v.vz)
-                    if spd < 0.2 and (v.vx or v.vz):
-                        sc = 0.2 / spd
-                        v.vx *= sc
-                        v.vz *= sc
-                    if v.fuel_ticks == 0:
-                        meta = EntityMetadata(eid, ((13, 8, False),))
-                        for viewer in tuple(v.viewers):
-                            await self._send_to(viewer, meta)
-
-                # Project velocity onto rail segment and clamp vertical y to rail track
-                d0, d1 = dirs
-                # Choose exit direction best aligned with velocity
-                dot0 = v.vx * d0[0] + v.vz * d0[2]
-                dot1 = v.vx * d1[0] + v.vz * d1[2]
-                chosen = d0 if dot0 > dot1 else d1
-                horiz_len = max(1e-4, math.hypot(chosen[0], chosen[2]))
-                speed = math.hypot(v.vx, v.vz) * (0.98 if v.kind == "furnace_minecart" and v.fuel_ticks > 0 else 0.96)
-                if chosen[1] > 0:
-                    speed = max(0.0, speed - 0.015)
-                v.vx = chosen[0] / horiz_len * speed
-                v.vz = chosen[2] / horiz_len * speed
-                v.x += v.vx
-                v.z += v.vz
-                if shape.startswith("ascending_"):
-                    v.y = by + 0.5
-                else:
-                    v.y = by + 0.0625
-                v.on_ground = True
-                v.vy = 0.
+                    if 0 < spd < .2:
+                        v.vx *= .2 / spd
+                        v.vz *= .2 / spd
+                follow_rail(v, self._cart_body, bx, by, bz, dirs)
             else:
                 if v.kind == "tnt_minecart" and math.hypot(v.vx, v.vz) > 0.4 and v.tnt_fuse < 0:
                     v.tnt_fuse = 80
                 dy = self._vertical_motion(v, bx, bz)
                 v.vx *= 0.85
                 v.vz *= 0.85
-                v.x += v.vx
-                v.y += dy
-                v.z += v.vz
+                self._free_motion(v, self._cart_body, dy)
                 v.on_ground = v.vy == 0.0
+
+            # A derailed furnace cart must also finish burning and return to sleep.
+            if v.fuel_ticks > 0:
+                v.fuel_ticks -= 1
+                if v.fuel_ticks == 0 and v.viewers:
+                    meta = EntityMetadata(eid, ((13, 8, False),))
+                    for viewer in tuple(v.viewers):
+                        await self._send_to(viewer, meta)
 
             gateways = getattr(self.server, "_gateway_contacts", None)
             if gateways is not None and await self._try_gateway(v, gateways):
@@ -1270,7 +1314,7 @@ class VehiclesModule:
             stationary = abs(v.vx)<=1e-4 and abs(v.vy)<=1e-4 and abs(v.vz)<=1e-4
             if stationary and v.tnt_fuse<0 and not v.fuel_ticks:
                 self._park(v)
-            if not stationary or v.passengers or v.y != old_y:
+            if not stationary or v.passengers or v.x != old_x or v.y != old_y or v.z != old_z:
                 crossed = math.floor(v.x)//16 != old_cx or math.floor(v.z)//16 != old_cz
                 for p in tuple(v.passengers):
                     p._handler.x, p._handler.y, p._handler.z = v.x, v.y, v.z

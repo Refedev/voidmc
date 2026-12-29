@@ -39,7 +39,7 @@ class WildlifeLifecycleTests(unittest.IsolatedAsyncioTestCase):
         behaviors.track(frog)
         behaviors.track(frog)
         behaviors.track(sniffer)
-        self.assertEqual(len(queue.slots), 2)
+        self.assertFalse(queue.slots or behaviors._paused)
         self.assertFalse(queue.pending or queue.worker)
         self.clock.advance(900.)
         self.assertEqual(await queue.step(), 0)
@@ -67,7 +67,7 @@ class WildlifeLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.clock.advance(5.)
         await queue.step()
         self.assertFalse(queue.pending or queue.worker)
-        self.assertEqual(len(queue.slots), 2)
+        self.assertFalse(queue.slots or behaviors._paused)
         await self.entities.remove(frog)
         await self.entities.remove(sniffer)
         self.assertFalse(queue.slots or behaviors._paused)
@@ -80,6 +80,9 @@ class WildlifeLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(behaviors.register_trader(trader))
         self.assertFalse(queue.pending or queue.slots or behaviors._traders)
         queue.capacity = 2
+        # Off-screen wildlife must leave room for both trader deadlines.
+        for i in range(8):
+            behaviors.track(self.entities.create(self.world, 'frog', (128. + i * 16, 64., .5)))
         self.assertTrue(behaviors.register_trader(trader))
         self.assertEqual(len(queue.pending), 2)
         await self.entities.remove(trader)

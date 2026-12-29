@@ -112,7 +112,7 @@ class FoodModule:
                 count=struct.unpack_from('>H',raw,pos)[0];pos+=2;sounds.append(raw[pos:pos+count].decode('utf-8'));pos+=count
             else:raise ValueError('invalid consume program')
         if item.item_id==self._stew_id:additions.extend((identity,0,duration,6) for identity,duration in item.stew_effects)
-        if item.item_id == self._potion_item and self.effects is not None:
+        if item.item_id == self._potion_item:
             payload = item._component(POTION_CONTENTS)
             if payload is not None:
                 additions.extend(potion_effects(payload))
@@ -124,7 +124,8 @@ class FoodModule:
     def _supported(self,food,item):
         additions,removals,clear,teleport,sounds=self._decode(food,item,roll=False)
         if additions or removals or clear:
-            if self.effects is None:return False
+            if self.effects is None or not self.effects._active:return False
+            if len(additions)>40 or any(entry[2]<-1 for entry in additions):return False
             try:
                 for identity,*_ in additions:self.effects._identity(identity)
                 for identity in removals:self.effects._identity(identity)

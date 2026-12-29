@@ -253,6 +253,8 @@ class EntityMetadata(Packet):
                 if type(state_id) is not int or not 0 <= state_id <= 32767:
                     raise ValueError('invalid entity block state')
                 w.write_varint(state_id)
+            elif kind == 16:  # ENTITY_EFFECT particle only (tools/CheckPotionCloud.java)
+                w.write_varint(0x15).write_uint(value)
             elif kind == 19:  # optional_unsigned_int / optvarint
                 if value is None:
                     w.write_varint(0)

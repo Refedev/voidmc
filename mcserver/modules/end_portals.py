@@ -28,7 +28,7 @@ _COOLDOWN_TICKS = 10
 class EndPortalModule:
     """End portals linking an Overworld to an End instance. No periodic worker."""
 
-    def __init__(self,overworld,end,*,max_portals=128,max_credit_profiles=1024,credits=True,clock=time.monotonic):
+    def __init__(self,overworld,end,*,entities=None,max_portals=128,max_credit_profiles=1024,credits=True,clock=time.monotonic):
         if any(type(limit) is not int or not 1<=limit<=16384 for limit in (max_portals,max_credit_profiles)):
             raise ValueError('invalid End portal capacity')
         self.overworld,self.end = overworld,end
@@ -38,6 +38,8 @@ class EndPortalModule:
         self._portals,self._columns = set(),{}
         self._credited,self._credits = OrderedDict(),set()
         self._cooldown,self._travelling = {},set()
+        self.entities = entities
+        self._living_pending,self._living_delay = {},{}
 
     def setup(self,context):
         server = context.server
@@ -47,6 +49,12 @@ class EndPortalModule:
                 or self.overworld.encoder.dimension!='minecraft:overworld'
                 or self.end.encoder.dimension!='minecraft:the_end'):
             raise ValueError('End portals require a registered Overworld and End')
+        if self.entities is not None:
+            parent = self.entities._context
+            if parent is None or parent._closed or not self.entities._active or parent.server is not server:
+                raise ValueError('install matching living entities first')
+            context.add_cleanup(parent.add_async_cleanup(self._detach_living))
+            context.add_cleanup(self.entities.observe_removals(self._forget_living))
         self.server = server
         self.geometry = EndPortalGeometry()
         self._eye = game_data().item_id('ender_eye')
@@ -66,6 +74,7 @@ class EndPortalModule:
             context.on(PacketReceiveEvent,self._packet,priority=-200)
 
     def _clear(self):
+        self._clear_contacts()
         if self.server is not None:
             del self.server._end_portals
         self.server = None
@@ -89,6 +98,8 @@ class EndPortalModule:
         self._portals.add((world,square))
         for chunk in square.chunks():
             self._columns.setdefault((world,*chunk),set()).add(square)
+        if self.entities is not None:
+            self.entities._end_portals = self
 
     def _forget(self,world,square):
         self._portals.discard((world,square))
@@ -98,6 +109,12 @@ class EndPortalModule:
             column.discard(square)
             if not column:
                 self._columns.pop(key)
+        if not self._columns:
+            self._clear_contacts()
+        elif self._living_pending:
+            for entity, pending in tuple(self._living_pending.items()):
+                if pending == (world,square):
+                    self._living_pending.pop(entity)
 
     def _removed(self,world):
         for owner,square in tuple(self._portals):
@@ -166,6 +183,127 @@ class EndPortalModule:
         for player in tuple(world.players):
             if player.instance is world:
                 await self._at_portal(player)
+        # A newly opened portal can surround an already stationary body.
+        owner = self.entities
+        if owner is not None and owner._end_portals is self and (world,square) in self._portals:
+            from .entities import _max_body_radius
+            x,_,z = square.center
+            pad = _max_body_radius()
+            for cx in range(floor(x-1-pad)//16, floor(x+2+pad)//16+1):
+                for cz in range(floor(z-1-pad)//16, floor(z+2+pad)//16+1):
+                    for identity in owner._cells.get((world,cx,cz),()):
+                        self.notice_living(owner.get(identity))
+            if self._living_pending:
+                await owner.refresh(instance=world)
+
+    def _clear_contacts(self):
+        if self.entities is not None and self.entities._end_portals is self:
+            self.entities._end_portals = None
+        self._living_pending.clear()
+        self._living_delay.clear()
+
+    async def _detach_living(self):
+        self._clear_contacts()
+        self.entities = None
+
+    def _forget_living(self,entity):
+        self._living_pending.pop(entity,None)
+        self._living_delay.pop(entity.entity_id,None)
+
+    def _living_contact(self,entity):
+        world = entity.instance
+        if world is not self.overworld and world is not self.end:
+            return None
+        x,_,z = entity.position
+        r = entity.width/2
+        for cx in range(floor(x-r)//16, floor(x+r)//16+1):
+            for cz in range(floor(z-r)//16, floor(z+r)//16+1):
+                for square in self._columns.get((world,cx,cz),()):
+                    for cell in square.contacts(entity.position,entity.width,entity.height):
+                        if world.get_block(*cell) == self.geometry.portal:
+                            return square
+
+    def notice_living(self,entity):
+        """Only live contacts are retained, at most one per registered entity."""
+        self._living_pending.pop(entity,None)
+        square = self._living_contact(entity)
+        if square is None or not self.entities._gateway_eligible(entity):
+            return
+        if self._living_delay.get(entity.entity_id,0.) > self.clock():
+            return
+        self._living_pending[entity] = entity.instance,square
+
+    def _fits(self,entity,world,point,checks):
+        from ..world.item_physics import ItemPhysics
+        x,y,z = point
+        r = entity.width/2
+        if y < world.encoder.min_y or y+entity.height > world.encoder.min_y+world.encoder.height:
+            return False
+        if abs(x)+r >= 30_000_000 or abs(z)+r >= 30_000_000:
+            return False
+        border = getattr(self.server,'_world_border',None)
+        if border is not None:
+            left,right,near,far = border.bounds(world)
+            if x-r < left or x+r > right or z-r < near or z+r > far:
+                return False
+        redstone = getattr(self.server,'_redstone',None)
+        stationary = redstone is None or not redstone.pistons.chunks
+        key = world,world._edit_revision,x,y,z,entity.width,entity.height
+        if stationary and key in checks:
+            return checks[key]
+        solver = ItemPhysics(entity.width,entity.height)
+        _,_,grounded,stuck = solver.clip(world,point,(0.,-.0625,0.),{})
+        if stationary and len(checks) < 64:
+            checks[key] = grounded and not stuck
+        return grounded and not stuck
+
+    async def flush_living(self,instance):
+        """Revalidate contact after platform publication, then transfer without a tick task."""
+        owner = self.entities
+        moved = False
+        # Share static geometry only for this publication. A synchronous
+        # cell observer may edit the landing between two transfers.
+        checks = {}
+        platform_revision = None
+        platform_ready = False
+        for entity, pending in tuple(self._living_pending.items()):
+            world,square = pending
+            if instance is not None and world is not instance:
+                continue
+            if self._living_pending.get(entity) is not pending:
+                continue
+            self._living_pending.pop(entity)
+            destination = self.end if world is self.overworld else self.overworld
+            if (not owner._can_transfer(entity,destination) or entity.instance is not world
+                    or self._living_contact(entity) != square):
+                continue
+            if destination is self.end and platform_revision != self.end._edit_revision:
+                try:
+                    platform = self._landing(build=True)
+                except MemoryError:
+                    platform = None
+                if platform and platform[0]:
+                    await self._publish(self.end,*platform)
+                    if self.entities is not owner or owner._end_portals is not self:
+                        break
+                    checks.clear()
+                    platform = self._landing()
+                    if (not owner._can_transfer(entity,destination) or entity.instance is not world
+                            or self._living_contact(entity) != square):
+                        continue
+                platform_revision = self.end._edit_revision
+                platform_ready = platform is not None
+            if destination is self.end and not platform_ready:
+                continue
+            point = END_ARRIVAL if destination is self.end else destination.spawn
+            if not self._fits(entity,destination,point,checks):
+                continue
+            if owner._transfer(entity,destination,point,entity.rotation):
+                # The same unmounted dimension-change delay used by End gateways.
+                self._living_delay[entity.entity_id] = self.clock()+300/20
+                self._living_pending.pop(entity,None)
+                moved = True
+        return moved
 
     async def use(self,actions,player,inventory,item,slot,position):
         world = player.instance

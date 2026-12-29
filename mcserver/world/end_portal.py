@@ -35,14 +35,15 @@ class EndPortalSquare:
         return tuple((cx,cz) for cx in range((x-1)//16,(x+1)//16+1)
                      for cz in range((z-1)//16,(z+1)//16+1))
 
-    def contacts(self,position):
-        """Yield portal cells intersecting a standing player's bounding box."""
+    def contacts(self,position,width=.6,height=1.8):
+        """Yield portal cells intersecting the body, defaulting to a standing player."""
         x,y,z = self.center
         px,py,pz = position
-        if py>=y+END_PORTAL_HIGH or py+1.8<=y+END_PORTAL_LOW:
+        radius = width/2
+        if py>=y+END_PORTAL_HIGH or py+height<=y+END_PORTAL_LOW:
             return
-        for bx in range(max(x-1,floor(px-.3+1e-7)),min(x+1,floor(px+.3-1e-7))+1):
-            for bz in range(max(z-1,floor(pz-.3+1e-7)),min(z+1,floor(pz+.3-1e-7))+1):
+        for bx in range(max(x-1,floor(px-radius+1e-7)),min(x+1,floor(px+radius-1e-7))+1):
+            for bz in range(max(z-1,floor(pz-radius+1e-7)),min(z+1,floor(pz+radius-1e-7))+1):
                 yield bx,y,bz
 
 

@@ -211,6 +211,23 @@ class EndGatewayModule:
         gate = self._gates.get((world, pos))
         return gate is not None and not gate.busy and self.clock() >= gate.cooldown
 
+    def pearl_contact(self, world, start, velocity, limit):
+        """Return the first ready gateway on the visible part of a pearl's flight."""
+        if not self._columns:
+            return None
+        from ..world.block_ray import BlockRay
+        x, _, z = start
+        ex, ez = x + velocity[0]*limit, z + velocity[2]*limit
+        nearest = None
+        for cx in range(floor(min(x, ex))//16, floor(max(x, ex))//16+1):
+            for cz in range(floor(min(z, ez))//16, floor(max(z, ez))//16+1):
+                for pos in self._columns.get((world, cx, cz), ()):
+                    if self.ready(world, pos):
+                        hit = BlockRay._ray_box(start, velocity, pos, (0., 0., 0., 1., 1., 1.), limit)
+                        if hit is not None and (nearest is None or (hit[0], pos) < nearest):
+                            nearest = hit[0], pos
+        return nearest
+
     async def destination(self, world, pos, guard, *, size=None):
         if not self.ready(world, pos) or not guard():
             return None

@@ -133,6 +133,8 @@ class LivingEntitiesModule:
         self._worker=None;self._wake=asyncio.Event();self._sending={}
         self._active=False;self._context=None;self.server=None;self._data=None;self.worker_error=None
         self._motion=None
+        self._end_portals=None
+        self._nether_portals=None
         self._damage_observers=[]
         self._removal_observers=[]
         self.extra_flags=extra_flags
@@ -201,7 +203,30 @@ class LivingEntitiesModule:
                         return True
         return False
 
-    def _nearby_species(self, world, position, radius, species):
+    def _projectile_candidates(self, world, start, end, shooter_id, *, thrown=False):
+        """Yield bodies from cells along a bounded shot, including across chunk edges."""
+        if not self._entities:
+            return
+        pad = _max_body_radius() + .15 if thrown else max(.5, _max_body_radius() * 1.1)
+        x, y, z = start
+        ex, ey, ez = end
+        left, right = min(x, ex), max(x, ex)
+        low, high = min(y, ey), max(y, ey)
+        front, back = min(z, ez), max(z, ez)
+        for cx in range(math.floor(left-pad)//16, math.floor(right+pad)//16+1):
+            for cz in range(math.floor(front-pad)//16, math.floor(back+pad)//16+1):
+                for identity in self._cells.get((world, cx, cz), ()):
+                    entity = self._entities[identity]
+                    # Most residents in a chunk are above or below the shot.
+                    ax, ay, az = entity._position
+                    if ay > high or (ay + .8 < low and ay + entity.kind.height < low):
+                        continue
+                    half = entity.kind.width * .5 + .15 if thrown else max(.5, entity.kind.width * .55)
+                    if (left-half <= ax <= right+half and front-half <= az <= back+half
+                            and identity != shooter_id and not entity.dead):
+                        yield entity
+
+    def _nearby_species(self, world, position, radius, species=None):
         """Iterate local cells synchronously. Callers must not move entities while iterating."""
         if not self._entities:
             return
@@ -210,7 +235,7 @@ class LivingEntitiesModule:
             for cz in range(math.floor(z - radius) // 16, math.floor(z + radius) // 16 + 1):
                 for identity in self._cells.get((world, cx, cz), ()):
                     entity = self._entities[identity]
-                    if (entity.kind.name == species and not entity.dead
+                    if ((species is None or entity.kind.name == species) and not entity.dead
                             and math.dist(position, entity.position) <= radius):
                         yield entity
 
@@ -280,16 +305,23 @@ class LivingEntitiesModule:
         return remove
 
     def _cell_changed(self,entity,old,new):
-        if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(entity)
-        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:
-            x,y,z=entity.position
-            gateways.notice(self,entity,x,y,z,entity.width,entity.height)
+        self._notice_contacts(entity)
         if old==new:return
         for callback in getattr(self,'_cell_observers',()):
             try:callback(entity,old,new)
             except Exception:
                 from ..log import get_logger
                 get_logger('entities').exception('Entity cell observer failed')
+
+    def _notice_contacts(self,entity):
+        if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(entity)
+        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:
+            x,y,z=entity.position
+            gateways.notice(self,entity,x,y,z,entity.width,entity.height)
+        if self._end_portals is not None:
+            self._end_portals.notice_living(entity)
+        if self._nether_portals is not None:
+            self._nether_portals.notice_living(entity)
 
     def create(self,instance,kind,position,*,rotation=(0.,0.),max_health=20.,baby=False):
         if not self._active:raise RuntimeError('entity module is not installed')
@@ -308,10 +340,7 @@ class LivingEntitiesModule:
         entity=LivingEntity(identity,instance,kind,position,rotation,float(max_health))
         entity._owner=self
         self._entities[identity]=entity;self._index(entity);self._watch()
-        if (contact:=getattr(self,'_redstone_contact',None)) is not None:contact(entity)
-        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:
-            x,y,z=entity.position
-            gateways.notice(self,entity,x,y,z,entity.width,entity.height)
+        self._notice_contacts(entity)
         return entity
 
     async def spawn(self,*args,**kwargs):
@@ -327,6 +356,8 @@ class LivingEntitiesModule:
         kind=pair[0 if baby else 1]
         if self._motion is not None:self._motion.resize(entity,kind.width,kind.height)
         entity.kind=kind;entity._revision+=1
+        if self._end_portals is not None:self._end_portals.notice_living(entity)
+        if self._nether_portals is not None:self._nether_portals.notice_living(entity)
         from ..events import EntityBabyChangedEvent
         age=getattr(self,'_age_service',None)
         age_record=age._ages.get(entity) if age is not None else None
@@ -358,8 +389,37 @@ class LivingEntitiesModule:
         entity._on_ground=False
         self._set_position(entity,point,entity.rotation,reset=False)
 
-    def _set_position(self,entity,position,rotation,*,reset):
-        old_cell=self._cell(entity);entity._position,entity._rotation=position,rotation
+    def _can_transfer(self,entity,world):
+        if (not self._gateway_eligible(entity) or entity._busy or world is entity.instance
+                or world is None or self.server.instances.get(world.name) is not world):
+            return False
+        vehicles=getattr(self.server,'_vehicles',None)
+        return vehicles is None or not vehicles._living_riders.get(entity)
+
+    def _transfer(self,entity,world,position,rotation):
+        """Commit a world change and both index updates without yielding to a viewer."""
+        if not self._can_transfer(entity,world):return False
+        position,rotation=self._position(world,position,rotation)
+        if (gateways:=getattr(self.server,'_gateway_contacts',None)) is not None:
+            gateways.forget(entity)
+        old_cell=self._cell(entity)
+        entity.instance=world
+        entity._velocity=(0.,0.,0.)
+        entity._on_ground=False
+        self._set_position(entity,position,rotation,reset=True,old_cell=old_cell)
+        return True
+
+    async def transfer(self,entity,world,position,*,rotation=None):
+        """Move a living entity to a registered world without despawning its identity."""
+        if not self._transfer(entity,world,position,entity.rotation if rotation is None else rotation):
+            return False
+        # refresh includes old viewers whose seen entry now points at the destination.
+        await self.refresh(instance=world)
+        return True
+
+    def _set_position(self,entity,position,rotation,*,reset,old_cell=None):
+        if old_cell is None:old_cell=self._cell(entity)
+        entity._position,entity._rotation=position,rotation
         age=getattr(self,'_age_service',None)
         if age is not None:age.update(entity)
         if self._motion is not None:self._motion.wake(entity,reset=reset)
@@ -626,6 +686,15 @@ class LivingEntitiesModule:
             if not viewer.seen and self._viewers.get(player) is viewer:self._viewers.pop(player,None)
 
     async def refresh(self,*,instance=None):
+        # create() can collect contacts before an event loop is running.
+        nether=self._nether_portals
+        if nether is not None and nether._living_pending and nether._worker is None:
+            nether._schedule()
+        portals=self._end_portals
+        arrival=None
+        if portals is not None and portals._living_pending:
+            if await portals.flush_living(instance) and instance is not None:
+                arrival=portals.end if instance is portals.overworld else portals.overworld
         gateways=getattr(self.server,'_gateway_contacts',None)
         if gateways is not None and gateways._pending:
             await gateways.flush(self,instance)
@@ -633,7 +702,8 @@ class LivingEntitiesModule:
         if self.server is not None:
             worlds=tuple(self.server.instances.values()) if instance is None else (instance,)
             for world in worlds:players.update(world.players)
-        selected=[p for p in players if instance is None or p.instance is instance or any(
+            if arrival is not None:players.update(arrival.players)
+        selected=[p for p in players if instance is None or p.instance is instance or p.instance is arrival or any(
             s.entity.instance is instance for s in self._viewers.get(p,_EMPTY_VIEWER).seen.values())]
         for start in range(0,len(selected),16):
             await asyncio.gather(*(self._refresh_viewer(p) for p in selected[start:start+16]))

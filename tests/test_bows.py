@@ -115,9 +115,21 @@ class BowTCPTests(unittest.IsolatedAsyncioTestCase):
         d,q=await self.equipped('CreativeA',ammo=0)
         self.assertTrue(await self.bow.begin(q,0));self.clock.advance(1);await self.bow.release(q)
         self.assertEqual(self.inventory.inventories[q].held.damage,0);self.assertEqual(self.arrows.arrows[-1].pickup,'creative_only')
-    async def test_special_ammo_and_flame_without_fire_provider_refuse_to_draw(self):
-        c,p=await self.equipped();await self.inventory.set_item(p,45,self.inventory.item('spectral_arrow'))
-        self.assertFalse(await self.bow.begin(p,0));self.assertEqual(self.inventory.inventories[p].slots[9].count,8)
+    async def test_special_ammo_priority_consumption_and_infinity(self):
+        c,p=await self.equipped(infinity=1)
+        inv=self.inventory.inventories[p]
+        for item in (self.inventory.item('spectral_arrow'),self.inventory.item('tipped_arrow').with_potion('swiftness')):
+            await self.inventory.set_item(p,45,item)
+            await self.use(c);self.clock.advance(1);await self.release(c)
+            arrow=self.arrows.arrows[-1]
+            self.assertEqual((arrow.stack,arrow.pickup),(item,'allowed'))
+            self.assertIsNone(inv.slots[45])
+            self.assertEqual(inv.slots[9].count,8)
+            if item.is_potion('swiftness'):
+                self.assertIn((11,1,0xff33ebff-2**32),self.arrows._metadata(arrow,arrow.payload).entries)
+
+    async def test_flame_without_fire_provider_refuses_to_draw(self):
+        c,p=await self.equipped()
         await self.inventory.set_item(p,45,None);await self.inventory.set_item(p,36,self.item('bow',enchantments={'flame':1}))
         self.assertFalse(await self.bow.begin(p,0))
     async def test_offhand_break_and_power_punch_snapshot(self):

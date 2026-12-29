@@ -1,4 +1,4 @@
-"""Optional ordinary bow use. No idle tick and no client-owned inventory edits."""
+"""Optional bow use. No idle tick and no client-owned inventory edits."""
 from dataclasses import dataclass
 import math
 import random
@@ -95,7 +95,7 @@ class BowModule:
         slot=45 if hand else 36+inv.selected;item=inv.slots[slot]
         if item is None or item.item_id!=self.data['bow_item'] or self._profile(item) is None:return False
         _,ammo=self._ammo(inv)
-        if (ammo is None and p.game_mode!=1) or (ammo is not None and ammo.item_id!=self.data['arrow_item']):return False
+        if (ammo is None and p.game_mode!=1):return False
         try:lease=self.queue.reserve(p)
         except MemoryError:return False
         token=object();self._pending[p]=token
@@ -137,8 +137,8 @@ class BowModule:
             if power<.1:return False
             inv=u.inventory;before=snapshot(inv);mode=p.game_mode;pose=self._pose(p)
             ammo_slot,ammo=self._ammo(inv);profile=self._profile(u.item)
-            if profile is None or (ammo is None and mode!=1) or (ammo is not None and ammo.item_id!=self.data['arrow_item']):return False
-            base,punch,infinity,flame=profile;free=mode==1 or infinity
+            if profile is None or (ammo is None and mode!=1):return False
+            base,punch,infinity,flame=profile;free=mode==1 or (infinity and ammo.item_id==self.data['arrow_item'])
             projectile=self.inventory.item('arrow') if ammo is None else ammo.with_count(1)
             position=(pose[0][0],pose[0][1]+self.data['eye_heights'][pose[4]]-self.data['eye_offset'],pose[0][2])
             velocity=launch_velocity(*pose[1],power,pose[5],pose[2],self.rng)

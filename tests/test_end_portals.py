@@ -8,6 +8,7 @@ from mcserver.interaction_data import interaction_data
 from mcserver.modules.containers import ContainerModule
 from mcserver.modules.creative import CreativeModule
 from mcserver.modules.end_portals import EndPortalModule
+from mcserver.modules.entities import LivingEntitiesModule
 from mcserver.modules.items import ItemEntitiesModule
 from mcserver.modules.player_inventory import PlayerInventoryModule
 from mcserver.modules.sleep import SleepModule
@@ -21,7 +22,7 @@ from mcserver.protocol.packets.vitals import ClientCommand
 from mcserver.world.end import BIOMES
 from mcserver.world.end_portal import END_ARRIVAL, EndPortalGeometry, EndPortalSquare, landing_cells
 from test_sleep import bed_states
-from test_visibility import RecordingClient
+from test_visibility import RecordingClient, parse_spawn
 from test_vitals import Clock, respawn
 
 
@@ -116,8 +117,9 @@ class EndPortalNetworkTests(unittest.IsolatedAsyncioTestCase):
         self.portals = EndPortalModule(self.world,self.end,clock=self.clock)
         for module in (self.vitals,self.inventory,self.items,CreativeModule(inventory=self.inventory),
                        SurvivalModule(self.inventory,self.items,auto_tick=False),ContainerModule(self.inventory),
-                       self.sleep,self.portals):
+                       self.sleep):
             self.server.install(module)
+        self.portal_handle = self.server.install(self.portals)
         self.server.events.on(PlayerLoginEvent,lambda event:setattr(event,'game_mode',1) if event.player.username.startswith('Creative') else None)
 
         async def command(event):
@@ -239,6 +241,43 @@ class EndPortalNetworkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.world.get_block(*square.center),chest)
         self.assertEqual(self.world.get_block(1,64,0),self.portals.geometry.frames['east'][0])
         self.assertEqual(self.inventory.inventories[player].held.count,1)
+
+    async def test_tcp_living_round_trip_replicates_same_identity_in_only_one_world(self):
+        self.portal_handle.uninstall()
+        entities = LivingEntitiesModule(clock=self.clock,auto_tick=False)
+        self.server.install(entities)
+        self.portals = EndPortalModule(self.world,self.end,entities=entities,clock=self.clock)
+        self.server.install(self.portals)
+        self.assertTrue(await self.portals.open_ring(self.frame(missing=None).center))
+        self.assertTrue(await self.portals.open_exit(RETURN))
+        home, local = await self.client('Home')
+        away, remote = await self.client('Away')
+        await self.enter(away)
+        pig = await entities.spawn(self.world,'pig',(.5,64.,2.5),baby=True)
+        await self.barrier(home)
+        self.assertTrue(entities.visible_to(local,pig))
+        self.assertFalse(entities.visible_to(remote,pig))
+
+        async def cross(source,target,location,point):
+            before,after = len(source.packets),len(target.packets)
+            await entities.move(pig,location)
+            await self.barrier(source)
+            await self.barrier(target)
+            removes = [PacketReader(b) for n,b in source.packets[before:] if n=='entity_destroy']
+            self.assertEqual([(r.read_varint(),r.read_varint()) for r in removes],[(1,pig.entity_id)])
+            spawns = [parse_spawn(b) for n,b in target.packets[after:] if n=='spawn_entity']
+            self.assertEqual([(s['id'],s['uuid'],s['position']) for s in spawns],
+                             [(pig.entity_id,pig.uuid,point)])
+            self.assertFalse(any(n=='respawn' for n,_ in target.packets[after:]))
+
+        await cross(home,away,(3.5,64.,.5),END_ARRIVAL)
+        self.assertTrue(entities.visible_to(remote,pig))
+        self.assertFalse(entities.visible_to(local,pig))
+        self.clock.advance(16.)
+        await cross(away,home,(96.5,49.,.5),self.world.spawn)
+        self.assertTrue(entities.visible_to(local,pig))
+        self.assertFalse(entities.visible_to(remote,pig))
+        self.assertFalse(self.portals._credits)
 
     async def test_first_return_credits_then_bed_and_second_return_reuses_transfer(self):
         square = self.frame(missing=None)

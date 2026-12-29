@@ -212,27 +212,26 @@ class WildlifeBehaviorsModule:
         return any(p.connection.play_joined and not p.connection.closing and p.has_chunk(cx, cz)
                    for p in world.players)
 
-    def _pause(self, cell, key):
-        # Reservations count toward the same hard limit as scheduled work.
+    def _pause_egg(self, cell, key):
+        # An egg has no living entity in the cell index. Retain its bounded reservation.
         if key not in self._paused.get(cell, ()):
             slot = self.queue.reserve(key)
             self._paused.setdefault(cell, {})[key] = slot
-            if key[0] == "turtle_egg" and self._unwatch_eggs is None:
+            if self._unwatch_eggs is None:
                 self._unwatch_eggs = self.server.observe_block_commits(self._egg_edits)
 
     def _stop_egg_watch(self):
-        if self._unwatch_eggs is not None and not any(
-                key[0] == "turtle_egg" for waiting in self._paused.values() for key in waiting):
+        if self._unwatch_eggs is not None and not self._paused:
             self._unwatch_eggs()
             self._unwatch_eggs = None
 
     def _egg_edits(self, world, changes, reset):
         if changes is None:
-            for cell, waiting in tuple(self._paused.items()):
+            for cell in tuple(self._paused):
                 if cell[0] is world and (reset is None or cell[1:] == reset):
-                    for key in tuple(waiting):
-                        if key[0] == "turtle_egg":
-                            self._take_paused(cell, key).abort()
+                    for slot in self._paused.pop(cell).values():
+                        slot.abort()
+            self._stop_egg_watch()
         else:
             for x, y, z, state in changes:
                 cell = world, x // 16, z // 16
@@ -247,41 +246,39 @@ class WildlifeBehaviorsModule:
             slot = waiting.pop(key, None)
             if not waiting:
                 del self._paused[cell]
-            if slot is not None and key[0] == "turtle_egg":
                 self._stop_egg_watch()
             return slot
 
     def _cancel_activity(self, entity, kind):
         key = kind, entity
-        slot = self._take_paused(self.entities._cell(entity), key)
-        if slot is not None:
-            slot.abort()
         if key in self.queue.pending:
             self.queue.discard(key)
 
-    def _on_cell_change(self, entity, old, new):
-        if not self._paused or old not in self._paused:
-            return
-        key = _REPEATING.get(entity.kind.name), entity
-        slot = self._take_paused(old, key)
-        if slot is not None:
-            if self._visible(new):
-                slot.commit(self.clock() + self.rng.uniform(*_INTERVALS[key[0]]))
-            else:
-                self._paused.setdefault(new, {})[key] = slot
+    def _activity_kind(self, entity):
+        state = self._states.get(entity)
+        if state is None or entity.dead:
+            return None
+        if state.species == "panda" and (not entity.baby or 5 not in (state.main_gene, state.hidden_gene)):
+            return None
+        return _REPEATING.get(state.species)
 
-    def _schedule_activity(self, entity, kind):
+    def _on_cell_change(self, entity, old, new):
+        kind = self._activity_kind(entity)
+        if kind is None:
+            return
+        if self._visible(new):
+            self._schedule_activity(entity, kind, visible=True)
+        else:
+            self._cancel_activity(entity, kind)
+
+    def _schedule_activity(self, entity, kind, *, visible=False):
         if not self._active or not self.entities.contains(entity) or entity.dead:
             return
         key = kind, entity
-        cell = self.entities._cell(entity)
-        if key in self.queue.pending or key in self._paused.get(cell, ()):
+        if key in self.queue.pending or not (visible or self._visible(self.entities._cell(entity))):
             return
         try:
-            if self._visible(cell):
-                self.queue.set(key, self.clock() + self.rng.uniform(*_INTERVALS[kind]))
-            else:
-                self._pause(cell, key)
+            self.queue.set(key, self.clock() + self.rng.uniform(*_INTERVALS[kind]))
         except MemoryError:
             # Optional behaviour must not interrupt chunk acknowledgement.
             return
@@ -788,14 +785,21 @@ class WildlifeBehaviorsModule:
     async def on_view(self, event: PlayerViewEvent) -> None:
         if not self._active:
             return
-        if self._paused:
+        if self._paused or self._states:
             for cx, cz in event.confirmed:
-                waiting = self._paused.pop((event.player.instance, cx, cz), None)
+                cell = event.player.instance, cx, cz
+                waiting = self._paused.pop(cell, None)
                 if waiting:
-                    for key, reservation in waiting.items():
-                        interval = _INTERVALS.get(key[0])
-                        reservation.commit(self.clock() + (self.rng.uniform(*interval) if interval else 0.))
+                    for reservation in waiting.values():
+                        reservation.commit(self.clock())
                     self._stop_egg_watch()
+                # Only newly confirmed cells can wake recurring activities. Distant
+                # entities keep no timers, reservations or second spatial index.
+                for identity in self.entities._cells.get(cell, ()):
+                    entity = self.entities.get(identity)
+                    kind = self._activity_kind(entity)
+                    if kind is not None and (kind, entity) not in self.queue.running:
+                        self._schedule_activity(entity, kind, visible=True)
         if not self._traders:
             return
         for rec in tuple(self._traders.values()):
@@ -812,7 +816,6 @@ class WildlifeBehaviorsModule:
                 return
             cell = self.entities._cell(ent)
             if not self._visible(cell):
-                self._pause(cell, key)
                 return
             if kind == "sniffer_dig":
                 await self.dig_at(ent)
@@ -834,7 +837,7 @@ class WildlifeBehaviorsModule:
             cell = world, pos[0] // 16, pos[2] // 16
             if not self._visible(cell):
                 if self._idata.block(world.get_block(*pos)).name == "turtle_egg":
-                    self._pause(cell, key)
+                    self._pause_egg(cell, key)
                 return
             await self.step_egg(world, pos)
         elif kind == "trader_leash":

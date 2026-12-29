@@ -1142,9 +1142,10 @@ yoksa yumurta yerinde kalır. Yavrular birlikte çıktığında büyüme takibin
 isteğe bağlı `EntityAgeModule` üstlenir.
 
 Kurbağaların avlanması, sniffer’ların kazması ve zayıf gen taşıyan yavru
-pandaların hapşırması da onaylı görüşe bağlıdır. Bu işler görüş dışında
-zamanlayıcı çalıştırmaz. Bekleyen kayıtlar modülün 512 işlik ortak sınırına
-dahildir. Sınır dolduğunda yeni isteğe bağlı davranışlar planlanamayabilir.
+pandaların hapşırması da onaylı görüşe bağlıdır. Görüş dışında zamanı gelen
+iş tekrarlanmaz. Chunk yeniden onaylandığında modül canlıları mevcut hücre
+indeksinden bulur. Yalnızca bekleyen yumurtalar için kuyrukta yer ayrılır.
+Etkin işler ve ayrılan yerler birlikte 512 ile sınırlıdır.
 
 ## Doğal çiftlik hayvanları
 
@@ -1302,11 +1303,24 @@ Ana elde **eşya türü** değişince saldırı yükü sıfırlanır. Aynı tür
 
 `PlayerCombatModule(..., max_players=1024)` savaş kayıtlarını sınırlar. Mevcut crouch/fly alanları ve yeni sprint durumu tek küçük flag değerinde tutulur. Saldırı yükü aritmetik 20 Hz zaman ızgarasında hesaplanır; genel tick, thread veya bekleyen oyuncu görevi eklenmez. İlk saldırı hazır başlar. Büyüler native normal üst seviyeleriyle sınırlıdır; desteklenmeyen özel seviyelerde atış/vuruş kaynağı harcanmaz. Bane yavaşlığı, özel silahlar ve tam player travel ayrı işlerdir.
 
-Demoda normal yay ve ok kullanılabilir. Üç tick'ten kısa çekiş atış yapmaz; 20 tick tam çekiştir. Ok blok şekillerine çarpar, saplanır ve sarsılma süresi bittikten sonra toplanabilir. Survival/adventure atışı bir ok ve bir dayanıklılık harcar. Power, Punch, Infinity ve Kırılmazlık desteklenir. Infinity yine en az bir normal ok gerektirir. Creative mühimmatsız atabilir. Creative/Infinity okunu yalnız creative oyuncu kaldırabilir ve envanterine ok eklenmez.
+Yay normal ok, spektral ok ve iksirli ok kullanır. En az 3 adım çekiş
+gerekir. 20 adımda tam güce ulaşır. Ok bir bloğa saplandığında sarsılma
+süresi bittikten sonra toplanabilir.
+
+- **Sonsuzluk** yalnızca normal okları korur. Diğer eldeki özel ok
+  önceliklidir ve hayatta kalma modunda her atışta bir tane harcanır.
+- **Yaratıcı modda** mühimmatsız atış yapılabilir. Harcanmadan atılan
+  oklar toplanırken envantere eklenmez.
+- **Spektral ok** oyuncuya 10 saniye parlama verir. **İksirli ok**
+  oyuncuya süreli etkiyi normal süresinin sekizde biri kadar uygular.
+  Bu etkiler için `StatusEffectsModule` kurun. Diğer canlılarda anlık
+  iyileştirme ve hasar desteklenir. Saplanan iksirli ok toplandığında
+  iksir içeriği korunur.
 
 Kendi oyununda `ArrowsModule(inventory, vitals, entities=entities)` ve ardından `BowModule(inventory, vitals, arrows)` kurulur (`mcserver.modules.arrows` / `mcserver.modules.bows`). Yaşayan varlık sağlayıcısı isteğe bağlıdır. `bow.entity_packets(player)` visibility'nin `extra_packets` sağlayıcısına eklenir. `PlayerShootEvent` atışı iptal edebilir veya sonlu, en çok 32 blok/tick hızını değiştirebilir. Demo `--no-bows` ile bu iki modülü kapatır; çıplak `Server` bunları kurmaz.
 
-Yay normal ok kullanır. Tercih edilen mühimmat spectral/tipped ise atış başlamaz ve envanter korunur. Özel oklar, delme, arbalet, patlama ve yaratıklara özgü savunmalar sonraki aşamalardır. Boş client tick’i atışa devredilen hareketi sıfırlar.
+Güç, Yumruk ve Kırılmazlık büyüleri desteklenir. Alev büyüsü için
+`FireModule` gerekir. Boş istemci adımı, atışa aktarılan hareketi sıfırlar.
 
 Varsayılan ok sınırları: 128 kayıt, oyuncu başına 64 görünür ok, 1.024 oyunculuk çarpışma indeksi. Bir tur en çok 32 uçuş adımı ve yumuşak 3 ms CPU bütçesi kullanır. ACK edilmiş izleyicisi olmayan chunk'ta uçuş durur; bu framework'ün yük politikasıdır. Saplanmış ok için 7 tick sarsılma ve 1.200 tick'e denk gelen 60 saniyelik ömür kullanılır. Uçuş veya son tarih yokken worker yoktur; saplanmış oklar için sürekli 20 Hz döngü kurulmaz. Ham `instance.set_block` olay yaymaz; otomatik saplanma güncellemesi için `BlocksChangedEvent` yayımlanır veya `auto_tick=False` ile elle `tick()` çağrılır.
 
@@ -1461,13 +1475,91 @@ arasında bir obsidiyen iç alanını çakmak veya ateş topuyla tutuşturabilir
 Survival’da bekleme varsayılan olarak 80 tik, Creative’de 0 tiktir.
 Nether’a giderken yatay koordinatlar 8’e bölünür ve dönüşte 8 ile çarpılır.
 Modül yakındaki kayıtlı portalları arar ve uygun boş alan bulursa çıkış
-inşa eder. `NetherGenerator` ile yeni çıkışlar sağlam zemine oturur ve
-iki tarafta yürünebilir alan bırakır. Kullanılabilir alan yoksa oyuncu
-kaynak dünyada kalır.
+inşa eder. `NetherGenerator` ile ilk tercih iki tarafında yürünebilir alan
+bulunan kuru bir zemindir. Böyle bir yer yoksa oyuncu için obsidiyen
+platform kurulabilir. Dünya sınırı veya kapasite buna da izin vermiyorsa
+oyuncu kaynak dünyada kalır.
 
 `GameRulesModule(extra_rules=PORTAL_RULES)` portal girişine ve bekleme
 sürelerine ait kuralları sunar. `--nether` bu kuralları demoda ekler.
-Boyutlar ilk girişten önce oluşturulabilir. Yaratık geçişi ve Vanilla’nın tam Nether çıkış yerleşimi sonraki çalışmalardır.
+Boyutlar ilk girişten önce oluşturulabilir. Çıkış araması sınırlı bir alanı tarar.
+
+### Canlıların Nether yolculuğu
+
+Demo, canlılar ve Nether açıkken iki yönlü geçişi etkinleştirir.
+Kendi sunucunuzda kurulu `LivingEntitiesModule` örneğini portal modülünü
+oluştururken verin. `entities` verilmezse yalnızca oyuncular taşınır.
+
+```python
+portals = NetherPortalModule(overworld, nether, entities=living)
+server.install(portals)
+```
+
+Canlı gövdesi portal alanına girince geçiş sıraya alınır. Modül her
+adımda en fazla 64 teması işler ve en fazla bir kez yeni çıkış yeri arar.
+`auto_tick=False` kullanıyorsanız `await portals.tick()` çağırın.
+Nether’a giriş kuralı canlılar için de geçerlidir. Oyuncuların bekleme
+süreleri canlılara uygulanmaz.
+
+Çıkışta canlının genişliği ve yüksekliği dikkate alınır. İki bloktan geniş
+veya üç bloktan yüksek canlılar için yeterince büyük bir çıkışın önceden
+açılmış olması gerekir. Canlılar için yeni çıkış açılırken mevcut yapılar
+kazılmaz. Uygun alan bulunamazsa canlı kaynak dünyada kalır.
+Ejderha, Wither ve oyuncu taşıyan binekler geçemez.
+
+Çıkış portalında kalan canlı geri sıçramaz. Tekrar geçiş için portalı
+terk edip 15 saniye beklemesi gerekir. Bu sırada portal modülü boşta
+çalışmaz. Hedefteki oyuncu ilgili chunk grubunu onaylayınca canlıyı görür.
+
+## Fırlatılan eşyalar
+
+`ThrowablesModule` kartopu, yumurta, Ender incisi, deneyim şişesi,
+fırlatılabilir iksir, kalıcı iksir, rüzgâr yükü ve Ender Gözü’nü yönetir.
+Önce envanter ve sağlık modüllerini kurun. Canlılara isabet ve yumurtadan
+civciv çıkması için aynı sunucudaki canlı modülünü de bağlayın.
+
+```python
+from mcserver.modules.throwables import ThrowablesModule
+
+throws = ThrowablesModule(inventory, vitals, entities=entities, max_projectiles=128)
+handle = server.install(throws)
+shot = await throws.spawn_from(world, "snowball", (0.5, 70., 0.5), (1.5, 0., 0.))
+```
+
+`spawn_from` verilen konum ve hızla doğrudan atış oluşturur. Oyuncu
+envanterini değiştirmez. Hız en fazla 32 blok/adım olabilir. Uçuş sınırı
+dolduğunda çağrı `None` döndürür. Oyuncu bu sırada eşya kullanırsa
+envanteri korunur, bekleme süresi başlamaz ve kullanım sayacı artmaz.
+
+- Kartopu ve yumurta cam panel gibi ince yüzeylere de çarpar. Yumurta
+  dört civciv çıkaracaksa tümü için boş yer gerekir.
+- Ender incisi, çarpılan yüzeyin oyuncuya bakan tarafına sığacak yer
+  arar. Oyuncu sığmazsa ışınlanmaz ve inci hasarı almaz.
+- `PlayerMotionModule` ile ayağınıza doğru rüzgâr yükü atarak
+  sıçrayabilirsiniz. Katı bir engelin arkasındaki hedef itilmez.
+- Su iksiri yakındaki ateşi söndürür. `FireModule` kuruluysa yanan
+  oyuncu ve canlıları da söndürür. Oyunculardaki süreli etkiler için
+  `StatusEffectsModule`, deneyim şişeleri için `experience=` ile
+  `ExperienceModule` bağlayın.
+- Patlayıcı iksirlerde şişeyle hedefin çarpışma kutuları arasındaki
+  mesafe arttıkça anlık hasar, iyileştirme ve süreli etkilerin süresi
+  azalır. Hesaplanan süre 20 adım veya daha kısaysa etki uygulanmaz.
+  Sonsuz süreli etkiler bu sınırdan muaftır. Anlık iyileştirme ve hasar
+  için `VitalsModule` yeterlidir.
+
+### Kalıcı iksirler
+
+Etki taşıyan kalıcı iksir çarptığında şişenin yerini 3 blok yarıçaplı
+bir bulut alır. Bulut 10 adım bekler, ardından her 5 adımda bir alanı
+tarar. Aynı hedefe yeniden etki etmesi için 20 adım geçmesi gerekir.
+Bulut zamanla daralır ve her uygulamada yarıçapı yarım blok daha azalır.
+Kaybolana kadar `max_projectiles` sınırında bir yer tutar.
+
+Süreli etkiler oyunculara normal sürenin dörtte biri kadar uygulanır.
+Diğer canlılar için şimdilik yalnızca anlık iyileştirme ve hasar desteklenir.
+Bu iki etki ölümsüz türlerde tersine döner. İksirin özel rengi varsa
+bulut o rengi alır. Aksi hâlde görünür etkilerin renkleri, seviyelerine
+göre ağırlıklandırılarak karıştırılır.
 
 ## Ender Gözü
 
@@ -1505,6 +1597,85 @@ On iki gözü olan içe bakan bir çerçeveyi `open_ring` ile de açabilir.
 Survival’da göz harcanır ve portal alanındaki sıradan blokların ganimeti
 kurulu eşya modülüyle düşer. Blok varlıkları korunur. İniş platformu
 kapandığında oyuncu kaynak dünyada kalır.
+
+### Canlıların End yolculuğu
+
+Demo, canlılar ve End açıkken iki yönlü geçişi etkinleştirir. Kendi sunucunuzda
+canlı modülünü portal modülüne bağlayın. `entities` seçeneğini boş bırakırsanız
+portalı yalnızca oyuncular kullanır.
+
+```python
+from mcserver.modules.entities import LivingEntitiesModule
+from mcserver.modules.end_portals import EndPortalModule
+
+living = LivingEntitiesModule()
+server.install(living)
+portals = EndPortalModule(overworld, end, entities=living)
+server.install(portals)
+```
+
+Canlı, açık portal yüzeyine gövdesiyle temas edince End platformuna gider.
+Dönüş portalı onu Overworld’ün başlangıç noktasına getirir. Hedefte zemin
+yoksa veya gövdesi blokların içine girecekse kaynak dünyada kalır.
+Tekrar geçiş için 15 saniye beklenir. Ejderha, Wither ve üzerinde oyuncu
+bulunan binekler bu portaldan geçmez. [Nether portalı](#canlıların-nether-yolculuğu)
+ayrı olarak etkinleştirilebilir.
+
+`await living.spawn(...)` ve `await living.move(...)` temasları kendi
+yayınlarında işler. Çok sayıda canlıyı `living.create(...)` ile eklediğinizde
+`await living.refresh(instance=overworld)` çağırın.
+
+Bir oyun kuralı için konumu kendiniz belirlemek isterseniz
+`await living.transfer(mob, hedef, (x, y, z))` kullanabilirsiniz.
+Bu çağrı dünya ve koordinat sınırlarını denetler. Güvenli zemin seçimi
+uygulamaya aittir. Başarılı geçişte kimlik, sağlık, yaş ve yön korunur.
+Hız ve birikmiş düşüş mesafesi sıfırlanır.
+
+## Ender Dragon ve Wither
+
+Demo, End’e ilk girişte bir ejderha ve yedi kule kristali oluşturur.
+Özel bir dünyada `EndGenerator(seed, bedrock_caps=True)` kullanırsanız
+kristallerin altındaki bedrock doğrudan araziye eklenir. Böylece ilk
+karşılaşmada yedi kule için blok deposunda ayrı chunk tutmak gerekmez.
+Varsayılan üretici kulelerin tepesinde End çubuğu kullanır.
+
+Ejderha merkezden 128 blok, Wither kendi konumundan 64 blok içinde
+oyuncu varken hareket eder. Menzilden ayrıldığınızda sağlık çubuğu
+kapanır. İzleyicisi olan bir karşılaşma veya uçan ateş topu kalmadığında
+`BossesModule` otomatik simülasyonu durdurur. `auto_tick=False` seçerseniz
+oyun kodunuz `await bosses.step()` ile karşılaşmaları ilerletebilir.
+
+İlk zaferde dönüş portalının üstünde bir ejderha yumurtası belirir.
+Ejderhayı tekrar çağırmak için açık portalın dört ana yönünde,
+merkezden üç blok uzaktaki bedrock üzerine birer End kristali koyun.
+Kristal olan bir yere tekrar tıklamak ikinci eşya harcamaz.
+Oklar, önlerine bir blok veya canlı çıkmadığında ilk kristali kırar.
+
+`BossesModule` varsayılan olarak tüm dünyalarda toplam 256 kristal tutar.
+`max_crystals` ile bu sınırı değiştirebilirsiniz. Yeni ejderhaya veya
+yenilenecek kule kristallerine yer yoksa dört kristal yerinde ve portal
+açık kalır. Zafer anında blok deposuna sığmayan dönüş portalı, End’e bir
+sonraki girişte yeniden denenir. XP ikinci kez verilmez.
+
+## Ateş topları ve Wither kafatasları
+
+Atışlar her adımda izledikleri yol üzerindeki ilk bloğa, oyuncuya veya
+canlıya çarpar. Çitin taşan kısmı atışı durdurur. Kısa çim ve su durdurmaz.
+İstemci ilgili chunk’ı onayladığında uçuşu o anki konumdan görür.
+Ghast ateş topuna vurarak onu baktığınız yöne geri gönderebilirsiniz.
+Katı blokların arkasındaki ateş toplarına ve End kristallerine vuramazsınız.
+
+- `FireModule` kuruluysa Blaze’in küçük ateş topu hasar alan hedefi
+  tutuşturabilir. Blok yüzeyinde ateş oluşması için `FirePhysicsModule`
+  ve o yüzde ateşi destekleyen bir blok gerekir.
+- `StatusEffectsModule` açıksa Wither kafatası isabeti, hasar alan oyuncuya
+  200 oyun adımı boyunca Wither II uygular. İptal edilen hasar etki vermez.
+- `mob_griefing` kapalıyken canlıların ateş topları blokları tutuşturmaz.
+  Ghast ve Wither patlamaları blokları kırmaz.
+
+`BossesModule.spawn_fireball` en fazla 32 blok/adım hız kabul eder.
+Varsayılan `max_projectiles=128` sınırına ulaşıldığında çağrı `None` döndürür.
+Atışlar en fazla 200 adım uçar. Geri yansıtma bu süreyi yeniden başlatır.
 
 ## End geçitleri
 
@@ -1551,7 +1722,7 @@ oyuncu taşıyan canlı binek için 10 oyun adımı beklenir. Geçidin kendi
 `VehiclesModule` kuruluysa canlı binek, sürücüsü ve varsa ikinci yolcusu
 birlikte taşınır. Yolcular için de baş mesafesi kontrol edilir. Hedefte
 bineği ilk kez gören istemci biniş sırasını da alır. Geçitler aynı End dünyasında çalışır.
-Yaratıkların farklı dünyalar arasındaki portal geçişi henüz uygulanmadı.
+Overworld ile End arasındaki yolculuk için [End portalı](#canlıların-end-yolculuğu) kullanılır.
 
 `await living.spawn(...)` ve `await living.move(...)` geçişi kendi
 yayınlarında tamamlar. `living.create(...)` ile toplu oluşturma yaparken
@@ -1587,9 +1758,18 @@ harekete geçirir. Kodunuz bekleyen bir araca doğrudan hız verdiğinde
 `vehicles.wake(cart)` çağırın. `auto_tick=False` kullanan uygulama
 `await vehicles.step()` çağrılarını kendisi yönetir.
 
-Düşüş kontrolü aracın merkezinin altındaki çarpışma yüzeyini esas alır.
-Tam yan çarpışma, ray eğrileri ve su fiziği yaklaşık düzeydedir. Komut
-bloklu vagon ve yaratık üreticili vagon desteklenmiyor.
+Vagonlar rayın iki kenar orta noktası arasında ilerler. Dönüşte kalan
+mesafeyi bağlı raya taşır, rampada yüksekliği konuma göre değiştirir.
+Yatay harekette blokların çarpışma şekilleri ve aracın gövde ölçüleri
+kullanılır. Sürücü tekneyi bir engelin arkasına taşımaya çalışırsa
+sunucu son geçerli konumu geri gönderir. Araç sınırı dolduğunda
+yerleştirme oyuncunun eşyasını tüketmez.
+
+Boş tekneler merkezlerindeki su seviyesine göre yükselir veya alçalır.
+Su seviyesi değiştiğinde ilgili tekne yeniden hareket eder. Dikey düşüşte
+destek kontrolü aracın merkezini esas alır. Dönüşler düz çizgi parçalarıyla
+yaklaşık hesaplanır. Akıntının tekneyi sürüklemesi, komut bloklu vagon ve
+yaratık üreticili vagon desteklenmiyor.
 
 ## TNT
 

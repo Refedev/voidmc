@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 from mcserver import PlayerDamageEvent,EntityDamageEvent,BlocksChangedEvent,ItemPickupEvent
 from mcserver.modules.shields import ShieldModule
+from mcserver.modules.effects import StatusEffectsModule
 from mcserver.modules.living_physics import LivingPhysicsModule
 from mcserver.protocol.buffer import PacketReader
 from mcserver.world.arrow_physics import ArrowCollision,ArrowContext
@@ -43,6 +44,28 @@ class ArrowTCPTests(unittest.IsolatedAsyncioTestCase):
         self.world.set_block(5,70,5,light)
         arrow=await self.arrows.spawn(self.world,(5.5,70.8,5.5),(.1,0.,0.))
         await self.advance();self.assertTrue(arrow.water)
+    async def test_tipped_arrow_color_and_potion_survive_embedding_and_pickup(self):
+        c=await self.client();p=self.player(c)
+        self.world.set_block(2,65,0,1)
+        stack=self.inventory.item('tipped_arrow').with_potion('swiftness')
+        arrow=await self.arrows.spawn(self.world,(.5,65.,.5),(3.,0.,0.),owner=p,stack=stack,critical=True)
+        await self.advance();await c.barrier()
+        self.assertTrue(arrow.in_ground)
+        colors=[]
+        for name,body in c.packets:
+            if name!='entity_metadata':continue
+            reader=PacketReader(body)
+            if reader.read_varint()!=arrow.entity_id:continue
+            for _ in range(2):
+                reader.read_ubyte();reader.read_varint();reader.read_ubyte()
+            self.assertEqual((reader.read_ubyte(),reader.read_varint()),(11,1))
+            colors.append(reader.read_varint())
+            self.assertEqual(reader.read_rest(),b'\xff')
+        self.assertEqual(colors,[0xff33ebff-2**32]*2)
+        p._handler.x=1.;self.clock.advance(.35);await self.arrows.tick();await c.barrier()
+        self.assertFalse(arrow.alive)
+        self.assertIn(stack,self.inventory.inventories[p].slots)
+
     async def test_wall_embedding_native_offset_shake_pickup_and_packets(self):
         c=await self.client();p=self.player(c)
         self.world.set_block(2,65,0,1)
@@ -66,6 +89,39 @@ class ArrowTCPTests(unittest.IsolatedAsyncioTestCase):
         other=await self.arrows.spawn(self.world,(9.5,70.,5.5),(1.,0.,0.))
         await self.advance();self.assertTrue(other.in_ground)
         self.clock.advance(60);await self.arrows.tick();self.assertFalse(other.alive)
+    async def test_special_hits_find_installed_effect_policy(self):
+        effects=StatusEffectsModule(self.vitals,auto_tick=False)
+        self.server.install(effects)
+        a,b,p,q=await self.pair()
+        for stack,name,ticks in ((self.inventory.item('spectral_arrow'),'glowing',200),
+                                 (self.inventory.item('tipped_arrow').with_potion('swiftness'),'speed',450)):
+            arrow=await self.arrows.spawn(self.world,(.5,65.,.5),(3.,0.,0.),owner=p,stack=stack)
+            await self.advance();await b.barrier()
+            self.assertFalse(arrow.alive)
+            self.assertAlmostEqual(effects.get(q,name).expires-self.clock(),ticks/20)
+            self.clock.advance(1.)
+
+    async def test_full_effect_store_does_not_abort_spectral_hit(self):
+        effects=StatusEffectsModule(self.vitals,auto_tick=False,max_effects=1)
+        self.server.install(effects)
+        a,b,p,q=await self.pair()
+        await effects.apply(p,'speed')
+        arrow=await self.arrows.spawn(self.world,(.5,65.,.5),(3.,0.,0.),owner=p,
+                                      stack=self.inventory.item('spectral_arrow'))
+        await self.advance()
+        self.assertFalse(arrow.alive)
+        self.assertEqual(self.vitals.get(q).health,14.)
+        self.assertEqual(effects.level(q,'glowing'),0)
+        self.assertEqual(effects._prepared,0)
+
+    async def test_harming_arrow_heals_undead_after_impact(self):
+        c=await self.client();p=self.player(c)
+        zombie=await self.entities.spawn(self.world,'zombie',(5.,64.,.5))
+        stack=self.inventory.item('tipped_arrow').with_potion('harming')
+        await self.arrows.spawn(self.world,(3.,65.,.5),(3.,0.,0.),owner=p,stack=stack)
+        await self.advance()
+        self.assertEqual(zombie.health,18.)
+
     async def test_player_hit_direct_cause_damage_and_punch(self):
         a,b,p,q=await self.pair();q._handler.on_ground=True
         arrow=await self.arrows.spawn(self.world,(.5,65.,.5),(3.,0.,0.),owner=p,punch=2)

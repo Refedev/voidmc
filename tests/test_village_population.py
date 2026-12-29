@@ -15,6 +15,27 @@ from test_framework import Client
 
 
 class StructureCacheTests(unittest.TestCase):
+    def test_fortress_locate_and_unrelated_queries_do_not_construct_blocks(self):
+        gen = NetherGenerator(42)
+        with patch.object(nether_fortress, '_region_fortress', side_effect=AssertionError('built blocks')):
+            center = nether_fortress.nearest_fortress(gen, 0, 0)
+            self.assertIsNotNone(center)
+            self.assertIsNone(nether_fortress.block_at(gen, 0, 58, 0))
+            self.assertIsNone(nether_fortress.block_at(gen, center[0], 80, center[2]))
+            self.assertEqual(nether_fortress.population_in_chunk(gen, 0, 0), ((), (), ()))
+            nether_fortress.decorate_chunk(gen, None, 0, 0)
+
+    def test_fortress_lookup_bounds_match_packed_blocks_in_both_coordinate_signs(self):
+        gen = NetherGenerator(42)
+        for rx, rz in ((0, 0), (-2, -1)):
+            with self.subTest(rx=rx, rz=rz):
+                entry = nether_fortress._region_fortress(gen.seed, rx, rz)
+                self.assertIsNotNone(entry)
+                coords = tuple(zip(*entry.blocks))
+                self.assertEqual(entry.bbox, tuple(map(min, coords)) + tuple(map(max, coords)))
+                for pos in entry.blocks:
+                    self.assertEqual(nether_fortress.block_at(gen, *pos), entry.blocks[pos])
+
     def test_structure_queries_release_generator_and_samples(self):
         gen = LandscapeGenerator(42)
         source = weakref.ref(gen)

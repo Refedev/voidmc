@@ -10,6 +10,9 @@ from .structure_blocks import StructureBlocks, chunk_population
 REGION_CHUNKS = 16  # 256x256 blocks per region
 REGION_BLOCKS = REGION_CHUNKS * 16
 MARGIN = 40
+_BRIDGE_REACH = 26
+_FLOOR = 58
+_PILLAR_BASE = 28
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +54,7 @@ def _palette() -> dict[str, int]:
     }
 
 
-def _pillar_down(out: dict[tuple[int, int, int], int], x: int, y_top: int, z: int, brick: int, y_bottom: int = 28) -> None:
+def _pillar_down(out: dict[tuple[int, int, int], int], x: int, y_top: int, z: int, brick: int, y_bottom: int = _PILLAR_BASE) -> None:
     for wy in range(y_bottom, y_top + 1):
         out[(x, wy, z)] = brick
 
@@ -90,15 +93,12 @@ def _build_bridge_z(
             _pillar_down(out, cx + 2, y - 2, wz, brick)
 
 
-@lru_cache(maxsize=32)
-def _region_fortress(seed: int, rx: int, rz: int) -> FortressInfo | None:
-    """Return FortressInfo for region `(rx, rz)`. Region (0,0) always generates one near (+80, -32..+32)."""
+@lru_cache(maxsize=128)
+def _layout(seed: int, rx: int, rz: int):
+    """Locate a fortress without allocating its block map or population."""
     h_val = _splitmix64(seed ^ (rx * 0x51F3A19B) ^ (rz * 0x29A7C3D1))
     if (rx != 0 or rz != 0) and (h_val % 5) >= 2:
         return None
-    p = _palette()
-    brick, fence, air = p["nether_bricks"], p["nether_brick_fence"], p["air"]
-
     if rx == 0 and rz == 0:
         cx = 84 + (h_val & 31)
         cz = 48 + ((h_val >> 8) & 31)
@@ -106,7 +106,21 @@ def _region_fortress(seed: int, rx: int, rz: int) -> FortressInfo | None:
         span = REGION_BLOCKS - 2 * MARGIN
         cx = rx * REGION_BLOCKS + MARGIN + (h_val % span)
         cz = rz * REGION_BLOCKS + MARGIN + ((h_val >> 20) % span)
-    y = 58
+    bounds = (cx-_BRIDGE_REACH, _PILLAR_BASE, cz-_BRIDGE_REACH,
+              cx+_BRIDGE_REACH, _FLOOR+6, cz+_BRIDGE_REACH)
+    return (cx, _FLOOR+1, cz), bounds
+
+
+@lru_cache(maxsize=32)
+def _region_fortress(seed: int, rx: int, rz: int) -> FortressInfo | None:
+    layout = _layout(seed, rx, rz)
+    if layout is None:
+        return None
+    center, bounds = layout
+    cx, _, cz = center
+    y = _FLOOR
+    p = _palette()
+    brick, fence, air = p["nether_bricks"], p["nether_brick_fence"], p["air"]
 
     out: dict[tuple[int, int, int], int] = {}
     fluids: set[tuple[int, int, int]] = set()
@@ -115,8 +129,8 @@ def _region_fortress(seed: int, rx: int, rz: int) -> FortressInfo | None:
     spawners: list[tuple[int, int, int, str]] = []
 
     # 1. Long crossing bridges + central junction platform (13x13)
-    _build_bridge_x(out, p, cx - 26, cx + 26, y, cz)
-    _build_bridge_z(out, p, cx, y, cz - 26, cz + 26)
+    _build_bridge_x(out, p, cx - _BRIDGE_REACH, cx + _BRIDGE_REACH, y, cz)
+    _build_bridge_z(out, p, cx, y, cz - _BRIDGE_REACH, cz + _BRIDGE_REACH)
     for dx in range(-4, 5):
         for dz in range(-4, 5):
             out[(cx + dx, y, cz + dz)] = brick
@@ -200,12 +214,9 @@ def _region_fortress(seed: int, rx: int, rz: int) -> FortressInfo | None:
     spawns.append((cx, y + 1, cz + 18, "skeleton", None))
     spawns.append((cx + 2, y + 1, cz + 2, "magma_cube", None))
 
-    xs = [k[0] for k in out]
-    ys = [k[1] for k in out]
-    zs = [k[2] for k in out]
     return FortressInfo(
-        center=(cx, y + 1, cz),
-        bbox=(min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)),
+        center=center,
+        bbox=bounds,
         blocks=StructureBlocks(out, fluids),
         spawns=tuple(spawns),
         chests=tuple(chests),
@@ -213,41 +224,48 @@ def _region_fortress(seed: int, rx: int, rz: int) -> FortressInfo | None:
     )
 
 
-def _get(gen, rx: int, rz: int) -> FortressInfo | None:
+def _for_chunk(gen, cx: int, cz: int) -> FortressInfo | None:
     if not getattr(gen, "structures", True):
+        return None
+    rx, rz = cx // REGION_CHUNKS, cz // REGION_CHUNKS
+    layout = _layout(gen.seed, rx, rz)
+    if layout is None:
+        return None
+    x0, _, z0, x1, _, z1 = layout[1]
+    if not (x0 // 16 <= cx <= x1 // 16 and z0 // 16 <= cz <= z1 // 16):
         return None
     return _region_fortress(gen.seed, rx, rz)
 
 
 def block_at(gen, x: int, y: int, z: int) -> int | None:
-    entry = _get(gen, (x // 16) // REGION_CHUNKS, (z // 16) // REGION_CHUNKS)
-    if entry is None:
+    if not getattr(gen, "structures", True):
         return None
-    bx0, by0, bz0, bx1, by1, bz1 = entry.bbox
+    rx, rz = x // REGION_BLOCKS, z // REGION_BLOCKS
+    layout = _layout(gen.seed, rx, rz)
+    if layout is None:
+        return None
+    bx0, by0, bz0, bx1, by1, bz1 = layout[1]
     if not (bx0 <= x <= bx1 and by0 <= y <= by1 and bz0 <= z <= bz1):
         return None
-    return entry.blocks.get((x, y, z))
+    return _region_fortress(gen.seed, rx, rz).blocks.get((x, y, z))
 
 
 def decorate_chunk(gen, chunk, cx: int, cz: int) -> None:
-    entry = _get(gen, cx // REGION_CHUNKS, cz // REGION_CHUNKS)
+    entry = _for_chunk(gen, cx, cz)
     if entry is None:
         return
     entry.blocks.stamp(chunk, cx, cz)
 
 
 def population_in_chunk(gen, cx: int, cz: int):
-    entry = _get(gen, cx // REGION_CHUNKS, cz // REGION_CHUNKS)
+    entry = _for_chunk(gen, cx, cz)
     if entry is None:
-        return (), (), ()
-    x0, _, z0, x1, _, z1 = entry.bbox
-    if not (x0 // 16 <= cx <= x1 // 16 and z0 // 16 <= cz <= z1 // 16):
         return (), (), ()
     return chunk_population((entry,), cx, cz)
 
 
 def spawns_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str, str | None], ...]:
-    entry = _get(gen, cx // REGION_CHUNKS, cz // REGION_CHUNKS)
+    entry = _for_chunk(gen, cx, cz)
     if entry is None or not entry.spawns:
         return ()
     x0, z0 = cx * 16, cz * 16
@@ -256,7 +274,7 @@ def spawns_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str, st
 
 
 def chests_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str], ...]:
-    entry = _get(gen, cx // REGION_CHUNKS, cz // REGION_CHUNKS)
+    entry = _for_chunk(gen, cx, cz)
     if entry is None or not entry.chests:
         return ()
     x0, z0 = cx * 16, cz * 16
@@ -265,7 +283,7 @@ def chests_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str], .
 
 
 def spawners_in_chunk(gen, cx: int, cz: int) -> tuple[tuple[int, int, int, str], ...]:
-    entry = _get(gen, cx // REGION_CHUNKS, cz // REGION_CHUNKS)
+    entry = _for_chunk(gen, cx, cz)
     if entry is None or not entry.spawners:
         return ()
     x0, z0 = cx * 16, cz * 16
@@ -285,10 +303,10 @@ def nearest_fortress(gen, x: int, z: int, *, max_radius_regions: int = 8) -> tup
             for drz in range(-r, r + 1):
                 if r and abs(drx) != r and abs(drz) != r:
                     continue
-                entry = _get(gen, rx0 + drx, rz0 + drz)
-                if entry is None:
+                layout = _layout(gen.seed, rx0 + drx, rz0 + drz)
+                if layout is None:
                     continue
-                sx, sy, sz = entry.center
+                sx, sy, sz = layout[0]
                 d2 = (sx - x) ** 2 + (sz - z) ** 2
                 if d2 < best_d2:
                     best_d2 = d2

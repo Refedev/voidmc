@@ -8,6 +8,13 @@ from .protocol.buffer import PacketReader, PacketWriter, ProtocolError
 
 POTION_CONTENTS = 51
 
+# 26.1 entity_type/inverted_healing_and_harm expands the undead tag.
+INVERTED_HEALING = frozenset((
+    "husk", "camel_husk", "zombie_nautilus", "zombie_horse", "skeleton_horse", "parched",
+    "zombie", "skeleton", "drowned", "stray", "bogged", "wither_skeleton",
+    "zombified_piglin", "phantom", "wither", "zoglin", "zombie_villager",
+))
+
 
 @lru_cache(maxsize=1)
 def potion_registry():
@@ -146,9 +153,57 @@ _BASE_POTION_EFFECTS: dict[str, tuple[tuple[int, int, int, int], ...]] = {
 
 def potion_effects(payload: bytes) -> tuple[tuple[int, int, int, int], ...]:
     """Decode (effect_id, amplifier, duration_ticks, flags) tuples from POTION_CONTENTS bytes."""
-    names, effect_count = potion_registry()
     reader = PacketReader(payload)
     base, _, count = _header(reader)
+    return _read_effects(reader, base, count)
+
+
+# Indexed by 26.1 mob effect ID, exported by tools/CheckPotionCloud.java.
+_EFFECT_RGB = (
+    0x33EBFF, 0x8BAFE0, 0xD9C043, 0x4A4217, 0xFFC700, 0xF82423, 0xA9656A, 0xFDFF84,
+    0x551D4A, 0xCD5CAB, 0x9146F0, 0xFF9900, 0x98DAC0, 0xF6F6F6, 0x1F1F23, 0xC2FF66,
+    0x587653, 0x484D48, 0x87A363, 0x736156, 0xF87D23, 0x2552A5, 0xF82423, 0x94A061,
+    0xCEFFFF, 0x59C106, 0xC0A44D, 0xF3CFB9, 0x1DC2D1, 0x88A3BE, 0x0B6138, 0x44FF44,
+    0x292721, 0x16A6A6, 0xDE4058, 0xBDC9FF, 0x78695A, 0x99FFA3, 0x8C9B8C, 0x00FFEE,
+)
+
+
+def cloud_contents(payload: bytes):
+    """AreaEffectCloud forces full opacity even with a custom color."""
+    effects, color = _colored_contents(payload)
+    return effects, 0xFF000000 | (color & 0xFFFFFF)
+
+
+def arrow_contents(payload: bytes):
+    """Return effects and the signed VarInt for Arrow.ID_EFFECT_COLOR."""
+    effects, color = _colored_contents(payload)
+    if payload == b'\0\0\0\0':
+        return effects, -1
+    return effects, color - (1 << 32) if color >= 1 << 31 else color
+
+
+def _colored_contents(payload: bytes):
+    reader = PacketReader(payload)
+    base, color, count = _header(reader)
+    effects = _read_effects(reader, base, count)
+    if color is not None:
+        return effects, color
+    red = green = blue = total = 0
+    for effect, amp, _, flags in effects:
+        if flags & 2:
+            rgb = _EFFECT_RGB[effect]
+            weight = amp + 1
+            total += weight
+            red += weight * (rgb >> 16)
+            green += weight * ((rgb >> 8) & 255)
+            blue += weight * (rgb & 255)
+    if not total:
+        return effects, 0xFF385DC6
+    return effects, 0xFF000000 | (red // total << 16) | (green // total << 8) | (blue // total)
+
+
+def _read_effects(reader, base, count):
+    names, effect_count = potion_registry()
     out: list[tuple[int, int, int, int]] = []
     if base is not None:
         out.extend(_BASE_POTION_EFFECTS.get(names[base], ()))

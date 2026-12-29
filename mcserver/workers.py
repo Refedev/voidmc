@@ -93,8 +93,8 @@ def _interp_context(spec: tuple):
             )
         elif kind == "end":
             from .world.end import EndGenerator
-            (seed,) = params
-            generator = EndGenerator(seed)
+            seed, bedrock_caps = params
+            generator = EndGenerator(seed, bedrock_caps=bedrock_caps)
         elif kind == "platform":
             from .world.generator import PlatformGenerator
             radius, y, state = params
@@ -121,6 +121,12 @@ def _interp_light(max_cells: int):
         from .cache import ByteCache
         prep_cache = _worker_state.prepared = ByteCache(3 * 1024 * 1024, 96)
     return engine.data, engine, prep_cache
+
+
+def _build_edit_group(spec, coords):
+    """Return private native chunks, including the per-block fluid flags."""
+    encoder, generator = _interp_context(spec)
+    return tuple(((x, z), generator.generate(x, z, encoder)) for x, z in coords)
 
 
 def _build_raw_group(spec: tuple, coords: tuple[tuple[int, int], ...]) -> tuple:
@@ -262,7 +268,7 @@ def generator_spec(instance) -> tuple | None:
     if gtype is NetherGenerator:
         return ("nether", enc_spec, enc.dimension, biome, int(gen.seed), bool(gen.structures))
     if gtype is EndGenerator:
-        return ("end", enc_spec, enc.dimension, biome, int(gen.seed))
+        return ("end", enc_spec, enc.dimension, biome, int(gen.seed), gen.bedrock_caps)
     if gtype is PlatformGenerator:
         return ("platform", enc_spec, enc.dimension, biome, int(gen.radius), int(gen.y), int(gen.state))
     if gtype is EmptyGenerator:
@@ -470,6 +476,22 @@ class ServerWorkers:
             merged.extend(group_res)
         self.chunks_offloaded += len(merged)
         return merged
+
+    async def build_edit_chunks(self, spec, coords):
+        """Prepare a bounded edit spanning at most four neighboring chunks."""
+        if not coords:
+            return {}
+        if len(coords) > 4 or spec[0] not in ('landscape', 'nether', 'end'):
+            raise ValueError('expected at most four native terrain chunks')
+        if self.layout.chunk_backend == 'inline' and not self._closed:
+            return dict(_build_edit_group(spec, coords))
+        pool = self._get_chunk_pool()
+        loop = asyncio.get_running_loop()
+        groups = group_chunk_coords(coords, self.layout.chunk_workers, max_group=4)
+        results = await asyncio.gather(*(loop.run_in_executor(pool, _build_edit_group, spec, group)
+                                         for group in groups))
+        self.chunks_offloaded += len(coords)
+        return dict(pair for group in results for pair in group)
 
     async def prepare_neighbors(self, spec, coords, max_cells):
         """Prepare each missing neighbor once across the batch, on existing workers."""

@@ -213,6 +213,7 @@ class LivingPhysicsModule:
         if not self._active or body is None or not self.entities.contains(entity) or entity.dead:
             return False
         if reset:
+            body.fall_distance = 0.
             entity._velocity = (0., 0., 0.)
             entity._on_ground = False
         body.blocked = False

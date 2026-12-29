@@ -44,6 +44,15 @@ class FoodTests(unittest.IsolatedAsyncioTestCase):
     async def begin(self,hand=0):
         self.seq+=1;return await self.send(UseItem(hand,self.seq,0.,0.))
     async def step(self,seconds=1.601):self.clock.advance(seconds);await self.food.queue.step()
+    async def test_invalid_potion_does_not_reserve_or_consume(self):
+        from mcserver.potions import POTION_CONTENTS
+        raw=bytes.fromhex('00 00 01 00 00 fe ff ff ff 0f 00 01 01 00 00')
+        item=self.inventory.item('potion')._with_component(POTION_CONTENTS,raw)
+        await self.equip(item=item)
+        self.assertFalse(await self.food.begin(self.player))
+        self.assertFalse(self.food.queue.slots)
+        self.assertEqual(self.inv.held,item)
+
     async def test_item_is_consumed_only_after_the_native_duration(self):
         await self.equip();event=await self.begin();self.assertTrue(event.cancelled)
         await self.step(1.599);self.assertEqual(self.inv.held.count,2);self.assertEqual(self.vitals.get(self.player).food,14)

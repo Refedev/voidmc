@@ -4,6 +4,12 @@ from ..interaction_data import interaction_data
 from .physics_blocks import block_friction, bubble_column_info, fluid_flow_vector, is_lava, is_water
 
 
+# Extrema of the packed 26.1 static collision boxes relative to their owner.
+# Moving pistons still use the full neighboring block on each side.
+_SHAPE_MIN = (-.25, -.25, -.25)
+_SHAPE_MAX = (1.25, 1.5, 1.25)
+
+
 class ItemPhysics:
     __slots__=('data','width','height')
     def __init__(self,width=.25,height=.25):
@@ -24,9 +30,13 @@ class ItemPhysics:
         return all(a[i+3]>b[i]+1e-9 and a[i]<b[i+3]-1e-9 for i in range(3))
 
     @staticmethod
-    def moving_boxes(instance, bounds, piston_direction=None):
+    def moving_boxes(instance, bounds, piston_direction=None, *, sweep=None):
         redstone = getattr(getattr(instance, 'server', None), '_redstone', None)
         if redstone is not None and redstone.pistons.chunks:
+            if sweep is not None:
+                body, delta = sweep
+                bounds = [(math.floor(body[i]+min(0., delta[i]))-1,
+                           math.floor(body[i+3]+max(0., delta[i]))+1) for i in range(3)]
             return redstone.pistons.collision_boxes(instance, bounds, piston_direction)
         return ()
 
@@ -88,17 +98,19 @@ class ItemPhysics:
         """Shared bounded collision only; callers supply forces and response."""
         x,y,z=position;vx,vy,vz=delta;r=self.width/2
         body=[x-r,y,z-r,x+r,y+self.height,z+r]
-        bounds=[(math.floor(min(body[i],body[i]+delta[i]))-1,
-                 math.floor(max(body[i+3],body[i+3]+delta[i]))+1) for i in range(3)]
+        bounds=[(math.floor(body[i]+min(0.,delta[i])-(_SHAPE_MAX[i]-1.)),
+                 math.floor(body[i+3]+max(0.,delta[i])-_SHAPE_MIN[i])) for i in range(3)]
         obstacles=[]
-        for box in self.moving_boxes(instance, bounds, piston_direction):
+        for box in self.moving_boxes(instance, bounds, piston_direction, sweep=(body, delta)):
             obstacles.append(box)
             if len(obstacles)>512:return position,(0.,0.,0.),False,True
+        low, high = y+min(0.,vy), y+self.height+max(0.,vy)
         for by in range(bounds[1][0],bounds[1][1]+1):
+            fringe = by+1 <= low or by >= high
             for bz in range(bounds[2][0],bounds[2][1]+1):
                 for bx in range(bounds[0][0],bounds[0][1]+1):
                     state=self.state(instance,bx,by,bz,cache)
-                    if state==0:continue
+                    if not state or (fringe and self.data.full_cube(state)):continue
                     for a,b,c,d,e,f in self.data.boxes(state):
                         obstacles.append((bx+a,by+b,bz+c,bx+d,by+e,bz+f))
                         if len(obstacles)>512:return position,(0.,0.,0.),False,True

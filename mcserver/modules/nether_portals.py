@@ -1,6 +1,7 @@
 """Optional Nether portal linking between two explicitly selected instances."""
 import asyncio
 from dataclasses import dataclass
+from itertools import islice
 import math
 import random
 import time
@@ -26,6 +27,9 @@ PORTAL_RULES = ('allow_entering_nether_using_portals', 'players_nether_portal_cr
                 'players_nether_portal_default_delay')
 _TICK_SECONDS = .05
 _COOLDOWN_TICKS = 10
+_LIVING_BATCH = 64
+# Unmounted dimension-change delay, also used by the End gateways.
+_LIVING_DELAY = 300 * _TICK_SECONDS
 _PORTAL_TRAVEL_SOUND = 1032
 _EXIT_RADIUS = 4
 _GROUNDED_EXIT_RADIUS = 16
@@ -39,9 +43,9 @@ class _Charge:
 
 
 class NetherPortalModule:
-    """Light frames, maintain a bounded index and transfer players through them."""
+    """Light frames and transfer players and optionally living entities."""
 
-    def __init__(self, overworld, nether, *, max_frames=128, max_players=128, auto_tick=True, clock=time.monotonic):
+    def __init__(self, overworld, nether, *, entities=None, max_frames=128, max_players=128, auto_tick=True, clock=time.monotonic):
         for limit in (max_frames, max_players):
             if type(limit) is not int or not 1 <= limit <= 4096:
                 raise ValueError('portal limits must be 1..4096')
@@ -55,6 +59,9 @@ class NetherPortalModule:
         self._dirty, self._charges, self._blocked = set(), {}, {}
         self._pending_ignitions = set()
         self._fire_states = frozenset()
+        self.entities = entities
+        self._living_pending, self._living_blocked = {}, {}
+        self._failed_site = None
 
     def setup(self, context):
         server = context.server
@@ -64,6 +71,12 @@ class NetherPortalModule:
                 or (self.overworld.encoder.dimension, self.nether.encoder.dimension)
                    != ('minecraft:overworld', 'minecraft:the_nether')):
             raise ValueError('Nether portals require a registered Overworld and Nether')
+        if self.entities is not None:
+            parent = self.entities._context
+            if parent is None or parent._closed or not self.entities._active or parent.server is not server:
+                raise ValueError('install matching living entities first')
+            context.add_cleanup(parent.add_async_cleanup(self._detach_living))
+            context.add_cleanup(self.entities.observe_removals(self._forget_living))
         data = game_data()
         self.geometry = PortalGeometry()
         blocks = interaction_data().by_name
@@ -109,6 +122,9 @@ class NetherPortalModule:
         for player in tuple(world.players):
             if frame.touches(player.position):
                 self._observe(player)
+        if self.entities is not None:
+            self.entities._nether_portals = self
+            self._scan_frame(world, frame)
 
     def _forget(self, world, frame):
         key = world, frame
@@ -119,6 +135,78 @@ class NetherPortalModule:
             bucket.discard(frame)
             if not bucket:
                 self._index.pop((world, *chunk))
+        if not self._frames:
+            self._clear_contacts()
+        elif self.entities is not None:
+            self._scan_frame(world, frame)
+
+    def _clear_contacts(self):
+        if self.entities is not None and self.entities._nether_portals is self:
+            self.entities._nether_portals = None
+        self._living_pending.clear()
+        self._living_blocked.clear()
+        self._failed_site = None
+
+    async def _detach_living(self):
+        self._clear_contacts()
+        self.entities = None
+
+    def _forget_living(self, entity):
+        self._living_pending.pop(entity, None)
+        self._living_blocked.pop(entity, None)
+
+    def _scan_frame(self, world, frame):
+        """A stationary entity can gain or lose contact when the frame changes."""
+        from .entities import _max_body_radius
+        owner = self.entities
+        if not owner._cells:
+            return
+        pad = _max_body_radius()
+        x, _, z = frame.base
+        end_x, _, end_z = frame.cell(frame.width-1, 0)
+        for cx in range(math.floor(x-pad)//16, math.floor(end_x+1+pad)//16+1):
+            for cz in range(math.floor(z-pad)//16, math.floor(end_z+1+pad)//16+1):
+                for identity in owner._cells.get((world, cx, cz), ()):
+                    entity = owner.get(identity)
+                    if frame.touches(entity.position, entity.width, entity.height):
+                        self.notice_living(entity)
+
+    def _living_contact(self, entity):
+        world = entity.instance
+        if world is not self.overworld and world is not self.nether:
+            return None
+        x, _, z = entity.position
+        # The frame index already includes the one-block fringe.
+        extra = max(0., entity.width / 2 - 1.)
+        for cx in range(math.floor(x-extra)//16, math.floor(x+extra)//16+1):
+            for cz in range(math.floor(z-extra)//16, math.floor(z+extra)//16+1):
+                for frame in self._index.get((world, cx, cz), ()):
+                    if frame.touches(entity.position, entity.width, entity.height):
+                        return frame
+
+    def notice_living(self, entity):
+        """Keep one contact per live body. No timer runs for an occupied exit."""
+        frame = self._living_contact(entity)
+        world = entity.instance
+        blocked = self._living_blocked.get(entity)
+        if blocked is not None:
+            destination, until = blocked
+            if world is not destination or (until is not None and until <= self.clock()):
+                self._living_blocked.pop(entity)
+            else:
+                if frame is None and until is None:
+                    self._living_blocked[entity] = world, self.clock() + _LIVING_DELAY
+                elif frame is not None and until is not None:
+                    self._living_blocked[entity] = world, None
+                return
+        if (frame is None or not self.entities._gateway_eligible(entity) or not self._open(world)
+                or not self._owned(self._other(world))):
+            self._living_pending.pop(entity, None)
+            return
+        if not self._living_pending and not self._ticking:
+            self._failed_site = None
+        self._living_pending[entity] = world, frame
+        self._schedule()
 
     def _on_commits(self, world, cells, reset):
         if cells is None:
@@ -144,6 +232,8 @@ class NetherPortalModule:
         for player in tuple(self._blocked):
             if self._blocked[player][0] is world:
                 self._blocked.pop(player)
+        if world is self.overworld or world is self.nether:
+            self._clear_contacts()
 
     async def _publish(self, world, changes, previous):
         if not changes:
@@ -173,10 +263,10 @@ class NetherPortalModule:
         return frame
 
     @staticmethod
-    def _set(world, changes, expected):
+    def _set(world, changes, expected, *, prepared=None):
         try:
             return world._set_blocks(((*pos, state, False) for pos, state in changes.items()), expected,
-                                     FRAME_CHANGES, FRAME_DEPENDENCIES)
+                                     FRAME_CHANGES, FRAME_DEPENDENCIES, prepared=prepared)
         except MemoryError:
             return False
 
@@ -312,6 +402,9 @@ class NetherPortalModule:
         if self._owned(event.instance) and PORTAL_RULES[0] in event.names:
             for player in tuple(event.instance.players):
                 self._observe(player)
+            if self.entities is not None and self._frames:
+                for frame in self.frames(event.instance):
+                    self._scan_frame(event.instance, frame)
 
     def _rule(self, world, name):
         return world_game_rule(world, name, self._defaults[name])
@@ -340,7 +433,23 @@ class NetherPortalModule:
         x1, _, z1 = frame.cell(frame.width - 1, 0)
         return low_x <= x0 and x1 + 1 <= high_x and low_z <= z0 and z1 + 1 <= high_z
 
-    def _existing_exit(self, world, target, bounds):
+    def _nearby_frames(self, world, x, z, radius):
+        left, right = math.floor(x-radius)//16, math.floor(x+radius)//16
+        near, far = math.floor(z-radius)//16, math.floor(z+radius)//16
+        if len(self._frames) <= (right-left+1)*(far-near+1):
+            for owner, frame in self._frames:
+                if owner is world:
+                    yield frame
+            return
+        seen = set()
+        for cx in range(left, right+1):
+            for cz in range(near, far+1):
+                for frame in self._index.get((world, cx, cz), ()):
+                    if frame not in seen:
+                        seen.add(frame)
+                        yield frame
+
+    def _existing_exit(self, world, target, bounds, *, width=.6, height=1.8, checked=None):
         radius = 16 if world is self.nether else 128
         x, y, z = target
         def distance(frame):
@@ -350,12 +459,26 @@ class NetherPortalModule:
             dz = z - clamp(z, c, end_z)
             dy = y - clamp(y, b, b + frame.height - 1)
             return dx*dx + dy*dy + dz*dz, b, a, c, frame.axis
-        candidates = (frame for frame in self.frames(world)
-                      if abs(x - clamp(x, frame.base[0], frame.cell(frame.width - 1, 0)[0])) <= radius
+        candidates = (frame for frame in self._nearby_frames(world, x, z, radius)
+                      if width <= frame.width and height <= frame.height
+                      and abs(x - clamp(x, frame.base[0], frame.cell(frame.width - 1, 0)[0])) <= radius
                       and abs(z - clamp(z, frame.base[2], frame.cell(frame.width - 1, 0)[2])) <= radius
-                      and self._within_border(frame, bounds)
-                      and self.geometry.intact(world, frame))
-        return min(candidates, key=distance, default=None)
+                      and self._within_border(frame, bounds))
+        # Validate the nearest candidate first. A large frame can span 441 portal blocks.
+        for frame in sorted(candidates, key=distance):
+            if checked is None:
+                valid = self.geometry.intact(world, frame)
+            else:
+                valid = self._intact(world, frame, checked)
+            if valid:
+                return frame
+        return None
+
+    def _intact(self, world, frame, checked):
+        key = world, world._edit_revision, frame
+        if key not in checked:
+            checked[key] = self.geometry.intact(world, frame)
+        return checked[key]
 
     def _exit_site(self, world, frame, *, grounded=False, bounds=None):
         expected, changes = {}, {}
@@ -404,10 +527,22 @@ class NetherPortalModule:
         border = getattr(self.server, '_world_border', None)
         return border.bounds(world) if border is not None else (-MAX_BORDER_COORDINATE, MAX_BORDER_COORDINATE) * 2
 
-    async def _build_exit(self, world, target, axis, *, guard=None):
+    async def _build_exit(self, world, target, axis, *, guard=None, allow_carve=True):
         def available():
             return (self._owned(world) and len(self._frames)<self.max_frames
                     and (guard is None or guard()))
+
+        async def commit(frame, changes, expected):
+            generator = world.generator
+            prepared = await world._prepare_edit_chunks(changes)
+            if (not available() or world.generator is not generator
+                    or not self._within_border(frame, self._bounds(world))):
+                return None
+            if changes and not self._set(world, changes, expected, prepared=prepared):
+                return None
+            self._remember(world, frame)
+            await self._publish(world, changes, expected)
+            return frame
 
         if not available():
             return None
@@ -455,14 +590,10 @@ class NetherPortalModule:
                             if site is None:
                                 continue
                             expected,changes = site
-                            if not self._set(world,changes,expected):
-                                return None
-                            self._remember(world,frame)
-                            await self._publish(world,changes,expected)
-                            return frame
+                            return await commit(frame, changes, expected)
 
         # Vanilla fallback: carve an obsidian portal with standing platforms when terrain/lava blocks natural sites.
-        if not available():
+        if not allow_carve or not available():
             return None
         bounds = self._bounds(world)
         low_x, high_x, low_z, high_z = bounds
@@ -489,21 +620,21 @@ class NetherPortalModule:
         for pos, st in tuple(changes.items()):
             if expected[pos] == st:
                 changes.pop(pos)
-        if changes and not self._set(world, changes, expected):
-            return None
-        self._remember(world, frame)
-        await self._publish(world, changes, expected)
-        return frame
+        return await commit(frame, changes, expected)
 
-    async def _transit(self, player, world, entry):
+    def _target(self, world, position):
         destination = self._other(world)
-        position, rotation, epoch = player.position, player.rotation, player.movement_epoch
         scale = world.encoder.coordinate_scale / destination.encoder.coordinate_scale
         x, y, z = position
         low_x, high_x, low_z, high_z = bounds = self._bounds(destination)
         target = (clamp(x * scale, low_x, high_x),
                   clamp(y, destination.encoder.min_y + 1, destination.encoder.min_y + destination.encoder.height - 4),
                   clamp(z * scale, low_z, high_z))
+        return destination, target, bounds
+
+    async def _transit(self, player, world, entry):
+        position, epoch = player.position, player.movement_epoch
+        destination, target, bounds = self._target(world, position)
         def origin_current():
             return (self._owned(world) and self._owned(destination) and self._open(world)
                     and player.instance is world and entry.touches(player.position)
@@ -529,6 +660,96 @@ class NetherPortalModule:
             self._blocked[player] = destination, None
             return True
         return False
+
+    def _clear_arrival(self, world, point, width, height, checks):
+        from ..world.item_physics import ItemPhysics
+        x, y, z = point
+        r = width / 2
+        x0, x1, z0, z1 = self._bounds(world)
+        if (x-r < x0 or x+r > x1 or z-r < z0 or z+r > z1 or y < world.encoder.min_y
+                or y+height > world.encoder.min_y+world.encoder.height):
+            return False
+        redstone = getattr(self.server, '_redstone', None)
+        stationary = redstone is None or not redstone.pistons.chunks
+        key = world, world._edit_revision, point, width, height
+        if stationary and key in checks:
+            return checks[key]
+        clear = ItemPhysics(width, height).clear(world, (x-r, y, z-r, x+r, y+height, z+r), {})
+        if stationary:
+            checks[key] = clear
+        return clear
+
+    async def _flush_living(self):
+        """Bound each pass and publish once per destination, including former viewers."""
+        owner = self.entities
+        arrivals = set()
+        exits, checks, intact = {}, {}, {}
+        searched = False
+        for entity, contact in tuple(islice(self._living_pending.items(), _LIVING_BATCH)):
+            if self._living_pending.get(entity) is not contact:
+                continue
+            world, entry = contact
+            self._living_pending.pop(entity)
+            destination, target, bounds = self._target(world, entity.position)
+            if (entity.instance is not world or not owner._gateway_eligible(entity)
+                    or not owner._can_transfer(entity, destination) or not self._open(world)
+                    or (world, entry) not in self._frames
+                    or not entry.touches(entity.position, entity.width, entity.height)):
+                continue
+            if not self._intact(world, entry, intact):
+                continue
+            width, height = entity.width, entity.height
+            key = destination, destination._edit_revision, target, bounds, width, height
+            if key not in exits:
+                exits[key] = self._existing_exit(destination, target, bounds, width=width,
+                                                 height=height, checked=intact)
+            exit_frame = exits[key]
+            if exit_frame is None:
+                if width > 2 or height > 3 or len(self._frames) >= self.max_frames:
+                    continue
+                # A failed search covers every body with the same integer origin.
+                # Retain just one result while the current queue drains.
+                site = destination, destination._edit_revision, tuple(map(math.floor, target)), entry.axis, bounds
+                if self._failed_site == site:
+                    continue
+                # At most one terrain search per tick, even with a crowded portal.
+                if searched:
+                    self._living_pending[entity] = contact
+                    continue
+                searched = True
+                revision = entity._revision
+
+                def current():
+                    return (self.entities is owner and owner._nether_portals is self
+                            and owner._can_transfer(entity, destination) and entity.instance is world
+                            and entity._revision == revision and self._open(world)
+                            and (world, entry) in self._frames and self._intact(world, entry, intact))
+
+                exit_frame = await self._build_exit(destination, target, entry.axis,
+                                                    guard=current, allow_carve=False)
+                checks.clear()
+                if self.entities is not owner or self.server is None:
+                    break
+                if not current():
+                    continue
+                if exit_frame is None:
+                    self._failed_site = site
+                    continue
+                if ((destination, exit_frame) not in self._frames
+                        or not self._within_border(exit_frame, self._bounds(destination))
+                        or not self._intact(destination, exit_frame, intact)):
+                    continue
+            point, rotation = entry.arrival(exit_frame, entity.position, entity.rotation, width, height)
+            if not self._clear_arrival(destination, point, width, height, checks):
+                continue
+            self._living_blocked[entity] = destination, None
+            if owner._transfer(entity, destination, point, rotation):
+                arrivals.add(destination)
+            else:
+                self._living_blocked.pop(entity, None)
+        for world in arrivals:
+            if owner._active:
+                await owner.refresh(instance=world)
 
     async def tick(self):
         """Advance one tick for each bounded contact and apply queued frame breaks."""
@@ -574,11 +795,18 @@ class NetherPortalModule:
                         self._charges[player] = _Charge(world, age=max(0, delay - 10))
                 else:
                     charge.age += 1
+            if self._living_pending:
+                await self._flush_living()
         finally:
             self._ticking = False
+            if not self._living_pending:
+                self._failed_site = None
+
+    def _has_work(self):
+        return self._charges or self._dirty or self._pending_ignitions or self._living_pending
 
     def _schedule(self):
-        if self.server is None or not self.auto_tick or self._worker is not None or not (self._charges or self._dirty or self._pending_ignitions):
+        if self.server is None or not self.auto_tick or self._worker is not None or not self._has_work():
             return
         try:
             loop = asyncio.get_running_loop()
@@ -590,7 +818,7 @@ class NetherPortalModule:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + _TICK_SECONDS
         try:
-            while self.server is not None and (self._charges or self._dirty or self._pending_ignitions):
+            while self.server is not None and self._has_work():
                 await asyncio.sleep(max(0., deadline - loop.time()))
                 await self.tick()
                 deadline = max(deadline + _TICK_SECONDS, loop.time())
@@ -604,6 +832,7 @@ class NetherPortalModule:
         if server is None:
             return
         del server._nether_portals
+        self._clear_contacts()
         self._frames.clear()
         self._index.clear()
         self._dirty.clear()

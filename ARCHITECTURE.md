@@ -46,4 +46,21 @@ Sorgu, kayıtlı en geniş türün yarıçapı kadar komşu alanı da kapsar ve 
 adayların güncel gövde ölçülerini karşılaştırır. Büyük bir canlı sınırı geçtiğinde
 aynı kimliği birden fazla hücreye yazmak gerekmez.
 
+[End portalı](docs/gameplay.md#canlıların-end-yolculuğu) açıldığında modül,
+mevcut indeksten yakın canlıları bulur. Sonraki hareketler yalnızca gövdenin
+dokunduğu chunk’larda portal arar. Her canlı için en fazla bir temas bekler.
+Canlı modülü yayından önce teması doğrular ve iki dünyanın indeksini tek
+adımda günceller. Aynı yayında iniş kontrolü en fazla 64 farklı gövde ve
+konum için paylaşılır. Blok değişince eski sonuç kullanılmaz. Son portal
+kapanınca temas takibi durur.
+
+[Nether portalı](docs/gameplay.md#canlıların-nether-yolculuğu) oyuncular ve
+canlılar için aynı görevde çalışır. Tek adımda en fazla 64 canlı teması
+işlenir. Başarısız çıkış araması, kuyruk boşalana kadar aynı hedef ve
+arazi sürümü için paylaşılır. Modül en son başarısız aramayı tutar.
+Chunk işçileri etkinse çıkış için gereken en fazla dört arazi parçası
+blok ve sıvı verileriyle hazırlanır. Kaynak temas, dünya sınırı ve beklenen
+blok durumları yazmadan önce yeniden doğrulanır. Bu sırada değişmiş bir
+chunk için güncel blok deposu kullanılır.
+
 [Kaynak sınırları](docs/developer-guide.md#kaynak-sınırları) · [İşçi ve görünüm ölçümleri](BENCHMARK.md) · [Modül yazma](docs/developer-guide.md#modül-yazma)

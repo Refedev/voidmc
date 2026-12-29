@@ -3,14 +3,14 @@ import asyncio
 import unittest
 
 from mcserver import CommandEvent, EndGenerator, PlatformGenerator, Server, ServerConfig
-from mcserver.events import BlocksChangedEvent
+from mcserver.events import BlocksChangedEvent, InventoryPacketEvent
 from mcserver.interaction_data import interaction_data
 from mcserver.modules.end_gateways import EndGatewayModule
 from mcserver.modules.player_inventory import PlayerInventoryModule
 from mcserver.modules.vehicles import VehiclesModule, _BOAT_TYPES, _BOAT_SIZE, _MINECART_SIZE
 from mcserver.protocol.buffer import PacketReader, PacketWriter
-from mcserver.protocol.packets.gameplay import ItemStack
-from mcserver.protocol.packets.protocol_extra import EntityTeleport, ServerboundVehicleMove, SetPassengers
+from mcserver.protocol.packets.gameplay import ItemStack, UseItemOn
+from mcserver.protocol.packets.protocol_extra import ClientboundVehicleMove, EntityTeleport, ServerboundVehicleMove, SetPassengers
 from test_end_gateways import NATIVE, native_packet
 from test_visibility import RecordingClient
 from test_vitals import Clock
@@ -357,7 +357,9 @@ class GatewayVehicles(unittest.IsolatedAsyncioTestCase):
     async def test_driver_input_moves_boat_without_idle_worker(self):
         v = self.vehicles
         v.auto_tick = True
-        boat = await v.spawn_vehicle(self.world,'oak_boat',(3.5,64.,3.5))
+        # Start on a dock. An eleven-block ascent here would cross the bedrock frame.
+        self.world.set_block(3,74,3,interaction_data().by_name['stone'].default)
+        boat = await v.spawn_vehicle(self.world,'oak_boat',(3.5,75.,3.5))
         await self.wait_for_rest()
         c, rider = await self.client('Driver')
         self.assertTrue(await v.mount_vehicle(rider,boat))
@@ -371,6 +373,42 @@ class GatewayVehicles(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(v._worker)
         await v.destroy_vehicle(boat,drop_item=False)
         self.assertFalse(v._awake)
+
+    async def test_tcp_driver_cannot_cross_solid_wall_or_move_passenger(self):
+        boat = await self.vehicles.spawn_vehicle(self.world,'oak_boat',(3.5,75.,3.5))
+        c, rider = await self.client('Helm')
+        self.assertTrue(await self.vehicles.mount_vehicle(rider, boat))
+        self.world.set_block(5,75,3,interaction_data().by_name['stone'].default)
+        before = boat.position, boat.velocity, boat.rotation, rider.position
+        start = len(c.packets)
+        w = PacketWriter().write_double(7.5).write_double(75.).write_double(3.5)
+        await c.send(ServerboundVehicleMove.ID,w.write_float(90.).write_float(0.).write_bool(False).getvalue())
+        await c.barrier()
+        self.assertEqual((boat.position, boat.velocity, boat.rotation, rider.position), before)
+        correction = ClientboundVehicleMove(*boat.position, *boat.rotation)
+        self.assertIn(('vehicle_move', body(correction)), c.packets[start:])
+
+    async def test_survival_placement_at_capacity_preserves_stack(self):
+        c, player = await self.client('Builder')
+        await player.set_game_mode(0)
+        inv = self.inventory.inventories[player]
+        pos = (3,75,3)
+        self.world.set_block(*pos, interaction_data().by_name['rail'].default)
+        stack = ItemStack(self.inventory.data.item_id('minecart'), 1)
+        inv.slots[36+inv.selected] = stack
+        pkt = UseItemOn(0,pos,1,(.5,.5,.5),False,False,1)
+        self.vehicles.max_vehicles = 1
+        parked = await self.vehicles.spawn_vehicle(self.world, 'minecart', (1.5,64.,1.5))
+        event = InventoryPacketEvent(player,inv,pkt)
+        await self.vehicles.on_inventory_packet(event)
+        self.assertTrue(event.handled)
+        self.assertIs(inv.slots[36+inv.selected], stack)
+        self.assertEqual(list(self.vehicles._vehicles.values()), [parked])
+        await self.vehicles.destroy_vehicle(parked,drop_item=False)
+        await self.vehicles.on_inventory_packet(InventoryPacketEvent(player,inv,pkt))
+        await c.barrier()
+        self.assertIsNone(inv.slots[36+inv.selected])
+        self.assertEqual(len(self.vehicles._vehicles), 1)
 
     async def test_removed_while_creating_outer_gate_does_not_reappear(self):
         w = self.server.create_instance('islands', EndGenerator(42), dimension='minecraft:the_end',

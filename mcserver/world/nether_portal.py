@@ -46,19 +46,23 @@ class PortalFrame:
             for cz in range(z0 // 16, z1 // 16 + 1):
                 yield cx, cz
 
-    def touches(self, position):
+    def touches(self, position, width=.6, height=1.8):
         along, up, across = self.offsets(position)
-        return (-.3 < along < self.width + .3 and -1.8 < up < self.height
-                and -.3 < across < 1.3)
+        radius = width / 2
+        return (-radius < along < self.width + radius and -height < up < self.height
+                and -radius < across < 1 + radius)
 
-    def arrival(self, destination, position, rotation):
+    def arrival(self, destination, position, rotation, width=.6, height=1.8):
+        if width > destination.width or height > destination.height:
+            return None
         along, up, across = self.offsets(position)
-        horizontal = clamp((along - .3) / (self.width - .6), 0., 1.)
-        vertical = clamp(up / (self.height - 1.8), 0., 1.)
-        along = .3 + horizontal * (destination.width - .6)
-        up = vertical * (destination.height - 1.8)
-        # The player must fit through the target portal plane.
-        across = clamp(across, .3, .7)
+        radius = width / 2
+        horizontal = clamp((along-radius)/(self.width-width), 0., 1.) if width < self.width else .5
+        vertical = clamp(up/(self.height-height), 0., 1.) if height < self.height else 0.
+        along = radius + horizontal * (destination.width-width)
+        up = vertical * (destination.height-height)
+        # Wider bodies straddle the plane and require clearance on both sides.
+        across = clamp(across, radius, 1.-radius) if width < 1. else .5
         yaw, pitch = rotation
         return destination.cell(along, up, across), (yaw + 90. if self.axis != destination.axis else yaw, pitch)
 

@@ -4,11 +4,20 @@
 
 ## Henüz yayımlanmayan değişiklikler
 
+- Yay artık spektral ve iksirli ok atabiliyor. Sonsuzluk büyüsü yalnızca normal mühimmatı koruyor. Geçersiz süreli iksirler içilmeden veya atılmadan önce reddediliyor.
+- Patlayıcı iksirlerin hasarı, iyileştirmesi ve etki süresi artık hedefe uzaklığa göre azalıyor. Husk ve iskelet at gibi eksik türlerde iyileştirme ile hasarın ters çalışması düzeltildi.
+- [Kalıcı iksirler](docs/gameplay.md#kalıcı-iksirler) çarptıkları yerde iksirin renginde, giderek küçülen bir bulut oluşturuyor. Alana sonradan giren oyuncular da bulutu görüyor ve etkilenebiliyor.
+- [Fırlatılan eşyalar](docs/gameplay.md#fırlatılan-eşyalar) için uçuş sınırı dolduğunda eşya ve bekleme süresi korunuyor. Kartopları ince bloklara çarpıyor, inciler oyuncuyu duvar içine bırakmıyor. Rüzgâr yükleriyle dikey sıçrama ve su iksiriyle canlıları söndürme eklendi. [Kartopu ölçümü](BENCHMARK.md#kartopu-uçuşu)
+- [Ender Dragon ve Wither](docs/gameplay.md#ender-dragon-ve-wither) oyuncular uzaklaşınca bekliyor. Sağlık çubuğu yalnızca değer değiştiğinde güncelleniyor. Kristale ok isabeti, aynı yere iki kez kristal koyma ve ejderhayı yeniden çağırma düzeltildi.
+- [Ateş topları](docs/gameplay.md#ateş-topları-ve-wither-kafatasları) artık uçuş yolundaki ilk hedefe çarpıyor ve görüş alanına sonradan giren oyunculara da görünüyor. Wither kafatasının eksik durum etkisi düzeltildi. [Çarpışma ölçümleri](BENCHMARK.md#ateş-topu-çarpışmaları)
 - Hızlı uçuşta istemci onayı beklenirken sıradaki küçük chunk grubu hazırlanıyor. Işık hesabı daha az geçici bellek kullanıyor. [Uçuş ve ışık ölçümleri](BENCHMARK.md#seyirci-uçuşu)
 - Yapı önbellekleri artık kullanılmayan arazi üreticilerini bellekte tutmuyor. Boş chunk’lar karakol ve köylerin başlangıç kayıtlarını silmiyor.
 - Spawner’lar yalnızca yakındaki uygun oyuncular için çalışıyor. Canlıların doğma alanı komşu chunk’lar da hesaba katılarak kontrol ediliyor. Su canlıları türlerine uygun kotayı kullanıyor.
 - Kaplumbağa yumurtaları yavruların tamamı için yer açılana kadar korunuyor. Kurbağa, sniffer ve yavru panda davranışları görüş dışında bekliyor.
 - Arıların bal bırakması ve sokması, Enderman’ın blok taşıması ve Breeze’in blok etkileşimleri düzeltildi. [Oynanış ayrıntıları](docs/gameplay.md#canlıların-değiştirdiği-bloklar)
+- [End](docs/gameplay.md#canlıların-end-yolculuğu) ve [Nether](docs/gameplay.md#canlıların-nether-yolculuğu) portalları isteğe bağlı olarak canlıları iki yönde taşıyor. Oyun kodu `LivingEntitiesModule.transfer` ile hedef dünyayı ve konumu seçebiliyor.
+- Nether kalelerinin konumu artık kale blokları oluşturulmadan bulunuyor. Yeni portal çıkışları için gereken araziyi mevcut chunk işçileri hazırlayabiliyor.
+- [Vagonlar](docs/gameplay.md#tekne-sal-ve-vagonlar) dönüşlerde rayı izliyor ve rampalarda kademeli yükseliyor. Tekneler su seviyesine göre dengeleniyor. Araç kapasitesi dolduğunda yerleştirme eşya tüketmiyor.
 
 ## 0.11.0 — 2026-12-20
 

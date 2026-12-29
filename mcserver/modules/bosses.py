@@ -15,25 +15,38 @@ from ..events import (
     PacketReceiveEvent,
     PlayerJoinEvent,
     PlayerLeaveEvent,
+    PlayerPositionEvent,
     PlayerViewEvent,
     PlayerWorldChangedEvent,
     PlayerWorldResetEvent,
 )
+from ..gamerules import world_game_rule
 from ..interaction_data import interaction_data
 from ..protocol.packets.effects import NamedSound
-from ..protocol.packets.entities import EntityPositionSync, EntityVelocity, RemoveEntities, SpawnEntity, angle_byte
+from ..protocol.packets.entities import EntityVelocity, RemoveEntities, SpawnEntity
 from ..protocol.packets.gameplay import BlockAck, ItemStack, PlayerDigging, UseItemOn
 from ..protocol.packets.hud import BossBar
 from ..protocol.packets.vitals import Attack
 from ..protocol.state import State
+from ..statistics import award_stat
+from ..world.block_ray import BlockRay
 from ..world.end import EndGenerator
-from .block_interaction import broadcast_block_sound, broadcast_changes
+from .block_interaction import broadcast_block_sound, broadcast_changes, publish_changes
+from .block_rules import FACES, offset
+from .entities import LivingEntity
+from .projectile_view import publish_motion, sync_projectile
 
 END_CRYSTAL_TYPE = 45
 DRAGON_FIREBALL_TYPE = 37
 WITHER_SKULL_TYPE = 147
 FIREBALL_TYPE = 52
 SMALL_FIREBALL_TYPE = 118
+_FIREBALL_TYPES = {
+    "dragon_fireball": DRAGON_FIREBALL_TYPE,
+    "wither_skull": WITHER_SKULL_TYPE,
+    "fireball": FIREBALL_TYPE,
+    "small_fireball": SMALL_FIREBALL_TYPE,
+}
 
 
 @dataclass(slots=True)
@@ -66,6 +79,10 @@ class _Fireball:
     age: int = 0
     viewers: set = field(default_factory=set)
 
+    @property
+    def owner_id(self):
+        return self.shooter_id
+
 
 @dataclass(slots=True)
 class _DragonState:
@@ -77,6 +94,7 @@ class _DragonState:
     phase_ticks: int = 0
     fireball_cd: int = 40
     heal_cd: int = 10
+    bar_health: float = 1.
     viewers: set = field(default_factory=set)
 
 
@@ -89,6 +107,7 @@ class _WitherState:
     fire_cd: int = 20
     heal_cd: int = 20
     armored: bool = False
+    bar_health: float = 0.
     viewers: set = field(default_factory=set)
 
 
@@ -108,6 +127,7 @@ class BossesModule:
         fire=None,
         activators=None,
         max_projectiles: int = 128,
+        max_crystals: int = 256,
         auto_tick: bool = True,
         clock=time.monotonic,
         rng=None,
@@ -122,6 +142,11 @@ class BossesModule:
         self.explosions = explosions
         self.fire = fire
         self.activators = activators
+        if type(max_crystals) is not int or not 0 <= max_crystals <= 4096:
+            raise ValueError("max_crystals must be 0..4096")
+        self.max_crystals = max_crystals
+        if type(max_projectiles) is not int or not 0 <= max_projectiles <= 4096:
+            raise ValueError("max_projectiles must be 0..4096")
         self.max_projectiles = max_projectiles
         self.auto_tick = bool(auto_tick)
         self.clock = clock
@@ -133,17 +158,20 @@ class BossesModule:
         self._active = False
         self._interactions = None
         self._crystals: dict[int, _EndCrystal] = {}
+        self._crystal_cells = {}
         self._fireballs: dict[int, _Fireball] = {}
         self._dragons: dict[object, _DragonState] = {}
         self._withers: dict[object, _WitherState] = {}
         self._end_initialized: set[object] = set()
         self._dragon_killed_once: set[object] = set()
+        self._pending_exits: dict[object, bool] = {}
         self._exit_portals: dict[object, tuple[int, int, int]] = {}
         self._worker = None
+        self._unwatch_positions = None
+        self._publications = set()
 
         self._end_crystal_item = -1
         self._nether_star_item = -1
-        self._wither_effect_id = -1
 
     def setup(self, context) -> None:
         server = context.server
@@ -166,10 +194,6 @@ class BossesModule:
             self._nether_star_item = gdata.item_id("nether_star")
         except ValueError:
             self._nether_star_item = -1
-        try:
-            self._wither_effect_id = server.registries.index_of("minecraft:mob_effect", "minecraft:wither")
-        except KeyError:
-            self._wither_effect_id = -1
 
         server._bosses = self
         context.provide("bosses", self)
@@ -178,6 +202,7 @@ class BossesModule:
         for p in (self.inventory._context, self.entities._context, self.vitals._context):
             context.add_cleanup(p.add_async_cleanup(context.aclose))
         context.add_cleanup(server.observe_instance_removals(self._remove_instance))
+        context.add_cleanup(self.entities.observe_removals(self._on_removed))
 
         context.on(PlayerJoinEvent, self._on_player_enter, priority=20)
         context.on(PlayerWorldChangedEvent, self._on_player_enter, priority=20)
@@ -194,11 +219,14 @@ class BossesModule:
         if self.server is not None and getattr(self.server, "_bosses", None) is self:
             delattr(self.server, "_bosses")
         self._crystals.clear()
+        self._crystal_cells.clear()
         self._fireballs.clear()
         self._dragons.clear()
         self._withers.clear()
+        self._watch_positions()
         self._end_initialized.clear()
         self._dragon_killed_once.clear()
+        self._pending_exits.clear()
         self._exit_portals.clear()
         self.server = None
         self._context = None
@@ -206,7 +234,7 @@ class BossesModule:
     def _remove_instance(self, inst) -> None:
         for eid, c in tuple(self._crystals.items()):
             if c.instance is inst:
-                self._crystals.pop(eid, None)
+                self._discard_crystal(c)
         for eid, fb in tuple(self._fireballs.items()):
             if fb.instance is inst:
                 self._fireballs.pop(eid, None)
@@ -218,20 +246,35 @@ class BossesModule:
                 self._withers.pop(ent, None)
         self._end_initialized.discard(inst)
         self._dragon_killed_once.discard(inst)
+        self._pending_exits.pop(inst, None)
         self._exit_portals.pop(inst, None)
+        self._watch_positions()
 
     async def _send_to(self, player, pkt) -> bool:
         if player.connection.closing or not player.connection.play_joined:
             return False
         try:
-            await asyncio.wait_for(player.connection.send(pkt), self.write_timeout)
+            async with asyncio.timeout(self.write_timeout):
+                await player.connection.send(pkt)
             return not player.connection.closing
         except (ConnectionError, OSError, asyncio.TimeoutError):
             await player.connection.close()
             return False
 
+    def _watch_positions(self):
+        if self._dragons or self._withers:
+            if self._unwatch_positions is None:
+                self._unwatch_positions = self.server.events.on(PlayerPositionEvent, self._on_position)
+        elif self._unwatch_positions is not None:
+            self._unwatch_positions()
+            self._unwatch_positions = None
+
+    def _has_work(self):
+        return (self._fireballs or any(st.viewers for st in self._dragons.values())
+                or any(st.viewers for st in self._withers.values()))
+
     def _ensure_worker(self) -> None:
-        if not (self._active and self.auto_tick and (self._dragons or self._withers or self._fireballs) and self._worker is None):
+        if not (self._active and self.auto_tick and self._worker is None and self._has_work()):
             return
         try:
             loop = asyncio.get_running_loop()
@@ -242,10 +285,10 @@ class BossesModule:
 
     async def _run(self) -> None:
         try:
-            while self._active and (self._dragons or self._withers or self._fireballs):
+            while self._active and self._has_work():
                 start = self.clock()
                 await self.step()
-                if self._active and (self._dragons or self._withers or self._fireballs):
+                if self._active and self._has_work():
                     await asyncio.sleep(max(0.0, 0.05 - (self.clock() - start)))
         finally:
             if self._worker is asyncio.current_task():
@@ -262,41 +305,88 @@ class BossesModule:
             return w.charge_ticks > 0 or w.armored or entity.health <= entity.max_health * 0.5
         return False
 
-    async def hit_crystal_by_arrow(self, arrow) -> bool:
+    def crystal_on_path(self, world, start, end):
+        """Clip the shot to the first crystal before the nearest block or actor."""
         if not self._active or not self._crystals:
-            return False
-        ax, ay, az = arrow.position
-        inst = arrow.instance
-        for eid, crystal in tuple(self._crystals.items()):
-            if crystal.instance is not inst:
+            return None
+        from ..world.arrow_physics import entry
+        x, y, z = start
+        left, right = min(x, end[0]) - 1.35, max(x, end[0]) + 1.35
+        front, back = min(z, end[2]) - 1.35, max(z, end[2]) + 1.35
+        nearest = None
+        for crystal in self._crystals.values():
+            if (crystal.instance is not world or not left <= crystal.x <= right
+                    or not front <= crystal.z <= back):
                 continue
-            if abs(crystal.x - ax) <= 1.35 and abs((crystal.y + 1.0) - ay) <= 1.5 and abs(crystal.z - az) <= 1.35:
-                await self.destroy_crystal(crystal, attacker=arrow.owner(arrow))
-                return True
-        return False
+            cx, cy, cz = crystal.x, crystal.y + 1., crystal.z
+            if abs(cx-x) <= 1.35 and abs(cy-y) <= 1.5 and abs(cz-z) <= 1.35:
+                return crystal
+            point = entry(start, end, (cx-1.35, cy-1.5, cz-1.35, cx+1.35, cy+1.5, cz+1.35))
+            if point is not None:
+                nearest, end = crystal, point
+        return nearest
+
+    async def hit_crystal_by_arrow(self, arrow) -> bool:
+        crystal = self.crystal_on_path(arrow.instance, arrow.position, arrow.position)
+        if crystal is None:
+            return False
+        await self.destroy_crystal(crystal, attacker=arrow._owner.owner(arrow))
+        return True
 
     # ------------------------------------------------------------------ End Initialization & Crystals
     def _ensure_end_fight(self, world) -> None:
-        if not self._active or world in self._end_initialized or world.encoder.dimension != "minecraft:the_end":
+        if not self._active or not self.entities._active or world in self._end_initialized or world.encoder.dimension != "minecraft:the_end":
             return
         gen = getattr(world, "generator", None)
         if not isinstance(gen, EndGenerator):
             return
+        if len(self.entities._entities) >= self.entities.max_entities:
+            return
+        missing, bases = self._spire_plan(world, gen)
+        if len(self._crystals) + len(missing) > self.max_crystals:
+            return
+        if bases and not self._commit_blocks(world, bases):
+            return
         self._end_initialized.add(world)
-        self._spawn_spire_crystals(world, gen)
+        for pos in missing:
+            self.spawn_crystal(world, pos)
         self.spawn_ender_dragon(world)
 
-    def _spawn_spire_crystals(self, world, gen: EndGenerator) -> None:
+    def _spire_plan(self, world, gen):
         bedrock = self._interactions.by_name["bedrock"].default
-        occupied = {(c.x, c.y, c.z) for c in self._crystals.values() if c.instance is world}
+        missing, bases = [], {}
         for sx, sz, _, top in gen._spires:
-            if (sx + 0.5, float(top + 2), sz + 0.5) in occupied:
+            if (world, sx, top+2, sz) in self._crystal_cells:
                 continue
-            world.set_blocks(((sx, top + 1, sz, bedrock, False),))
-            self.spawn_crystal(world, (sx + 0.5, float(top + 2), sz + 0.5), placed_by_player=False)
+            if world.get_block(sx, top+1, sz) != bedrock:
+                bases[sx, top+1, sz] = bedrock
+            missing.append((sx+.5, float(top+2), sz+.5))
+        return missing, bases
+
+    @staticmethod
+    def _commit_blocks(world, changes, *, prepared=None):
+        # The fountain, its base and the seven spire caps fit into one bounded edit.
+        try:
+            return world._set_blocks(((*p, state, False) for p, state in changes.items()),
+                                     None, 96, 96, prepared=prepared)
+        except MemoryError:
+            return False
+
+    def _discard_crystal(self, crystal):
+        self._crystals.pop(crystal.entity_id, None)
+        self._crystal_cells.pop((crystal.instance, math.floor(crystal.x),
+                                 math.floor(crystal.y), math.floor(crystal.z)), None)
 
     def spawn_crystal(self, world, pos: tuple[float, float, float], *, placed_by_player: bool = False) -> _EndCrystal | None:
-        if not self._active or self.server.instances.get(world.name) is not world:
+        if (not self._active or self.server.instances.get(world.name) is not world
+                or len(self._crystals) >= self.max_crystals):
+            return None
+        x, y, z = pos
+        if not (abs(x) < 30_000_000 and abs(z) < 30_000_000 and
+                world.encoder.min_y <= y < world.encoder.min_y+world.encoder.height):
+            return None
+        cell = world, math.floor(x), math.floor(y), math.floor(z)
+        if cell in self._crystal_cells:
             return None
         eid = self.server.next_entity_id()
         crystal = _EndCrystal(
@@ -309,18 +399,35 @@ class BossesModule:
             placed_by_player=placed_by_player,
         )
         self._crystals[eid] = crystal
-        pkt = SpawnEntity(eid, crystal.uuid, END_CRYSTAL_TYPE, crystal.x, crystal.y, crystal.z, 0, 0, object_data=1)
-        cx, cz = math.floor(crystal.x) // 16, math.floor(crystal.z) // 16
-        for viewer in tuple(world.players):
-            if viewer.instance is world and viewer.connection.play_joined and not viewer.connection.closing and viewer.has_chunk(cx, cz):
-                crystal.viewers.add(viewer)
-                asyncio.ensure_future(self._send_to(viewer, pkt))
+        self._crystal_cells[cell] = crystal
+        if world.players:
+            self._publish_later(self._show_crystal(crystal))
         return crystal
 
-    async def destroy_crystal(self, crystal: _EndCrystal, *, attacker=None) -> None:
-        if crystal.entity_id not in self._crystals:
+    async def _show_crystal(self, crystal):
+        for viewer in tuple(crystal.instance.players):
+            await self._sync_crystal(crystal, viewer)
+
+    async def _sync_crystal(self, crystal, player):
+        if self._crystals.get(crystal.entity_id) is not crystal:
             return
-        self._crystals.pop(crystal.entity_id, None)
+        visible = (player.instance is crystal.instance and player.connection.play_joined
+                   and not player.connection.closing
+                   and player.has_chunk(math.floor(crystal.x)//16, math.floor(crystal.z)//16))
+        if visible and player not in crystal.viewers:
+            packet = SpawnEntity(crystal.entity_id, crystal.uuid, END_CRYSTAL_TYPE,
+                                 crystal.x, crystal.y, crystal.z, 0, 0, object_data=1)
+            crystal.viewers.add(player)
+            if not await self._send_to(player, packet):
+                crystal.viewers.discard(player)
+        elif not visible and player in crystal.viewers:
+            crystal.viewers.discard(player)
+            await self._send_to(player, RemoveEntities((crystal.entity_id,)))
+
+    async def destroy_crystal(self, crystal: _EndCrystal, *, attacker=None) -> None:
+        if self._crystals.get(crystal.entity_id) is not crystal:
+            return
+        self._discard_crystal(crystal)
         rm = RemoveEntities((crystal.entity_id,))
         for v in tuple(crystal.viewers):
             await self._send_to(v, rm)
@@ -343,44 +450,29 @@ class BossesModule:
         for ent, dst in tuple(self._dragons.items()):
             if dst.instance is world and not ent.dead:
                 return ent
+        if len(self.entities._entities) >= self.entities.max_entities:
+            return None
         dragon = self.entities.create(world, "ender_dragon", pos, max_health=200.0)
         if self.activators is not None:
             self.activators.activate(dragon)
         state = _DragonState(entity=dragon, instance=world, boss_bar_uuid=uuid_lib.uuid4())
         self._dragons[dragon] = state
-        for viewer in tuple(world.players):
-            if viewer.instance is world and viewer.connection.play_joined and not viewer.connection.closing:
-                state.viewers.add(viewer)
-                asyncio.ensure_future(
-                    self._send_to(
-                        viewer,
-                        BossBar(state.boss_bar_uuid, BossBar.ACTION_ADD, "Ender Dragon", 1.0, BossBar.COLOR_PINK, BossBar.DIV_NONE, BossBar.FLAG_DRAGON_BAR),
-                    )
-                )
-        asyncio.ensure_future(self.entities.refresh(instance=world))
-        self._ensure_worker()
+        self._watch_positions()
+        if world.players:
+            self._publish_later(self._announce(state))
         return dragon
 
     def spawn_wither(self, world, pos: tuple[float, float, float]):
-        if not self._active or not self.entities._active:
+        if not self._active or not self.entities._active or len(self.entities._entities) >= self.entities.max_entities:
             return None
         wither = self.entities.create(world, "wither", pos, max_health=300.0)
         if self.activators is not None:
             self.activators.activate(wither)
         state = _WitherState(entity=wither, instance=world, boss_bar_uuid=uuid_lib.uuid4())
         self._withers[wither] = state
-        for viewer in tuple(world.players):
-            if viewer.instance is world and viewer.connection.play_joined and not viewer.connection.closing:
-                if math.dist(viewer.position, pos) <= 64.0:
-                    state.viewers.add(viewer)
-                    asyncio.ensure_future(
-                        self._send_to(
-                            viewer,
-                            BossBar(state.boss_bar_uuid, BossBar.ACTION_ADD, "Wither", 0.0, BossBar.COLOR_PURPLE, BossBar.DIV_NONE, BossBar.FLAG_DARKEN_SKY),
-                        )
-                    )
-        asyncio.ensure_future(self.entities.refresh(instance=world))
-        self._ensure_worker()
+        self._watch_positions()
+        if world.players:
+            self._publish_later(self._announce(state))
         return wither
 
     # ------------------------------------------------------------------ Fireballs & Projectiles
@@ -397,13 +489,14 @@ class BossesModule:
             return None
         if self.server is None or self.server.instances.get(world.name) is not world:
             return None
-        etype_map = {
-            "dragon_fireball": DRAGON_FIREBALL_TYPE,
-            "wither_skull": WITHER_SKULL_TYPE,
-            "fireball": FIREBALL_TYPE,
-            "small_fireball": SMALL_FIREBALL_TYPE,
-        }
-        etype = etype_map.get(kind)
+        origin, velocity = tuple(map(float, origin)), tuple(map(float, velocity))
+        if (len(origin) != 3 or not all(math.isfinite(n) and abs(n) < 30_000_000 for n in origin)
+                or len(velocity) != 3 or not all(math.isfinite(v) for v in velocity)
+                or math.hypot(*velocity) > 32.):
+            raise ValueError("finite position and velocity up to 32 blocks per step required")
+        if not world.encoder.min_y <= origin[1] < world.encoder.min_y + world.encoder.height:
+            return None
+        etype = _FIREBALL_TYPES.get(kind)
         if etype is None:
             raise ValueError(f"unknown fireball kind: {kind!r}")
         eid = self.server.next_entity_id()
@@ -414,24 +507,29 @@ class BossesModule:
             kind=kind,
             entity_type=etype,
             instance=world,
-            x=float(origin[0]),
-            y=float(origin[1]),
-            z=float(origin[2]),
-            vx=float(velocity[0]),
-            vy=float(velocity[1]),
-            vz=float(velocity[2]),
+            x=origin[0],
+            y=origin[1],
+            z=origin[2],
+            vx=velocity[0],
+            vy=velocity[1],
+            vz=velocity[2],
             shooter=shooter,
             shooter_id=sid,
         )
         self._fireballs[eid] = fb
-        pkt = SpawnEntity(eid, fb.uuid, etype, fb.x, fb.y, fb.z, 0, 0, velocity=(fb.vx, fb.vy, fb.vz), object_data=sid)
-        cx, cz = math.floor(fb.x) // 16, math.floor(fb.z) // 16
-        for viewer in tuple(world.players):
-            if viewer.instance is world and viewer.connection.play_joined and not viewer.connection.closing and viewer.has_chunk(cx, cz):
-                if await self._send_to(viewer, pkt):
-                    fb.viewers.add(viewer)
         self._ensure_worker()
+        for viewer in tuple(world.players):
+            await sync_projectile(self, self._fireballs, fb, viewer)
         return fb
+
+    async def _remove_fireball(self, fb):
+        self._fireballs.pop(fb.entity_id, None)
+        if fb.viewers:
+            remove = RemoveEntities((fb.entity_id,))
+            for player in tuple(fb.viewers):
+                if player.instance is fb.instance:
+                    await self._send_to(player, remove)
+            fb.viewers.clear()
 
     # ------------------------------------------------------------------ Exit Portal, Dragon Egg & End Gateway
     def _exit_portal_anchor(self, world) -> tuple[int, int, int]:
@@ -446,79 +544,83 @@ class BossesModule:
         self._exit_portals[world] = (0, fy, 0)
         return (0, fy, 0)
 
-    async def _build_exit_portal(self, world, *, active_portal: bool, with_egg: bool) -> None:
+    def _exit_plan(self, world, *, active_portal, with_egg):
         fx, fy, fz = self._exit_portal_anchor(world)
-        b = self._interactions.by_name
-        bedrock = b["bedrock"].default
-        portal = b["end_portal"].default if active_portal else 0
-        egg = b["dragon_egg"].default
-        torch = b["torch"].default
-        changes: list[tuple[int, int, int, int, bool]] = []
-        changed_map: dict[tuple[int, int, int], int] = {}
+        blocks = self._interactions.by_name
+        bedrock = blocks["bedrock"].default
+        portal = blocks["end_portal"].default if active_portal else 0
+        changes = {}
         for dx in range(-3, 4):
             for dz in range(-3, 4):
                 d2 = dx * dx + dz * dz
-                if d2 <= 2:
-                    st = portal
-                elif d2 <= 10 and abs(dx) <= 3 and abs(dz) <= 3:
-                    st = bedrock if abs(dx) < 3 or abs(dz) < 3 else 0
-                else:
-                    continue
-                pos = (fx + dx, fy, fz + dz)
-                changes.append((*pos, st, False))
-                changed_map[pos] = st
-                changes.append((fx + dx, fy - 1, fz + dz, bedrock, False))
-                changed_map[(fx + dx, fy - 1, fz + dz)] = bedrock
+                if d2 <= 10:
+                    changes[fx + dx, fy, fz + dz] = portal if d2 <= 2 else bedrock
+                    changes[fx + dx, fy - 1, fz + dz] = bedrock
         for dy in range(1, 4):
-            pos = (fx, fy + dy, fz)
-            changes.append((*pos, bedrock, False))
-            changed_map[pos] = bedrock
+            changes[fx, fy + dy, fz] = bedrock
         for ox, oz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            tpos = (fx + ox, fy + 2, fz + oz)
-            changes.append((*tpos, torch, False))
-            changed_map[tpos] = torch
+            changes[fx + ox, fy + 2, fz + oz] = blocks["torch"].default
         if with_egg:
-            epos = (fx, fy + 4, fz)
-            changes.append((*epos, egg, False))
-            changed_map[epos] = egg
+            changes[fx, fy + 4, fz] = blocks["dragon_egg"].default
+        return changes
 
-        for i in range(0, len(changes), 64):
-            world.set_blocks(tuple(changes[i : i + 64]))
-        await broadcast_changes(world, changed_map)
+    async def _build_exit_portal(self, world, *, active_portal: bool, with_egg: bool) -> bool:
+        changes = self._exit_plan(world, active_portal=active_portal, with_egg=with_egg)
+        prepared = await world._prepare_edit_chunks(changes)
+        if not self._active or self.server.instances.get(world.name) is not world:
+            return False
+        if not self._commit_blocks(world, changes, prepared=prepared):
+            if any(world.get_block(*p) != state for p, state in changes.items()):
+                return False
+        await broadcast_changes(world, changes)
         portals = getattr(world.server, "_end_portals", None)
-        if active_portal and portals is not None and portals.end is world:
-            await portals.register_exit((fx, fy, fz))
+        if self._active and active_portal and portals is not None and portals.end is world:
+            await portals.register_exit(self._exit_portal_anchor(world))
+        return True
 
     async def _check_dragon_respawn(self, world) -> bool:
-        if any(dst.instance is world and not ent.dead for ent, dst in self._dragons.items()):
+        if (not self._active or not self.entities._active
+                or world.encoder.dimension != "minecraft:the_end"
+                or world not in self._dragon_killed_once
+                or self.server.instances.get(world.name) is not world
+                or len(self.entities._entities) >= self.entities.max_entities
+                or any(st.instance is world for st in self._dragons.values())):
             return False
         fx, fy, fz = self._exit_portal_anchor(world)
-        needed = ((fx + 3, fy + 1, fz), (fx - 3, fy + 1, fz), (fx, fy + 1, fz + 3), (fx, fy + 1, fz - 3))
-        found: list[_EndCrystal] = []
-        for nx, ny, nz in needed:
-            match = next(
-                (
-                    c
-                    for c in self._crystals.values()
-                    if c.instance is world and math.floor(c.x) == nx and math.floor(c.y) == ny and math.floor(c.z) == nz
-                ),
-                None,
-            )
-            if match is None:
+        blocks = self._interactions.by_name
+        found = []
+        for dx, dz in ((3, 0), (-3, 0), (0, 3), (0, -3)):
+            crystal = self._crystal_cells.get((world, fx + dx, fy + 1, fz + dz))
+            if (crystal is None or not crystal.placed_by_player
+                    or world.get_block(fx + dx, fy, fz + dz) != blocks["bedrock"].default):
                 return False
-            found.append(match)
-        # Ritual complete: remove the 4 rim crystals, deactivate portal, restore spire crystals & respawn dragon
-        for c in found:
-            self._crystals.pop(c.entity_id, None)
-            rm = RemoveEntities((c.entity_id,))
-            for v in tuple(c.viewers):
-                await self._send_to(v, rm)
-            c.viewers.clear()
-        await self._build_exit_portal(world, active_portal=False, with_egg=False)
-        gen = getattr(world, "generator", None)
-        if isinstance(gen, EndGenerator):
-            self._spawn_spire_crystals(world, gen)
+            found.append(crystal)
+        portal = blocks["end_portal"].default
+        if any(world.get_block(fx + dx, fy, fz + dz) != portal
+               for dx in (-1, 0, 1) for dz in (-1, 0, 1)):
+            return False
+        gen = world.generator
+        missing, bases = self._spire_plan(world, gen) if isinstance(gen, EndGenerator) else ([], {})
+        if len(self._crystals) - len(found) + len(missing) > self.max_crystals:
+            return False
+        changes = self._exit_plan(world, active_portal=False, with_egg=False)
+        changes.update(bases)
+        if not self._commit_blocks(world, changes):
+            return False
+
+        # Commit all encounter state before yielding to a second placement or a slow viewer.
+        removals = {}
+        for crystal in found:
+            self._discard_crystal(crystal)
+            for viewer in crystal.viewers:
+                removals.setdefault(viewer, []).append(crystal.entity_id)
+            crystal.viewers.clear()
+        for pos in missing:
+            self.spawn_crystal(world, pos)
         self.spawn_ender_dragon(world)
+        for viewer, ids in removals.items():
+            await self._send_to(viewer, RemoveEntities(tuple(ids)))
+        await broadcast_changes(world, changes)
         return True
 
     async def _teleport_dragon_egg(self, world, pos: tuple[int, int, int]) -> None:
@@ -539,20 +641,96 @@ class BossesModule:
                 return
 
     # ------------------------------------------------------------------ Entity & Player Events
-    def _on_player_enter(self, event) -> None:
+    def _publish_later(self, coroutine):
+        task = asyncio.create_task(coroutine, name="voidmc-boss-publication")
+        self._publications.add(task)
+        task.add_done_callback(self._published)
+
+    def _published(self, task):
+        self._publications.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            from ..log import get_logger
+            get_logger("bosses").error("Boss publication failed", exc_info=error)
+
+    def _on_removed(self, entity):
+        state = self._dragons.pop(entity, None) or self._withers.pop(entity, None)
+        if state is None:
+            return
+        self._watch_positions()
+        if self._active and state.viewers:
+            self._publish_later(self._remove_bar(state))
+
+    async def _remove_bar(self, state):
+        if state.viewers:
+            remove = BossBar(state.boss_bar_uuid, BossBar.ACTION_REMOVE)
+            for viewer in tuple(state.viewers):
+                await self._send_to(viewer, remove)
+            state.viewers.clear()
+
+    def _near_boss(self, state, player):
+        if (not self._active or player.instance is not state.instance
+                or player.connection.closing or not player.connection.play_joined):
+            return False
+        if isinstance(state, _DragonState):
+            # The arena stays fixed while the dragon circles its center.
+            return math.dist(player.position, self._exit_portal_anchor(state.instance)) <= 128.
+        return math.dist(player.position, state.entity.position) <= 64.
+
+    @staticmethod
+    def _health(state):
+        if isinstance(state, _WitherState) and state.charge_ticks:
+            return 1. - state.charge_ticks / 80.
+        return max(0., min(1., state.entity.health / state.entity.max_health))
+
+    async def _sync_bar(self, state, player):
+        watching = player in state.viewers
+        if not self._near_boss(state, player) or not state.entity.alive or state.entity.dead:
+            if watching:
+                state.viewers.discard(player)
+                await self._send_to(player, BossBar(state.boss_bar_uuid, BossBar.ACTION_REMOVE))
+        elif not watching:
+            dragon = isinstance(state, _DragonState)
+            packet = BossBar(state.boss_bar_uuid, BossBar.ACTION_ADD,
+                             "Ender Dragon" if dragon else "Wither", self._health(state),
+                             BossBar.COLOR_PINK if dragon else BossBar.COLOR_PURPLE, BossBar.DIV_NONE,
+                             BossBar.FLAG_DRAGON_BAR if dragon else BossBar.FLAG_DARKEN_SKY)
+            state.viewers.add(player)
+            if not await self._send_to(player, packet):
+                state.viewers.discard(player)
+            self._ensure_worker()
+
+    async def _sync_health(self, state):
+        health = self._health(state)
+        if health == state.bar_health:
+            return
+        state.bar_health = health
+        if state.viewers:
+            packet = BossBar(state.boss_bar_uuid, BossBar.ACTION_UPDATE_HEALTH, health=health)
+            for viewer in tuple(state.viewers):
+                if viewer in state.viewers:
+                    await self._send_to(viewer, packet)
+
+    async def _announce(self, state):
+        for player in tuple(state.instance.players):
+            await self._sync_bar(state, player)
+        if self._active and self.entities.contains(state.entity):
+            await self.entities.refresh(instance=state.instance)
+
+    async def _on_position(self, event):
         player = event.player
-        world = player.instance
+        for states in (self._dragons, self._withers):
+            for state in tuple(states.values()):
+                if state.instance is player.instance or player in state.viewers:
+                    await self._sync_bar(state, player)
+
+    async def _on_player_enter(self, event) -> None:
+        world = event.player.instance
         if world is None or not self._active:
             return
         self._ensure_end_fight(world)
-        for st in tuple(self._dragons.values()) + tuple(self._withers.values()):
-            if st.instance is world and player not in st.viewers and math.dist(player.position, st.entity.position) <= 128.0:
-                title = "Ender Dragon" if isinstance(st, _DragonState) else "Wither"
-                color = BossBar.COLOR_PINK if isinstance(st, _DragonState) else BossBar.COLOR_PURPLE
-                flags = BossBar.FLAG_DRAGON_BAR if isinstance(st, _DragonState) else BossBar.FLAG_DARKEN_SKY
-                frac = max(0.0, min(1.0, st.entity.health / st.entity.max_health))
-                st.viewers.add(player)
-                asyncio.ensure_future(self._send_to(player, BossBar(st.boss_bar_uuid, BossBar.ACTION_ADD, title, frac, color, BossBar.DIV_NONE, flags)))
+        if world in self._pending_exits:
+            await self._open_exit(world, self._pending_exits.pop(world))
+        await self._on_position(event)
 
     async def _on_view(self, event: PlayerViewEvent) -> None:
         if not self._active:
@@ -562,14 +740,14 @@ class BossesModule:
         if world is None:
             return
         self._ensure_end_fight(world)
+        await self._on_position(event)
         for crystal in tuple(self._crystals.values()):
             if crystal.instance is not world:
                 continue
-            cx, cz = math.floor(crystal.x) // 16, math.floor(crystal.z) // 16
-            if player not in crystal.viewers and player.has_chunk(cx, cz):
-                pkt = SpawnEntity(crystal.entity_id, crystal.uuid, END_CRYSTAL_TYPE, crystal.x, crystal.y, crystal.z, 0, 0, object_data=1)
-                if await self._send_to(player, pkt):
-                    crystal.viewers.add(player)
+            await self._sync_crystal(crystal, player)
+        for fb in tuple(self._fireballs.values()):
+            if fb.instance is world:
+                await sync_projectile(self, self._fireballs, fb, player)
 
     async def _on_player_leave(self, event) -> None:
         player = event.player
@@ -581,6 +759,23 @@ class BossesModule:
             crystal.viewers.discard(player)
         for fb in self._fireballs.values():
             fb.viewers.discard(player)
+            if fb.shooter is player:
+                fb.shooter = None
+
+    def _can_strike(self, player, target, height=0.):
+        if (player not in target.viewers or not self.vitals.can_act(player)
+                or not player.has_chunk(math.floor(target.x)//16, math.floor(target.z)//16)
+                or math.dist(player.position, (target.x, target.y, target.z)) > 6.5):
+            return False
+        motion = getattr(self.server, "_player_motion", None)
+        state = motion._states.get(player) if motion is not None else None
+        inv = self.inventory.inventories.get(player)
+        pose = state.pose if state else "crouching" if inv and inv.sneaking else "standing"
+        x, y, z = player.position
+        y += .4 if pose == "swimming" else 1.27 if pose == "crouching" else 1.62
+        direction = target.x - x, target.y + height - y, target.z - z
+        hit = BlockRay.projectile_block(player.instance, (x, y, z), direction)
+        return hit is None or hit[0] >= 1. - 1e-7
 
     async def _on_raw_packet(self, event: PacketReceiveEvent) -> None:
         if (
@@ -601,7 +796,7 @@ class BossesModule:
         # 1. Left-click End Crystal
         crystal = self._crystals.get(pkt.entity_id)
         if crystal is not None and crystal.instance is player.instance:
-            if math.dist(player.position, (crystal.x, crystal.y, crystal.z)) <= 6.5:
+            if self._can_strike(player, crystal, 1.):
                 event.cancelled = True
                 await self.destroy_crystal(crystal, attacker=player)
             return
@@ -609,7 +804,7 @@ class BossesModule:
         # 2. Left-click Ghast Fireball -> Deflect along player look vector!
         fb = self._fireballs.get(pkt.entity_id)
         if fb is not None and fb.kind == "fireball" and fb.instance is player.instance:
-            if math.dist(player.position, (fb.x, fb.y, fb.z)) <= 6.5:
+            if self._can_strike(player, fb):
                 event.cancelled = True
                 yaw, pitch = player.rotation
                 yr, pr = math.radians(yaw), math.radians(pitch)
@@ -622,18 +817,18 @@ class BossesModule:
                 fb.age = 0
                 vel_pkt = EntityVelocity(fb.entity_id, (fb.vx, fb.vy, fb.vz))
                 for v in tuple(fb.viewers):
-                    await self._send_to(v, vel_pkt)
+                    await sync_projectile(self, self._fireballs, fb, v, vel_pkt)
 
     async def _on_inventory_packet(self, event: InventoryPacketEvent) -> None:
         if event.handled or not self._active:
             return
         player, inv, pkt = event.player, event.inventory, event.packet
-        if self.inventory.inventories.get(player) is not inv or not player.can_interact:
+        if self.inventory.inventories.get(player) is not inv or not player.can_interact or player.game_mode == 3:
             return
 
         if isinstance(pkt, PlayerDigging) and pkt.status == 0:
             world = player.instance
-            if world is not None and self.inventory.in_view(player, pkt.location):
+            if world is not None and self.inventory.reachable(player, pkt.location):
                 if self._interactions.block(world.get_block(*pkt.location)).name == "dragon_egg":
                     event.handled = True
                     await self._teleport_dragon_egg(world, pkt.location)
@@ -648,7 +843,7 @@ class BossesModule:
         pos = pkt.location
         st = world.get_block(*pos)
         bname = self._interactions.block(st).name
-        if bname == "dragon_egg":
+        if bname == "dragon_egg" and self.inventory.reachable(player, pos):
             event.handled = True
             await self._teleport_dragon_egg(world, pos)
             await self._send_to(player, BlockAck(pkt.sequence))
@@ -656,28 +851,39 @@ class BossesModule:
 
         slot = 36 + inv.selected if pkt.hand == 0 else 45
         held = inv.slots[slot]
-        if held is not None and held.item_id == self._end_crystal_item and bname in ("obsidian", "bedrock") and pkt.face == 1:
-            event.handled = True
-            try:
-                if not self.inventory.reachable(player, pos):
-                    return
-                if world.get_block(pos[0], pos[1] + 1, pos[2]) != 0:
-                    return
-                cpos = (pos[0] + 0.5, float(pos[1] + 1), pos[2] + 0.5)
-                if player.game_mode == 0:
-                    inv.slots[slot] = held.with_count(held.count - 1) if held.count > 1 else None
-                    inv.bump()
-                    await self.inventory.refresh_inventory(player)
-                self.spawn_crystal(world, cpos, placed_by_player=True)
-                await self._check_dragon_respawn(world)
-            finally:
-                await self._send_to(player, BlockAck(pkt.sequence))
+        if held is None or held.item_id != self._end_crystal_item:
+            return
+        event.handled = True
+        try:
+            x, y, z = pos
+            if (pkt.face != 1 or bname not in ("obsidian", "bedrock")
+                    or not self.inventory.reachable(player, pos)
+                    or y + 1 >= world.encoder.min_y + world.encoder.height
+                    or world.get_block(x, y + 1, z) != 0
+                    or self.spawn_crystal(world, (x + .5, float(y + 1), z + .5),
+                                          placed_by_player=True) is None):
+                await self.inventory.sync_player_slot(player, slot)
+                return
+            consume = player.game_mode in (0, 2)
+            if consume:
+                inv.slots[slot] = held.with_count(held.count - 1) if held.count > 1 else None
+                inv.bump()
+            award_stat(player, "used", held.item_id)
+            await self._check_dragon_respawn(world)
+            if consume:
+                await self.inventory.refresh_inventory(player)
+        finally:
+            await self._send_to(player, BlockAck(pkt.sequence))
 
     # ------------------------------------------------------------------ Golem & Wither Construction
-    def _clear_and_apply(self, world, positions: tuple[tuple[int, int, int], ...]) -> None:
-        changes = tuple((*p, 0, False) for p in positions)
-        world.set_blocks(changes)
-        asyncio.ensure_future(broadcast_changes(world, {p: 0 for p in positions}))
+    def _clear_and_apply(self, world, positions: tuple[tuple[int, int, int], ...]) -> bool:
+        if not self.entities._active or len(self.entities._entities) >= self.entities.max_entities:
+            return False
+        changes = dict.fromkeys(positions, 0)
+        if not self._commit_blocks(world, changes):
+            return False
+        self._publish_later(broadcast_changes(world, changes))
+        return True
 
     async def _on_blocks(self, event: BlocksChangedEvent) -> None:
         if not self._active:
@@ -699,20 +905,22 @@ class BossesModule:
         b1 = b.block(world.get_block(x, y - 1, z)).name
         b2 = b.block(world.get_block(x, y - 2, z)).name
         if b1 == "snow_block" and b2 == "snow_block":
-            self._clear_and_apply(world, (head, (x, y - 1, z), (x, y - 2, z)))
+            if not self._clear_and_apply(world, (head, (x, y - 1, z), (x, y - 2, z))):
+                return False
             mob = self.entities.create(world, "snow_golem", (x + 0.5, float(y - 2), z + 0.5), max_health=4.0)
             if self.activators is not None:
                 self.activators.activate(mob)
-            asyncio.ensure_future(self.entities.refresh(instance=world))
+            self._publish_later(self.entities.refresh(instance=world))
             return True
         if b1 == "iron_block" and b2 == "iron_block":
             for arm_a, arm_b in (((x - 1, y - 1, z), (x + 1, y - 1, z)), ((x, y - 1, z - 1), (x, y - 1, z + 1))):
                 if b.block(world.get_block(*arm_a)).name == "iron_block" and b.block(world.get_block(*arm_b)).name == "iron_block":
-                    self._clear_and_apply(world, (head, (x, y - 1, z), (x, y - 2, z), arm_a, arm_b))
+                    if not self._clear_and_apply(world, (head, (x, y - 1, z), (x, y - 2, z), arm_a, arm_b)):
+                        return False
                     mob = self.entities.create(world, "iron_golem", (x + 0.5, float(y - 2), z + 0.5), max_health=100.0)
                     if self.activators is not None:
                         self.activators.activate(mob)
-                    asyncio.ensure_future(self.entities.refresh(instance=world))
+                    self._publish_later(self.entities.refresh(instance=world))
                     return True
         return False
 
@@ -736,7 +944,8 @@ class BossesModule:
                     and all(b.block(world.get_block(*p)).name in soul for p in mid_blocks)
                     and b.block(world.get_block(*foot)).name in soul
                 ):
-                    self._clear_and_apply(world, (*top_blocks, *mid_blocks, foot))
+                    if not self._clear_and_apply(world, (*top_blocks, *mid_blocks, foot)):
+                        return False
                     self.spawn_wither(world, (cx + 0.5, float(y - 2), cz + 0.5))
                     return True
         return False
@@ -745,49 +954,60 @@ class BossesModule:
     async def _award_big_xp(self, world, pos: tuple[float, float, float], total: int) -> None:
         if self.experience is None or not self.experience._active or total <= 0:
             return
-        values = []
-        rem = total
-        while rem > 0 and len(values) < 20:
-            chunk = min(rem, max(50, total // 10))
-            values.append(chunk)
-            rem -= chunk
+        xp = self.experience
+        available = xp.max_items - len(xp._items) - xp.reserved_count
+        count = min(available, max(1, min(10, total // 50)))
+        if count <= 0:
+            return
+        value, extra = divmod(total, count)
+        values = tuple(value + (i < extra) for i in range(count))
         try:
-            batch = self.experience.reserve(world, tuple(values), pos, exact_values=True)
-            batch.commit()
+            with xp.reserve(world, values, pos, exact_values=True) as batch:
+                batch.commit()
             await batch.publish()
         except (MemoryError, ValueError):
             pass
+
+    async def _open_exit(self, world, first):
+        if not self._active or self.server.instances.get(world.name) is not world:
+            return
+        opened = await self._build_exit_portal(world, active_portal=True, with_egg=first)
+        if not self._active or self.server.instances.get(world.name) is not world:
+            return
+        if not opened:
+            # Retry on the next entry, without repeating XP or polling a full block store.
+            self._pending_exits[world] = first
+            return
+        gateways = self.server.service("end_gateways")
+        if gateways is None and isinstance(world.generator, EndGenerator):
+            from .end_gateways import EndGatewayModule
+            gateways = EndGatewayModule(clock=self.clock)
+            gateways.setup(self._context)
+        if gateways is not None:
+            await gateways.spawn_next(world)
 
     async def _on_entity_death(self, event: EntityDeathEvent) -> None:
         ent = event.entity
         if ent in self._dragons:
             dst = self._dragons.pop(ent)
-            for v in tuple(dst.viewers):
-                await self._send_to(v, BossBar(dst.boss_bar_uuid, BossBar.ACTION_REMOVE))
-            dst.viewers.clear()
+            self._watch_positions()
+            await self._remove_bar(dst)
+            if not self._active or self.server.instances.get(dst.instance.name) is not dst.instance:
+                return
             first = dst.instance not in self._dragon_killed_once
             self._dragon_killed_once.add(dst.instance)
             for v in tuple(dst.instance.players):
                 if v.connection.play_joined and not v.connection.closing:
                     await self._send_to(v, NamedSound("minecraft:entity.ender_dragon.death", 6, ent.position, 4.0, 1.0))
             await self._award_big_xp(dst.instance, ent.position, 12000 if first else 500)
-            await self._build_exit_portal(dst.instance, active_portal=True, with_egg=first)
-            if not self._active or self.server.instances.get(dst.instance.name) is not dst.instance:
-                return
-            gateways = self.server.service("end_gateways")
-            if gateways is None and isinstance(dst.instance.generator, EndGenerator):
-                from .end_gateways import EndGatewayModule
-                gateways = EndGatewayModule(clock=self.clock)
-                gateways.setup(self._context)
-            if gateways is not None:
-                await gateways.spawn_next(dst.instance)
+            if dst.instance.encoder.dimension == "minecraft:the_end":
+                await self._open_exit(dst.instance, first)
             return
 
         if ent in self._withers:
             wst = self._withers.pop(ent)
-            for v in tuple(wst.viewers):
-                await self._send_to(v, BossBar(wst.boss_bar_uuid, BossBar.ACTION_REMOVE))
-            wst.viewers.clear()
+            self._watch_positions()
+            await self._remove_bar(wst)
             if self._nether_star_item >= 0 and self.items is not None and self.items._active:
                 try:
                     await self.items.spawn(wst.instance, ItemStack(self._nether_star_item, 1), ent.position, (0.0, 0.2, 0.0))
@@ -803,29 +1023,36 @@ class BossesModule:
         await self._step_withers()
         await self._step_fireballs()
 
+    def _target(self, state):
+        nearest, distance = None, math.inf
+        for player in state.viewers:
+            if player.game_mode in (0, 2) and self._near_boss(state, player) and self.vitals.can_act(player):
+                current = math.dist(player.position, state.entity.position)
+                if current < distance:
+                    nearest, distance = player, current
+        return nearest
+
     async def _step_dragons(self) -> None:
         for ent, dst in tuple(self._dragons.items()):
             world = dst.instance
             if not self.entities.contains(ent) or ent.dead or self.server.instances.get(world.name) is not world:
                 self._dragons.pop(ent, None)
-                for v in tuple(dst.viewers):
-                    await self._send_to(v, BossBar(dst.boss_bar_uuid, BossBar.ACTION_REMOVE))
+                self._watch_positions()
+                await self._remove_bar(dst)
+                continue
+            if self.auto_tick and not dst.viewers:
                 continue
 
-            # Nearest active End Crystal healing (+1 HP every 10 ticks)
-            nearest_c = None
-            best_c_d2 = 32.0 * 32.0
-            for c in self._crystals.values():
-                if c.instance is world:
-                    d2 = sum((a - b) ** 2 for a, b in zip(ent.position, (c.x, c.y, c.z)))
-                    if d2 < best_c_d2:
-                        best_c_d2 = d2
-                        nearest_c = c
-            dst.heal_cd -= 1
-            if nearest_c is not None and dst.heal_cd <= 0:
-                dst.heal_cd = 10
-                if ent.health < ent.max_health:
-                    await self.entities.heal(ent, 1.0)
+            if ent.health < ent.max_health:
+                dst.heal_cd -= 1
+                if dst.heal_cd <= 0:
+                    dst.heal_cd = 10
+                    x, y, z = ent.position
+                    for crystal in self._crystals.values():
+                        if (crystal.instance is world and
+                                (crystal.x-x)**2 + (crystal.y-y)**2 + (crystal.z-z)**2 < 32**2):
+                            await self.entities.heal(ent, 1.0)
+                            break
 
             dst.phase_ticks += 1
             if dst.phase == "orbit" and dst.phase_ticks >= 120:
@@ -837,13 +1064,7 @@ class BossesModule:
             elif dst.phase == "perch" and dst.phase_ticks >= 80:
                 dst.phase, dst.phase_ticks = "orbit", 0
 
-            players = [
-                p
-                for p in world.players
-                if p.instance is world and p.connection.play_joined and not p.connection.closing and p.game_mode in (0, 2)
-            ]
-            target = min(players, key=lambda p: sum((a - b) ** 2 for a, b in zip(p.position, ent.position)), default=None)
-
+            target = self._target(dst) if dst.phase in ("charge", "strafe") else None
             ex, ey, ez = ent.position
             fx, fy, fz = self._exit_portal_anchor(world)
             if dst.phase == "perch":
@@ -881,28 +1102,21 @@ class BossesModule:
                     shooter=ent,
                 )
 
-            # Sync health BossBar
-            frac = max(0.0, min(1.0, ent.health / ent.max_health))
-            hb = BossBar(dst.boss_bar_uuid, BossBar.ACTION_UPDATE_HEALTH, health=frac)
-            for v in tuple(dst.viewers):
-                if v.instance is not world or v.connection.closing:
-                    dst.viewers.discard(v)
-                    await self._send_to(v, BossBar(dst.boss_bar_uuid, BossBar.ACTION_REMOVE))
-                else:
-                    await self._send_to(v, hb)
+            await self._sync_health(dst)
 
     async def _step_withers(self) -> None:
         for ent, wst in tuple(self._withers.items()):
             world = wst.instance
             if not self.entities.contains(ent) or ent.dead or self.server.instances.get(world.name) is not world:
                 self._withers.pop(ent, None)
-                for v in tuple(wst.viewers):
-                    await self._send_to(v, BossBar(wst.boss_bar_uuid, BossBar.ACTION_REMOVE))
+                self._watch_positions()
+                await self._remove_bar(wst)
+                continue
+            if self.auto_tick and not wst.viewers:
                 continue
 
             if wst.charge_ticks > 0:
                 wst.charge_ticks -= 1
-                frac = max(0.0, min(1.0, 1.0 - wst.charge_ticks / 80.0))
                 if wst.charge_ticks == 0 and self.explosions is not None and self.explosions._active:
                     try:
                         await self.explosions.explode(world, ent.position, radius=6.0)
@@ -915,20 +1129,16 @@ class BossesModule:
                     wst.heal_cd = 20
                     if ent.health < ent.max_health:
                         await self.entities.heal(ent, 1.0)
-                frac = max(0.0, min(1.0, ent.health / ent.max_health))
 
-                players = [
-                    p
-                    for p in world.players
-                    if p.instance is world and p.connection.play_joined and not p.connection.closing and p.game_mode in (0, 2)
-                ]
-                target = min(players, key=lambda p: sum((a - b) ** 2 for a, b in zip(p.position, ent.position)), default=None)
+                target = self._target(wst)
                 if target is not None:
                     ex, ey, ez = ent.position
                     tx, ty, tz = target.position[0], target.position[1] + 5.0, target.position[2]
                     dist = max(0.1, math.dist(ent.position, (tx, ty, tz)))
                     if dist > 4.0:
                         await self.entities.move(ent, (ex + (tx - ex) / dist * 0.22, ey + (ty - ey) / dist * 0.18, ez + (tz - ez) / dist * 0.22))
+                        for player in tuple(world.players):
+                            await self._sync_bar(wst, player)
                     wst.fire_cd -= 1
                     if wst.fire_cd <= 0 and dist <= 48.0:
                         wst.fire_cd = 30
@@ -945,118 +1155,114 @@ class BossesModule:
                             shooter=ent,
                         )
 
-            hb = BossBar(wst.boss_bar_uuid, BossBar.ACTION_UPDATE_HEALTH, health=frac)
-            for v in tuple(wst.viewers):
-                if v.instance is not world or v.connection.closing:
-                    wst.viewers.discard(v)
-                    await self._send_to(v, BossBar(wst.boss_bar_uuid, BossBar.ACTION_REMOVE))
-                else:
-                    await self._send_to(v, hb)
+            await self._sync_health(wst)
+
+    def _fireball_target(self, fb, start, velocity, end, limit):
+        closest = None
+        for actor in self.entities._projectile_candidates(fb.instance, start, end, fb.shooter_id):
+            half = max(.5, actor.width * .55)
+            box = (-half, 0., -half, half, max(.8, actor.height), half)
+            hit = BlockRay._ray_box(start, velocity, actor.position, box, limit)
+            if hit is not None and (closest is None or (hit[0], actor.entity_id) < (limit, closest.entity_id)):
+                limit, closest = hit[0], actor
+        for player in fb.instance.players:
+            if (player.instance is not fb.instance or player.entity_id == fb.shooter_id
+                    or player.game_mode == 3 or not self.vitals.can_act(player)):
+                continue
+            hit = BlockRay._ray_box(start, velocity, player.position, (-.55, 0., -.55, .55, 1.9, .55), limit)
+            if hit is not None and (closest is None or (hit[0], player.entity_id) < (limit, closest.entity_id)):
+                limit, closest = hit[0], player
+        return limit, closest
 
     async def _step_fireballs(self) -> None:
         for eid, fb in tuple(self._fireballs.items()):
             world = fb.instance
-            if self.server.instances.get(world.name) is not world:
-                self._fireballs.pop(eid, None)
+            if not self._active:
+                return
+            if self._fireballs.get(eid) is not fb:
+                continue
+            if self.server.instances.get(world.name) is not world or fb.age >= 200:
+                await self._remove_fireball(fb)
                 continue
             fb.age += 1
-            nx, ny, nz = fb.x + fb.vx, fb.y + fb.vy, fb.z + fb.vz
+            start = fb.x, fb.y, fb.z
+            velocity = fb.vx, fb.vy, fb.vz
+            end = nx, ny, nz = fb.x + fb.vx, fb.y + fb.vy, fb.z + fb.vz
+            block = BlockRay.projectile_block(world, start, velocity)
+            distance, target = self._fireball_target(fb, start, velocity, end, block[0] if block else 1.)
+            if block or target is not None:
+                if block and block[0] <= distance:
+                    target = None
+                point = fb.x + fb.vx*distance, fb.y + fb.vy*distance, fb.z + fb.vz*distance
+                await self._remove_fireball(fb)
+                if self._active and self.server.instances.get(world.name) is world:
+                    await self._impact_fireball(fb, point, target, block)
+                continue
             e = world.encoder
-            if fb.age > 200 or not (e.min_y <= ny < e.min_y + e.height and abs(nx) < 30_000_000 and abs(nz) < 30_000_000):
-                self._fireballs.pop(eid, None)
-                rm = RemoveEntities((eid,))
-                for v in tuple(fb.viewers):
-                    await self._send_to(v, rm)
-                fb.viewers.clear()
+            if not (e.min_y <= ny < e.min_y + e.height and abs(nx) < 30_000_000 and abs(nz) < 30_000_000):
+                await self._remove_fireball(fb)
                 continue
 
-            hit_pos = None
-            hit_actor = None
-            # Check players & entities along segment
-            for actor in tuple(world.players) + tuple(self.entities.entities):
-                if actor.instance is not world or actor.entity_id == fb.shooter_id:
-                    continue
-                if hasattr(actor, "game_mode") and (actor.game_mode == 3 or actor.connection.closing or not actor.connection.play_joined):
-                    continue
-                if getattr(actor, "dead", False):
-                    continue
-                ax, ay, az = actor.position
-                half = 0.55 if hasattr(actor, "game_mode") else max(0.5, actor.width * 0.55)
-                h = 1.9 if hasattr(actor, "game_mode") else max(0.8, actor.height)
-                if abs(nx - ax) <= half and abs(nz - az) <= half and ay <= ny <= ay + h:
-                    hit_actor = actor
-                    hit_pos = (nx, ny, nz)
-                    break
+            crossed = (math.floor(fb.x)//16 != math.floor(nx)//16 or math.floor(fb.z)//16 != math.floor(nz)//16)
+            fb.x, fb.y, fb.z = end
+            if crossed or fb.viewers:
+                await publish_motion(self, self._fireballs, fb, crossed)
 
-            if hit_pos is None:
-                bx, by, bz = math.floor(nx), math.floor(ny), math.floor(nz)
-                st = world.get_block(bx, by, bz)
-                if st != 0 and self._interactions.block(st).name not in ("water", "lava"):
-                    hit_pos = (nx, ny, nz)
+    async def _light_face(self, world, block):
+        fire = self.server.service("fire_physics")
+        if fire is None or not fire._active:
+            return
+        _, base, face = block
+        pos = offset(base, FACES[face])
+        if not fire._inside(world, pos) or world.get_block(*pos):
+            return
+        state = fire.compute_fire_state(world, pos, age=0)
+        if state and self._commit_blocks(world, {pos: state}):
+            await publish_changes(world, {pos: state}, {pos: 0})
 
-            if hit_pos is not None:
-                self._fireballs.pop(eid, None)
-                rm = RemoveEntities((eid,))
-                for v in tuple(fb.viewers):
-                    await self._send_to(v, rm)
-                fb.viewers.clear()
-                await self._impact_fireball(fb, hit_pos, hit_actor)
-                continue
-
-            fb.x, fb.y, fb.z = nx, ny, nz
-            sync_pkt = EntityPositionSync(eid, fb.x, fb.y, fb.z, 0.0, 0.0, False, fb.vx, fb.vy, fb.vz)
-            for v in tuple(fb.viewers):
-                if v.instance is world and not v.connection.closing:
-                    await self._send_to(v, sync_pkt)
-
-    async def _impact_fireball(self, fb: _Fireball, pos: tuple[float, float, float], hit_actor) -> None:
+    async def _impact_fireball(self, fb, pos, hit_actor, block=None):
         world = fb.instance
-        hx, hy, hz = pos
-        if fb.kind == "small_fireball":
-            if hit_actor is not None:
-                if hasattr(hit_actor, "game_mode"):
-                    await self.vitals.damage(hit_actor, 5.0, damage_type="minecraft:fireball", attacker=fb.shooter)
-                    if self.fire is not None and self.fire._active:
-                        await self.fire.ignite(hit_actor, 5.0)
-                else:
-                    await self.entities.damage(hit_actor, 5.0, damage_type="minecraft:fireball", attacker=fb.shooter)
-            bx, by, bz = math.floor(hx), math.floor(hy), math.floor(hz)
-            above = (bx, by + 1, bz)
-            if world.get_block(*above) == 0:
-                fire_phys = self.server.service("fire_physics") if self.server is not None else None
-                if fire_phys is not None and fire_phys._active:
-                    fst = fire_phys.compute_fire_state(world, above, age=0)
-                    if fst != 0:
-                        world.set_blocks(((*above, fst, False),))
-                        await broadcast_changes(world, {above: fst})
-        elif fb.kind == "fireball":
-            # Deflected Ghast fireball deals instant lethal damage if it strikes a Ghast!
-            if hit_actor is not None and not hasattr(hit_actor, "game_mode") and hit_actor.kind.name == "ghast":
-                await self.entities.damage(hit_actor, 1000.0, damage_type="minecraft:fireball", attacker=fb.shooter)
-            elif hit_actor is not None and hasattr(hit_actor, "game_mode"):
-                await self.vitals.damage(hit_actor, 6.0, damage_type="minecraft:fireball", attacker=fb.shooter)
-            if self.explosions is not None and self.explosions._active:
-                try:
-                    await self.explosions.explode(world, pos, radius=1.5)
-                except (ValueError, MemoryError):
-                    pass
-        elif fb.kind == "wither_skull":
-            if hit_actor is not None:
-                if hasattr(hit_actor, "game_mode"):
-                    await self.vitals.damage(hit_actor, 8.0, damage_type="minecraft:wither_skull", attacker=fb.shooter)
-                    if self.effects is not None and self.effects._active and self._wither_effect_id >= 0:
-                        await self.effects.apply(hit_actor, self._wither_effect_id, amplifier=1, duration=200)
-                else:
-                    await self.entities.damage(hit_actor, 8.0, damage_type="minecraft:wither_skull", attacker=fb.shooter)
-            if self.explosions is not None and self.explosions._active:
-                try:
-                    await self.explosions.explode(world, pos, radius=1.5)
-                except (ValueError, MemoryError):
-                    pass
-        elif fb.kind == "dragon_fireball":
-            for actor in tuple(world.players):
-                if actor.instance is world and actor.game_mode in (0, 2) and math.dist(actor.position, pos) <= 4.0:
-                    await self.vitals.damage(actor, 6.0, damage_type="minecraft:dragon_breath", attacker=fb.shooter)
+        if hit_actor is not None and hit_actor.instance is not world:
+            hit_actor = None
+        shooter = fb.shooter
+        if shooter is not None and not self.vitals._valid_attacker(shooter, world):
+            shooter = None
+        grief = not isinstance(fb.shooter, LivingEntity) or world_game_rule(world, "mob_griefing", True)
+        if fb.kind == "dragon_fireball":
+            for player in tuple(world.players):
+                if player.instance is world and player.game_mode in (0, 2) and math.dist(player.position, pos) <= 4.:
+                    await self.vitals.damage(player, 6., damage_type="minecraft:dragon_breath", attacker=shooter)
+            return
+        if hit_actor is not None:
+            living = isinstance(hit_actor, LivingEntity)
+            provider = self.entities if living else self.vitals
+            if fb.kind == "wither_skull":
+                applied = await provider.damage(hit_actor, 8., damage_type="minecraft:wither_skull", attacker=shooter)
+                if (applied and not living and hit_actor.instance is world and self.effects is not None
+                        and self.effects._active):
+                    try:
+                        await self.effects.apply(hit_actor, "wither", amplifier=1, duration=200)
+                    except MemoryError:
+                        pass
+            else:
+                amount = 5. if fb.kind == "small_fireball" else 6.
+                if (fb.kind == "fireball" and living and hit_actor.kind.name == "ghast"
+                        and shooter is not None and hasattr(shooter, "game_mode")):
+                    amount = 1000.
+                applied = await provider.damage(hit_actor, amount, damage_type="minecraft:fireball", attacker=shooter)
+                if (applied and fb.kind == "small_fireball" and hit_actor.instance is world
+                        and self.fire is not None and self.fire._active):
+                    try:
+                        await self.fire.ignite(hit_actor, 5.)
+                    except MemoryError:
+                        pass
+        elif fb.kind == "small_fireball" and block and grief:
+            await self._light_face(world, block)
+        if fb.kind != "small_fireball" and self.explosions is not None and self.explosions._active:
+            try:
+                await self.explosions.explode(world, pos, radius=1.5, source=shooter, destroy_blocks=grief)
+            except (ValueError, MemoryError):
+                pass
 
     async def close(self) -> None:
         self._active = False
@@ -1066,11 +1272,18 @@ class BossesModule:
             await asyncio.gather(worker, return_exceptions=True)
             if self._worker is worker:
                 self._worker = None
+        pending = tuple(task for task in self._publications if task is not asyncio.current_task())
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        worlds = set()
         for st in tuple(self._dragons.values()) + tuple(self._withers.values()):
-            rm_bar = BossBar(st.boss_bar_uuid, BossBar.ACTION_REMOVE)
-            for v in tuple(st.viewers):
-                await self._send_to(v, rm_bar)
-            st.viewers.clear()
+            if self.entities._retire(st.entity):
+                worlds.add(st.instance)
+            await self._remove_bar(st)
+        for world in worlds:
+            await self.entities.refresh(instance=world)
         for obj in tuple(self._crystals.values()) + tuple(self._fireballs.values()):
             rm = RemoveEntities((obj.entity_id,))
             for v in tuple(obj.viewers):

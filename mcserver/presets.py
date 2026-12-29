@@ -309,20 +309,17 @@ def install_vanilla_preset(
             spawn = nether_generator.find_dry_spawn(nether.encoder, int(x * scale // 1), int(z * scale // 1))
             if spawn is not None:
                 nether.spawn = spawn
-        portals = install_service('nether_portals', NetherPortalModule(lobby, nether))
 
     end = end_portals = None
     if w.end:
         end = server.create_instance(
             'end',
-            EndGenerator(w.seed),
+            EndGenerator(w.seed, bedrock_caps=g.bosses and g.inventory and g.entities and g.vitals),
             dimension='minecraft:the_end',
             biome='minecraft:the_end',
             spawn=END_ARRIVAL,
             game_mode=w.gamemode,
         )
-        end_portals = install_service('end_portals', EndPortalModule(lobby, end))
-        handles['end_gateways'] = server.install(EndGatewayModule())
 
     lobby.time_of_day = w.time
     if w.real_time:
@@ -360,12 +357,18 @@ def install_vanilla_preset(
     vitals = None if not g.vitals else VitalsModule(write_timeout=delivery_timeout)
     entities = None if not g.entities else LivingEntitiesModule(
         max_entities=512, max_visible=192, write_timeout=delivery_timeout)
+    if entities is not None:
+        install_service('entities', entities)
+    if nether is not None:
+        portals = install_service('nether_portals', NetherPortalModule(lobby, nether, entities=entities))
+    if end is not None:
+        end_portals = install_service('end_portals', EndPortalModule(lobby, end, entities=entities))
+        handles['end_gateways'] = server.install(EndGatewayModule())
     weather = WeatherModule() if (w.weather is not None or w.weather_cycle) else None
     precipitation = None if weather is None else PrecipitationModule(weather, lobby, entities=entities)
 
     motion = target = zombies = skeletons = creepers = age = grazing = products = None
     if entities is not None:
-        install_service('entities', entities)
         handles['entity_commands'] = server.install(EntityCommandsModule(entities))
         age = install_service('entity_age', EntityAgeModule(entities))
         if g.entity_physics:

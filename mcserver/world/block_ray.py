@@ -42,6 +42,51 @@ class BlockRay:
             face=low_faces[axis] if direction[axis]>=0 else high_faces[axis]
         return near,face
 
+    @staticmethod
+    def projectile_block(world, origin, velocity, limit=1.):
+        """Return (fraction, block position, struck face) on one bounded flight step."""
+        data = interaction_data()
+        x, y, z = origin
+        vx, vy, vz = velocity
+        enc = world.encoder
+        # Slice long diagonals so the number of reads grows with distance, not volume.
+        slices = max(1, math.ceil(max(abs(vx), abs(vy), abs(vz)) * limit / 2))
+        x0, y0, z0 = origin
+        for i in range(1, slices + 1):
+            t = limit * i / slices
+            x1, y1, z1 = x + vx*t, y + vy*t, z + vz*t
+            # Bounds of all static boxes in the bundled collision shape table.
+            left = max(-29_999_999, math.ceil(min(x0, x1) - 1.25))
+            right = min(29_999_999, math.floor(max(x0, x1) + .25))
+            low = max(enc.min_y, math.ceil(min(y0, y1) - 1.5))
+            high = min(enc.min_y + enc.height - 1, math.floor(max(y0, y1) + .25))
+            front = max(-29_999_999, math.ceil(min(z0, z1) - 1.25))
+            back = min(29_999_999, math.floor(max(z0, z1) + .25))
+            first = None
+            for bx in range(left, right + 1):
+                for bz in range(front, back + 1):
+                    for by in range(low, high + 1):
+                        state = world.get_block(bx, by, bz)
+                        if not state:
+                            continue
+                        pos = bx, by, bz
+                        for box in data.boxes(state):
+                            hit = BlockRay._ray_box(origin, velocity, pos, box, t)
+                            if hit is None:
+                                continue
+                            distance, face = hit
+                            if distance == 0. and any(
+                                (velocity[k] > 0 and origin[k] == pos[k]+box[k+3]) or
+                                (velocity[k] < 0 and origin[k] == pos[k]+box[k]) for k in range(3)
+                            ):
+                                continue
+                            if first is None or distance < first[0]:
+                                first = distance, pos, face
+            if first is not None:
+                return first
+            x0, y0, z0 = x1, y1, z1
+        return None
+
     def _ray(self,ctx,origin,direction,reach,pickup,has_chunk,*,outline=None,source_only=False):
         cell=[math.floor(value) for value in origin]
         step=[1 if v>0 else -1 for v in direction]

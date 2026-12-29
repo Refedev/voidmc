@@ -410,7 +410,29 @@ class Instance:
         """
         return self._set_blocks(changes, expected, 64, 512)
 
-    def _set_blocks(self, changes, expected, limit, dependency_limit):
+    async def _prepare_edit_chunks(self, positions):
+        """Stage only untouched terrain. Never publish an uncommitted template to the cache."""
+        workers = self.server.workers
+        if not workers.chunk_enabled or type(self.generator) not in _TERRAIN_GENERATORS:
+            return None
+        from ..workers import generator_spec
+        prepared, missing = {}, []
+        keys = {(x//16, z//16) for x, _, z in positions}
+        if len(keys) > 4:
+            raise ValueError('edit preparation spans more than four chunks')
+        for key in keys:
+            if key in self._modified:
+                continue
+            cached = self.cache.get(key)
+            if cached is not None and isinstance(cached[1], ChunkBlocks):
+                prepared[key] = cached[1]
+            else:
+                missing.append(key)
+        if missing:
+            prepared.update(await workers.build_edit_chunks(generator_spec(self), missing))
+        return prepared
+
+    def _set_blocks(self, changes, expected, limit, dependency_limit, *, prepared=None):
         updates = {}
         for count, change in enumerate(changes, 1):
             if count > limit:
@@ -431,7 +453,11 @@ class Instance:
             cx, cz, lx, lz = self._coordinates(x, y, z)
             key = (cx, cz)
             if key not in sources:
-                sources[key] = self._read_blocks(cx, cz, cache=False)
+                # A concurrent edit always wins over a worker's terrain template.
+                if prepared and key in prepared and key not in self._modified:
+                    sources[key] = prepared[key]
+                else:
+                    sources[key] = self._read_blocks(cx, cz, cache=False)
             blocks = sources[key]
             si, index = blocks._position(lx, y, lz)
             section = blocks._sections.get(si)
