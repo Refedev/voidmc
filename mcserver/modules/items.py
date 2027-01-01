@@ -51,6 +51,35 @@ class ItemEntity:
 
 
 
+class _CarriedDrop:
+    """One existing item slot, temporarily outside the spatial and pickup indices."""
+    __slots__ = ('module', 'item', 'epoch')
+
+    def __init__(self, module, item):
+        self.module, self.item, self.epoch = module, item, module._epoch
+
+    def release(self, position):
+        module, item = self.module, self.item
+        if item is None:
+            return False
+        self.item = None
+        if not module._active or module._epoch != self.epoch:
+            return False
+        module._reserved -= 1
+        now = module.clock()
+        if (item.expires_at <= now or
+                module.server.instances.get(item.instance.name) is not item.instance):
+            return False
+        item.alive = True
+        item.retry_at = now
+        module._items[item.entity_id] = item
+        module._relocate(item, position, (0., .1, 0.))
+        module._last_sync = -math.inf
+        module._watch()
+        module._ensure_worker()
+        return True
+
+
 class DropBatch:
     """An explicit reservation. Commit is synchronous; publish does network IO."""
     __slots__=('module','instance','specs','delay','lifetime','epoch','done','committed','entities')
@@ -225,6 +254,26 @@ class ItemEntitiesModule(EntityReplication):
                         item=self._items.get(entity_id)
                         if item is not None:yield item
 
+    def _local_drops(self,instance,position,radius):
+        """Yield live drops synchronously, visiting at most the local cell volume."""
+        if not self._items:return
+        x,y,z=position
+        xs=range(math.floor(x-radius)//4,math.floor(x+radius)//4+1)
+        ys=range(math.floor(y-radius)//4,math.floor(y+radius)//4+1)
+        zs=range(math.floor(z-radius)//4,math.floor(z+radius)//4+1)
+        if len(self._cells)<len(xs)*len(ys)*len(zs):
+            groups=(ids for (world,a,b,c),ids in self._cells.items()
+                    if world is instance and a in xs and b in ys and c in zs)
+        else:
+            groups=(self._cells.get((instance,a,b,c),()) for a in xs for b in ys for c in zs)
+        now=self.clock()
+        for ids in groups:
+            for identity in ids:
+                item=self._items[identity]
+                if item.picking or not item.ready_at<=now<item.expires_at:continue
+                distance=math.dist(position,item.position)
+                if distance<=radius:yield item,distance
+
     def _activate(self,item):
         if self.physics and item.alive and not item.resting and item.moving_slot<0:
             item.moving_slot=len(self._moving);self._moving.append(item.entity_id)
@@ -256,6 +305,18 @@ class ItemEntitiesModule(EntityReplication):
     async def remove(self,item):
         if self._items.get(item.entity_id) is not item:return False
         self._retire(item);await self.refresh(instance=item.instance);return True
+
+    def _carry(self, item, collector_id):
+        if (not self._active or item.picking or self._items.get(item.entity_id) is not item
+                or not item.ready_at <= self.clock() < item.expires_at):
+            return None
+        cargo = _CarriedDrop(self, item)
+        item.serial += 1
+        item.taken_by = collector_id
+        item.taken_count = item.stack.count
+        self._retire(item)
+        self._reserved += 1
+        return cargo
 
     def _automation_take(self,item,remaining):
         # The hopper commits its storage in the same event-loop turn.

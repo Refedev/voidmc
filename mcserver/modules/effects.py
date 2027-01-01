@@ -350,6 +350,21 @@ class StatusEffectsModule:
                 self._prepared-=1
                 if ticket is not None:ticket.abort()
 
+    async def try_update(self,player,additions,*,remove=(),clear=False):
+        """Apply an optional gameplay batch without failing the caller on capacity refusal."""
+        world=player.instance
+        try:
+            batch=await self.prepare(player,additions,remove=remove,clear=clear)
+        except MemoryError:
+            return False
+        if batch is None:return False
+        try:
+            if player.instance is not world or not batch.valid():return False
+            batch.commit()
+            await batch.publish()
+            return batch.changed
+        finally:batch.abort()
+
     async def apply(self,player,effect,amplifier=0,duration=200,flags=6):
         batch=await self.prepare(player,((effect,amplifier,duration,flags),))
         if batch is None:return False

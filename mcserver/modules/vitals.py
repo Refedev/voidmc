@@ -24,6 +24,9 @@ from ..protocol.packets.play import (SetPlayerPosition,SetPlayerPositionAndRotat
 from ..protocol.packets.gameplay import (PlayerDigging,UseItemOn,UseItem,SetCreativeSlot,SelectHotbar,
     ContainerClick,PickBlock,PickEntity,EntityInteract,ClientAbilities,PlayerInput,PlayerAction,SwingArm,BlockAck)
 
+# 26.1 DeathProtection.TOTEM_OF_UNDYING, in native application order.
+_TOTEM_EFFECTS=(('regeneration',1,900,6),('absorption',1,100,6),('fire_resistance',0,800,6))
+
 _ACTIONS=(Attack,PlayerDigging,UseItemOn,UseItem,SetCreativeSlot,SelectHotbar,ContainerClick,
     PickBlock,PickEntity,EntityInteract,ClientAbilities,PlayerInput,PlayerAction,SwingArm,SetPlayerPosition,
     SetPlayerPositionAndRotation,SetPlayerRotation,SetPlayerOnGround)
@@ -408,7 +411,7 @@ class VitalsModule:
             if bypass_immunity or now>=state.immune_until:state.immune_until=now+self.hurt_interval
             state.last_damage=armor_plan.incoming if armor_plan is not None else amount
             absorbed=min(absorption,applied);state.absorption=absorption-absorbed
-            totem_saved=False;totem_inv=None;totem_slot=None
+            totem_saved=False;totem_inv=None
             state.health=max(0.,state.health-(applied-absorbed));state.revision+=1
             if not state.health:
                 base_damage_type=damage_type.removeprefix('minecraft:')
@@ -420,7 +423,7 @@ class VitalsModule:
                             held=inv.slots[candidate_slot]
                             if held is not None and held.item_id==self._totem_id:
                                 inv.slots[candidate_slot]=None if held.count<=1 else held.with_count(held.count-1)
-                                inv.bump();totem_slot=candidate_slot;totem_inv=inv_owner
+                                inv.bump();totem_inv=inv_owner
                                 state.health=1.;state.dead=False;totem_saved=True
                                 break
                 if not totem_saved:
@@ -439,6 +442,11 @@ class VitalsModule:
                 except Exception:
                     from ..log import get_logger
                     get_logger('vitals').exception('Damage commit observer failed')
+            if totem_saved:
+                effects=getattr(self,'_effect_service',None)
+                if effects is not None and effects._active and player.instance is instance:
+                    await effects.try_update(player,_TOTEM_EFFECTS,clear=True)
+                    if not self._live(player,state):return True
             if state.dead:
                 # Publish the committed lifecycle before network IO. Cancelling
                 # a drain cannot silently skip inventory/death policy callbacks.
@@ -465,12 +473,6 @@ class VitalsModule:
             if not self._live(player,state):return True
             if totem_saved:
                 if totem_inv is not None:await totem_inv.refresh_inventory(player)
-                effects=self.server.service('effects')
-                if effects is not None and getattr(effects,'_active',False):
-                    await effects.remove(player)
-                    await effects.apply(player,'minecraft:regeneration',amplifier=1,duration=900,flags=6)
-                    await effects.apply(player,'minecraft:absorption',amplifier=1,duration=100,flags=6)
-                    await effects.apply(player,'minecraft:fire_resistance',amplifier=0,duration=800,flags=6)
                 await self._entity(player,(EntityStatus(player.entity_id,35),))
                 await self._entity(player,(NamedSound('minecraft:item.totem.use',6,player.position,1.,1.),))
             if state.dead:

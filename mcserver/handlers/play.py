@@ -93,6 +93,7 @@ class PlayHandler(Handler):
         self._transfer_task = None
         self._ka_pending = None
         self._ka_sent_at = 0.0
+        self.latency_ms = None
         self._desired_view = None
         self._batch_ack = asyncio.Event()
         self._awaiting_batch = False
@@ -742,6 +743,7 @@ class PlayHandler(Handler):
 
     async def on_keep_alive(self, p):
         if p.keep_alive_id == self._ka_pending:
+            self.latency_ms = max(0, round((time.monotonic() - self._ka_sent_at) * 1000))
             self._ka_pending = None
 
     async def on_position(self, p):

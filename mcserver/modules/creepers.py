@@ -57,6 +57,7 @@ class _Brain:
     index: int = 0
     cell: tuple = ()
     replan_at: int = 0
+    escape: tuple | None = None
 
 
 class CreeperModule:
@@ -267,15 +268,12 @@ class CreeperModule:
         brain = self._brains.get(actor)
         if brain is None:
             return
-        taming = getattr(self._context.server, '_taming', None) if self._context is not None else None
-        if taming is not None and taming._active and brain.fuse.direction <= 0:
-            repel = taming.repel_vector(actor)
-            if repel is not None:
-                dx, dz = repel
-                vx, vy, vz = actor.velocity
-                actor._velocity = (vx + dx * 0.14, vy, vz + dz * 0.14)
-                return
         if brain.target is None or brain.fuse.direction>0 or not self._eligible(actor,brain.target):
+            return
+        if brain.escape is not None:
+            dx, dz = brain.escape
+            vx, vy, vz = actor.velocity
+            actor._velocity = (max(-4., min(4., vx + dx*.14)), vy, max(-4., min(4., vz + dz*.14)))
             return
         x,y,z = actor.position
         while brain.index<len(brain.path):
@@ -386,7 +384,14 @@ class CreeperModule:
                 player,visible = self._select(actor,brain)
                 squared = math.inf if player is None else sum((a-b)**2 for a,b in zip(actor.position,player.position))
                 brain.fuse.aim(squared,visible)
-                self._plan(actor,brain,player,deadline)
+                brain.escape = None
+                if player is not None and brain.fuse.direction <= 0:
+                    taming = getattr(self._context.server, '_taming', None)
+                    if taming is not None and taming._active:
+                        brain.escape = taming.repel_vector(actor)
+                if brain.escape is not None:
+                    self.motion.wake(actor)
+                self._plan(actor,brain,player if brain.escape is None else None,deadline)
                 if before!=self._metadata(actor):
                     worlds.add(actor.instance)
             return processed

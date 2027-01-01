@@ -2,9 +2,9 @@
 
 [VoidMC](README.md) · [Mimari](ARCHITECTURE.md) · [Ayrıntılı ölçüm arşivi](docs/history/benchmarks.md)
 
-## 0.11.0 · Bellek
+## 0.12.0 · Bellek
 
-20 Aralık 2026 · Windows 11 · CPython 3.15.2
+1 Ocak 2027 · Windows 11 · CPython 3.15.2
 
 ```bash
 python tools/benchmark_memory.py --count 1000 --radius 8
@@ -12,7 +12,7 @@ python tools/benchmark_memory.py --count 1000 --radius 8
 
 | Örnek | Tutulan Python tahsisi |
 | --- | ---: |
-| Sunucu ve tek dünya | 489.472 bayt |
+| Sunucu ve tek dünya | 489.413 bayt |
 | Bekleyen sahte bağlantı başına | 1.404,9 bayt |
 | Ayrı ölçülen görüş takipçisi başına | 121,8 bayt |
 
@@ -424,6 +424,18 @@ kayıtlarının temizlendiği de kontrol edilir.
 TCP denemeleri yerel geçici portlarda, seed 42 ve görüş yarıçapı 4 ile yapıldı. İki demoda da bağlantılar ve özel işçi havuzları kapandı. Tam test koşusu sırasında ayrı kontroller de çalıştığı için toplam süre performans karşılaştırmasına uygun değildir.
 
 ## Doğrulama
+
+### 0.12.0 sürümü
+
+1 Ocak 2027’de Windows 11 ve CPython 3.15.2 ile tam koşudaki **1.926 test**
+geçti (1.070,241 saniye). Koşu sırasında Windows’ta sessiz bir panelin ilk
+chunk grubunu engelleyebildiği saptandı. Düzeltmenin ardından bu durumu
+kapsayan yeni testle birlikte `tests/test_verdant.py` içindeki 7 test ayrıca geçti.
+
+Bağımsız TCP istemcisi 81 chunk aldı, keep-alive paketini yanıtladı ve eski
+protokolün reddedildiğini doğruladı. Verdant üzerinden açılan ayrı bir süreçte
+istemci 25 chunk aldı. Kayıt, ZIP yedeği ve kontrollü kapanış da doğrulandı.
+Gerçek Minecraft istemcisiyle görsel kontrol bekliyor.
 
 ### 0.11.0 sonrası yerel kod
 

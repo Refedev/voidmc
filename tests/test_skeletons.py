@@ -122,6 +122,28 @@ class SkeletonTCPTests(unittest.IsolatedAsyncioTestCase):
             pose(body) for name, body in client.packets if name == 'entity_metadata')
             if identity == actor.entity_id and mob_flags in fields]
 
+    async def test_wolf_interrupts_draw_and_archer_reacquires_after_retreat(self):
+        from mcserver.modules.taming import TamingModule
+        self.server.install(TamingModule(self.inventory, self.entities, auto_tick=False))
+        actor = await self.archer()
+        client = await self.client()
+        await self.advance(10)
+        brain = self.skeletons._brains[actor]
+        self.assertIsNotNone(brain.goal.draw_at)
+        wolf = self.entities.create(self.world, 'wolf', (-1.5, 64., 7.5))
+        await self.advance(24)
+        self.assertFalse(self.arrows.arrows)
+        self.assertIsNone(brain.goal.draw_at)
+        self.skeletons.drive(actor)
+        self.assertGreater(actor.velocity[0], 0.)
+        await client.barrier()
+        self.assertEqual(self.poses(client, actor)[-1], (0, 0))
+        await self.entities.move(wolf, (-8., 64., 7.5))
+        await self.advance(20)
+        self.assertFalse(self.arrows.arrows)
+        await self.advance(1)
+        self.assertEqual(len(self.arrows.arrows), 1)
+
     async def test_tcp_bow_equipment_draw_projectile_sound_and_hard_damage(self):
         actor = await self.archer()
         client = await self.client()

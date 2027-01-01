@@ -233,7 +233,11 @@ class FoodModule:
             additions,removals,clear,teleport,sounds=self._decode(use.food,item,roll=True)
             if additions or removals or clear:
                 if self.effects is None:return False
-                effect=await self.effects.prepare(player,additions,remove=removals,clear=clear)
+                try:
+                    effect=await self.effects.prepare(player,additions,remove=removals,clear=clear)
+                except MemoryError:
+                    # Capacity refusal cancels this meal without poisoning the shared queue.
+                    return False
                 if effect is None:return False
             if (not self._valid(use) or snapshot(inv)!=source or self.vitals.get(player) is not state or
                 (state.food,state.saturation)!=before_food or

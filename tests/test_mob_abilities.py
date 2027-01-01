@@ -11,6 +11,7 @@ from mcserver.events import (BlocksChangedEvent, EntityDamageEvent, PlayerEntity
                              PlayerLeaveEvent, PlayerPositionEvent)
 from mcserver.interaction_data import interaction_data
 from mcserver.modules.entities import LivingEntitiesModule
+from mcserver.modules.effects import StatusEffectsModule
 from mcserver.modules.gamerules import GameRulesModule
 from mcserver.modules.items import ItemEntitiesModule
 from mcserver.modules.mob_abilities import _BARTER_TABLE, MobAbilitiesModule
@@ -39,6 +40,36 @@ class AbilityTests(unittest.IsolatedAsyncioTestCase):
         self.abilities.on_spawn(ent)
         return ent
 
+    async def test_phantom_sweep_uses_inflated_body_and_only_local_cats(self):
+        from mcserver.modules.taming import TamingModule
+        vitals = VitalsModule(clock=self.clock, auto_combat=False)
+        self.server.install(vitals)
+        registry = MobRegistryModule(self.entities, vitals=vitals, auto_tick=False)
+        self.server.install(registry)
+        taming = TamingModule(self.inventory, self.entities, auto_tick=False)
+        self.server.install(taming)
+        player = await _make_player(self.server, self.world, 'Sleeper')
+        phantom = self.mob('phantom', 1.)
+        self.assertTrue(registry.track(phantom))
+        brain = registry._brains[phantom]
+        cat = self.entities.create(self.world, 'cat', (-15., 64., 16.5))
+        other = self.server.create_instance('elsewhere')
+        self.entities.create(other, 'cat', phantom.position)
+        self.entities.create(self.world, 'ocelot', (.5,64.,.5))
+        class LocalOnly(dict):
+            def values(self):
+                raise AssertionError('global scan')
+        original = self.entities._entities
+        try:
+            self.entities._entities = LocalOnly(original)
+            self.assertIsNotNone(taming.repel_vector(phantom))
+        finally:
+            self.entities._entities = original
+        self.assertFalse(await registry.attack(phantom, player, brain))
+        self.assertEqual(vitals.get(player).health,20.)
+        await self.entities.move(cat, (-18., 64., 16.5))
+        self.assertTrue(await registry.attack(phantom, player, brain))
+
     async def test_full_or_unwritable_hive_keeps_nectar_and_sends_no_update(self):
         await _make_player(self.server, self.world, 'Keeper')
         bee = self.mob('bee')
@@ -63,6 +94,24 @@ class AbilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(state.bee_nectar)
         self.assertEqual(self.world.get_block(*pos), hive.state(honey_level=3))
         self.assertEqual(len(events), 1)
+
+    async def test_full_effect_store_does_not_interrupt_sting_or_next_attack(self):
+        vitals = VitalsModule(clock=self.clock, auto_combat=False)
+        effects = StatusEffectsModule(vitals, max_effects=1, auto_tick=False)
+        self.server.install(vitals)
+        self.server.install(effects)
+        self.abilities.vitals = vitals
+        self.abilities.effects = effects
+        player = await _make_player(self.server, self.world, 'Beekeeper')
+        await effects.apply(player, 'night_vision', duration=-1)
+        bee = self.mob('bee')
+        await self.abilities.on_melee_hit(bee, player)
+        self.assertTrue(self.abilities._states[bee].bee_stung)
+        self.assertEqual(effects.level(player, 'poison'), 0)
+        self.assertEqual((effects._prepared, effects._reserved), (0, 0))
+        await effects.remove(player)
+        await self.abilities.on_melee_hit(self.mob('cave_spider'), player)
+        self.assertEqual(effects.level(player, 'poison'), 1)
 
     async def test_sting_without_effects_can_only_hit_once_and_alerts_local_bees(self):
         vitals = VitalsModule(clock=self.clock, auto_combat=False)

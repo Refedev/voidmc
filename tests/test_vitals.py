@@ -286,6 +286,48 @@ class VitalNetworkTests(unittest.IsolatedAsyncioTestCase):
         await a.barrier()
         self.assertEqual(combat_packets(a),['enter'])
 
+    async def test_totem_replaces_effects_in_one_commit_without_named_effect_service(self):
+        from mcserver.modules.effects import StatusEffectsModule
+        self.creative.inventory.game_modes=frozenset((0,1))
+        self.provider.provide('inventory',self.creative.inventory)
+        effects=StatusEffectsModule(self.vitals,max_effects=3,auto_tick=False)
+        self.server.install(effects)
+        c=await self.client();p=self.player(c)
+        inv=self.creative.inventories[p]
+        inv.slots[36+inv.selected]=self.creative.item('totem_of_undying')
+        inv.slots[45]=self.creative.item('totem_of_undying')
+        await effects.apply(p,'poison',0,100)
+        changes=[]
+        effects.observe_commits(changes.append)
+        self.assertTrue(await self.vitals.damage(p,25))
+        await c.barrier()
+        self.assertEqual(changes,[p])
+        self.assertIsNone(inv.held)
+        self.assertIsNotNone(inv.slots[45])
+        self.assertEqual(effects.level(p,'poison'),0)
+        for name,level,seconds in (('regeneration',2,45),('absorption',2,5),('fire_resistance',1,40)):
+            self.assertEqual(effects.level(p,name),level)
+            self.assertAlmostEqual(effects.get(p,name).expires-self.clock(),seconds)
+        self.assertEqual((self.vitals.get(p).health,self.vitals.get(p).absorption),(1.,8.))
+
+    async def test_totem_saves_without_partial_replacement_when_effect_store_full(self):
+        from mcserver.modules.effects import StatusEffectsModule
+        self.creative.inventory.game_modes=frozenset((0,1))
+        self.provider.provide('inventory',self.creative.inventory)
+        effects=StatusEffectsModule(self.vitals,max_effects=2,auto_tick=False)
+        self.server.install(effects).provide('effects',effects)
+        c=await self.client();p=self.player(c)
+        inv=self.creative.inventories[p]
+        inv.slots[45]=self.creative.item('totem_of_undying')
+        await effects.apply(p,'night_vision',0,-1)
+        self.assertTrue(await self.vitals.damage(p,25))
+        await c.barrier()
+        self.assertIsNone(inv.slots[45])
+        self.assertEqual(self.vitals.get(p).health,1.)
+        self.assertEqual(effects.level(p,'night_vision'),1)
+        self.assertEqual((effects._used,effects._reserved,effects._prepared),(1,0,0))
+        self.assertFalse(self.vitals.get(p).busy)
+
     async def test_combat_mob_totem_death_and_respawn(self):
         from mcserver.modules.entities import LivingEntitiesModule
         entities=LivingEntitiesModule(auto_tick=False,clock=self.clock)

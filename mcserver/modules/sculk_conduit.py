@@ -398,7 +398,7 @@ class SculkConduitModule:
             c = (pos[0] + 0.5, pos[1] + 0.5, pos[2] + 0.5)
             for p in tuple(world.players):
                 if p.game_mode != 3 and _dist2(p.position, c) <= 1600.0:
-                    await eff.apply(p, "darkness", duration=260, flags=_AMBIENT_ICON)
+                    await eff.try_update(p, (("darkness", 0, 260, _AMBIENT_ICON),))
 
         if player is None or not props.get("can_summon"):
             return True
@@ -567,7 +567,7 @@ class SculkConduitModule:
                     continue
                 bx, by, bz = math.floor(p.position[0]), math.floor(p.position[1]), math.floor(p.position[2])
                 if self._is_water_state(_block_or_air(world, bx, by, bz)) or self._is_water_state(_block_or_air(world, bx, by + 1, bz)):
-                    await eff.apply(p, "conduit_power", duration=260, flags=_AMBIENT_ICON)
+                    await eff.try_update(p, (("conduit_power", 0, 260, _AMBIENT_ICON),))
 
         # Attack 1 hostile mob within 8 blocks at full power (42 frame blocks)
         if frame_count >= 42:

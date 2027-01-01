@@ -93,6 +93,82 @@ class DemoInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inv.held, egg)
         self.assertFalse(player.connection.closing)
 
+    async def test_allay_sample_and_note_block_through_demo_tcp(self):
+        client, player = await self.connect('Conductor')
+        await player.set_game_mode(0)
+        taming = self.server.require_service('taming')
+        taming.auto_tick = False
+        inv = self.inventory.inventories[player]
+        sample = self.inventory.item('apple')
+        await self.inventory.set_item(player, 36 + inv.selected, sample)
+        allay = await self.entities.spawn(self.world, 'allay', (2.5, 64., .5))
+        packet = PacketWriter().write_varint(allay.entity_id).write_varint(0)
+        write_lp_vec3(packet, (0., .2, 0.))
+        packet.write_bool(False)
+        await client.send(EntityInteract.ID, packet.getvalue())
+        await client.barrier()
+        self.assertIsNone(inv.held)
+        pos = (-2, 63, 0)
+        self.world.set_block(*pos, interaction_data().by_name['note_block'].default)
+        block = PacketWriter().write_varint(0)
+        write_position(block, pos)
+        block.write_varint(1).write_float(.5).write_float(1.).write_float(.5)
+        block.write_bool(False).write_bool(False).write_varint(1)
+        await client.send(UseItemOn.ID, block.getvalue())
+        await client.barrier()
+        self.assertEqual(taming.pet_state(allay).note_block_pos, pos)
+        drop = await taming.items.spawn(self.world, sample.with_count(3), allay.position, pickup_delay=0.)
+        await client.barrier()
+        start = len(client.packets)
+        await taming.step()
+        await client.barrier()
+        self.assertFalse(drop.alive)
+        collect, = [PacketReader(data) for name, data in client.packets[start:] if name == 'collect']
+        self.assertEqual(tuple(collect.read_varint() for _ in range(3)), (drop.entity_id, allay.entity_id, 3))
+        self.assertTrue(any(name == 'entity_destroy' and PacketReader(data).read_varint() == 1
+                            for name, data in client.packets[start:]))
+        start = len(client.packets)
+        for _ in range(16):
+            if drop.alive:
+                break
+            await taming.step()
+        self.assertTrue(drop.alive)
+        await client.barrier()
+        self.assertEqual(sum(name == 'spawn_entity' and PacketReader(data).read_varint() == drop.entity_id
+                             for name, data in client.packets[start:]), 1)
+        self.assertEqual(drop.position, (-1.5, 64., .5))
+        await client.send(EntityInteract.ID, packet.getvalue())
+        await client.barrier()
+        self.assertEqual(inv.held, sample)
+        self.assertIsNone(taming.pet_state(allay))
+
+    async def test_axolotl_bucket_round_trip_through_demo_tcp(self):
+        client, player = await self.connect('Axolotl')
+        await player.set_game_mode(0)
+        inv = self.inventory.inventories[player]
+        bucket = self.inventory.item('axolotl_bucket').with_axolotl_variant(4)
+        await self.inventory.set_item(player, 36 + inv.selected, bucket)
+        block = PacketWriter().write_varint(0)
+        write_position(block, (1, 63, 0))
+        block.write_varint(1).write_float(.5).write_float(1.).write_float(.5)
+        block.write_bool(False).write_bool(False).write_varint(1)
+        await client.send(UseItemOn.ID, block.getvalue())
+        await client.barrier()
+        self.assertEqual(inv.held, self.inventory.item('bucket'))
+        pet, = [e for e in self.entities.entities if e.kind.name == 'axolotl']
+        self.assertTrue(self.entities.visible_to(player, pet))
+        taming = self.server.require_service('taming')
+        self.assertIs(taming.effects, self.server.require_service('effects'))
+        await self.inventory.set_item(player, 36 + inv.selected, self.inventory.item('water_bucket'))
+        packet = PacketWriter().write_varint(pet.entity_id).write_varint(0)
+        write_lp_vec3(packet, (0., .2, 0.))
+        packet.write_bool(False)
+        await client.send(EntityInteract.ID, packet.getvalue())
+        await client.barrier()
+        self.assertEqual(inv.held, bucket)
+        self.assertFalse(self.entities.contains(pet))
+        self.assertIsNone(taming.pet_state(pet))
+
     async def test_turtle_feeding_and_hatching_through_demo_tcp(self):
         client, player = await self.connect('TurtleFamily')
         await player.set_game_mode(0)

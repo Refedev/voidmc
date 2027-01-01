@@ -474,6 +474,18 @@ server.install(food)
 # Combat: PlayerCombatModule(vitals, effects=effects, exhaustion=metabolism.exhaust)
 ```
 
+Birden fazla etkiyi tek seferde değiştirmek için
+`await effects.try_update(player, (("regeneration", 0, 100, 6),), remove=("mining_fatigue",))`
+kullanabilirsiniz. Her kayıt etki adını, sıfırdan başlayan güç değerini,
+adım cinsinden süreyi ve görünürlük bayraklarını taşır. Kapasite doluysa
+veya oyuncunun durumu değişmişse çağrı `False` döndürür. Değişiklik
+olmadığında da sonuç `False` olur.
+
+Totem oyuncuyu 1 canla kurtarır. Etki modülü kuruluysa önceki etkiler
+tek işlemde Yenilenme II (45 sn), Emilim II (5 sn) ve Ateş Direnci (40 sn)
+ile değiştirilir. Kapasite yetmezse önceki etkiler korunur. İksir içerken
+aynı sınıra ulaşılırsa şişe tüketilmez ve diğer oyuncuların yemek işlemleri sürer.
+
 26.1 varsayılan component verisi 40 yiyecek ve süt/sade potion/uğursuz şişe
 olmak üzere 43 tüketilebilir eşya içerir. Balık kovalarının food alanı bulunur
 ama consumable alanı yoktur; yemek sayılmazlar. Yiyecek kayıtları 774 B, ortak
@@ -1250,6 +1262,67 @@ Bu aşama temel çiftlik türlerini kapsar. Yeme yönelme, evcilleştirme ve di�
 Doğurma yumurtası aynı türde ve yumurtayla yavru üretmeyi destekleyen bir yaratık üzerinde kullanıldığında o konumda yavru oluşturur. Gezgin tüccarın yumurtası bu işlemi yapmaz. Survival modunda kabul edilen işlem bir yumurta tüketir. Demo bu etkileşimi ve `EntityAgeModule(entities)` büyüme bileşenini kurar. Yaş alabilen yavru, chunk’ı istemci tarafından yüklenmişken geçen 20 dakikadan sonra yetişkin olur. Bu bileşen monotonik saati kullanır. Yüklenmiş izleyici kalmayınca süre durur. Büyümede metadata ve izlenen fizik gövdesi güncellenir. Yavru zombi gibi yaş almayan türler yavru kalır.
 
 Uygulama `entities.create(..., baby=True)`, `await entities.set_baby(entity, False)` ve `age.track(entity)` ile bu durumu yönetebilir. Büyüme bileşeni besleme hızlandırmasını ve çiftleşme beklemesini de izler. Yüklenmiş izleyici kalmayınca bu süreler durur.
+
+## Kedi, oselot ve kurtların düşmanlara etkisi
+
+`TamingModule` ile ilgili düşmanın davranış modülünü birlikte kurun.
+Hayvanın evcil olması gerekmez.
+
+- Creeper, yakınındaki kedi ve oselotlardan uzaklaşır. Başlamış bir
+  patlama geri sayımını kediyle durduramazsınız.
+- Normal iskelet, 6 blok içindeki bir kurdu görünce yayını indirir ve
+  kaçar. Kurt uzaklaştığında nişan almaya baştan başlar.
+- Phantom, gövdesinden her yönde 16 blok uzanan alanda bir kedi varsa
+  oyuncuya vurmadan uzaklaşır. Oselotlar bu etkiyi göstermez.
+
+Uyku ve eşya modülleri açıksa, yakındaki evcil kediniz sabah uyandığınızda
+hediye bırakabilir. Yerdeki eşya sınırı doluysa hediye atlanır ve diğer
+oyuncular normal şekilde uyanır.
+
+## Allay ile eşya toplama
+
+Allay’e bir eşya verin. Elindeki örnekle aynı türdeki eşyaları 16 blok
+içinde arar. İksirlerde içerik de eşleşmelidir. Örneği geri almak için
+aynı oyuncuyla boş elle etkileşin. Örnek doğrudan o ele döner.
+
+Yakınında bir nota bloğu çalarsanız Allay 30 saniye boyunca teslimatları
+o bloğun üstüne yapar. Aynı bloğu çalmak süreyi yeniler. Bu sırada başka
+bir nota bloğunu çalmak hedefi değiştirmez. Süre dolunca veya blok
+kırılınca teslimatlar yeniden oyuncuya yönelir.
+
+Allay yerdeki yığına uçar, yığını alır ve teslimat hedefine geri döner.
+Uçuş sırasında yığın yerde görünmez. Oyuncular, huniler ve diğer
+Allay’ler onu alamaz. Yığın aynı eşya kimliğini ve kapasitedeki yerini
+korur. Uçuş sırasında da eşyanın ömrü azalır.
+
+Oyuncu ayrılırsa, örneği geri alırsa veya Allay kaldırılırsa kalan
+yığın Allay’in bulunduğu yere düşer. Allay kısa engellerin üstünden
+veya yanından dolaşabilir. Cam panel ve çitler de uçuşu, eşya almayı
+ve teslimatı engeller.
+
+Bir adımda tüm Allay’ler için en fazla iki kısa rota araması yapılır.
+Üç denemede geçiş bulunamazsa Allay taşıdığı yığını bulunduğu yere bırakır
+ve aynı yığını tekrar almak için 5 saniye bekler. Bu yerel arama, uzun
+duvarların arkasına ya da labirentlere giden bir yol bulmayı garanti etmez.
+
+Teslimat için `TamingModule` ile `ItemEntitiesModule`, nota blokları için
+ayrıca `MechanismsModule` gerekir. Oyuncusuz dünyalarda evcil hayvanların
+otomatik hareketi durur.
+
+## Aksolotllar
+
+Hayatta kalma modunda aksolotl kovasını bir bloğun yüzünde kullanınca
+yanındaki boşluğa su ve aksolotl yerleşir. Elinizde boş kova kalır.
+Mevcut kaynak suyuna da bırakabilirsiniz. Su kovasıyla aksolotlu
+geri aldığınızda renk varyantı korunur. Canlı veya evcil hayvan sınırı
+doluysa kovadaki aksolotl ve hedef blok değişmez.
+
+`TamingModule` tarafından izlenen aksolotllar 12 blok içindeki avları arar.
+Aksolotlun kovaladığı canlıyı yakınındayken öldürürseniz Madenci Yorgunluğu
+kalkar ve Yenilenme sürenize 5 saniye eklenir. Bu yolla süre en fazla
+2 dakikaya çıkar. Yardım alanı, aksolotlun çarpışma kutusundan her yönde
+20 blok uzanır. Kendi sunucunuzda bu ödül için `TamingModule` kurarken
+`effects=` ile aynı oyunculara hizmet veren `StatusEffectsModule` örneğini verin.
 
 ## Doğurma yumurtaları
 

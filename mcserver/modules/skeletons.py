@@ -26,10 +26,11 @@ class _Brain:
     index: int = 0
     destination: tuple = ()
     replan_at: int = 0
+    escape: tuple | None = None
 
     def reset(self):
         self.goal = BowGoal()
-        self.target = self.search = None
+        self.escape = self.target = self.search = None
         self.path = self.destination = ()
         self.index = self.replan_at = 0
 
@@ -117,7 +118,7 @@ class SkeletonModule:
 
     def _metadata(self, entity):
         brain = self._brains.get(entity)
-        if brain is None or brain.target is None or entity.dead:
+        if brain is None or brain.target is None or brain.escape is not None or entity.dead:
             return self._poses[0]
         return self._poses[1 + (brain.goal.draw_at is not None)]
 
@@ -202,7 +203,10 @@ class SkeletonModule:
         if brain is None or brain.target is None or not self._eligible(entity, brain.target):
             return
         x, y, z = entity.position
-        if brain.goal.strafe >= 0:
+        if brain.escape is not None:
+            dx, dz = brain.escape
+            dy, distance, drive_speed = 0., 1., self.speed*1.2
+        elif brain.goal.strafe >= 0:
             px, _, pz = brain.target.position
             dx, dz = px-x, pz-z
             distance = math.hypot(dx, dz)
@@ -285,6 +289,18 @@ class SkeletonModule:
                         brain.reset()
                     player = brain.target = self._find_target(entity)
                 if player is not None:
+                    taming = getattr(self._context.server, '_taming', None)
+                    escape = taming.repel_vector(entity) if taming is not None and taming._active else None
+                    if escape is not None:
+                        if brain.escape is None:
+                            brain.reset()
+                            brain.target = player
+                        brain.escape = escape
+                        self.motion.wake(entity)
+                        if before != self._metadata(entity):
+                            worlds.add(entity.instance)
+                        continue
+                    brain.escape = None
                     offset = self._offset(entity, player)
                     visible = self._sight(entity, player, offset)
                     squared = sum((a-b)**2 for a, b in zip(entity.position, player.position))

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 from dataclasses import replace
 from ipaddress import ip_address
 import sys
@@ -21,6 +22,9 @@ def _build_parser(*, use_defaults: bool = True) -> argparse.ArgumentParser:
         return val if use_defaults else argparse.SUPPRESS
 
     ap = argparse.ArgumentParser(description="Lightweight Minecraft framework demo (26.1)")
+    ap.add_argument("--verdant", action="store_true", default=opt(False),
+                    help="read instance server.properties and accept Verdant console commands")
+    ap.add_argument("--allocated-mem", default=opt(None), help="Verdant process memory limit, e.g. 2G")
     ap.add_argument("--config", default=opt(None), help="path to voidmc.toml configuration file")
     ap.add_argument("--init-config", default=opt(None), help="write default voidmc.toml to PATH and exit")
     ap.add_argument("--host", default=opt(d.host))
@@ -345,6 +349,79 @@ def _local_rule_editor(player):
     return address.is_loopback or getattr(address, 'ipv4_mapped', None) is not None and address.ipv4_mapped.is_loopback
 
 
+def _start_console(server, *, managed, panel=None):
+    commands = server.service("commands")
+    stream = sys.stdin
+    if stream is None:
+        return
+    interactive = stream.isatty()
+    if not managed and (commands is None or not interactive):
+        return
+    # Windows subinterpreters inspect fd 0 during creation. A pending read on
+    # the same pipe blocks that inspection, even across duplicate handles.
+    private_pipe = os.name == "nt" and managed and not interactive and stream.fileno() == 0
+    if private_pipe:
+        stream = os.fdopen(os.dup(0), encoding="utf-8", errors="replace")
+        with open(os.devnull, "rb") as null:
+            os.dup2(null.fileno(), 0)
+    loop = asyncio.get_running_loop()
+    log = get_logger("console")
+    if panel is not None:
+        panel.ready()
+    log.info("Verdant hazır" if managed else "Console ready: type 'op <player>', 'deop <player>', 'help', or 'stop'")
+
+    def console_reader():
+        while not server._closing:
+            try:
+                line = stream.readline()
+            except (OSError, ValueError):
+                line = ""
+            if not line:
+                if not managed or interactive:
+                    return
+                # The panel closed its pipe. Do not leave an orphaned server.
+                line = "stop"
+            line = line.strip()
+            if not line:
+                continue
+            if panel is not None and line.startswith(panel.prefix):
+                try:
+                    request = panel.request(line[len(panel.prefix):])
+                    asyncio.run_coroutine_threadsafe(request, loop).result()
+                except Exception as exc:
+                    log.error("Verdant request failed: %s", exc)
+                continue
+            if managed:
+                action = line.removeprefix("/").lower()
+                if action == "stop":
+                    loop.call_soon_threadsafe(lambda: asyncio.create_task(server.shutdown(), name="verdant-stop"))
+                    return
+                if commands is None:
+                    log.warning("Commands disabled")
+                    continue
+                if action == "save-all":
+                    line = "save"
+            try:
+                # Serialize requests, including saves that take several seconds.
+                future = asyncio.run_coroutine_threadsafe(commands.execute_console(line), loop)
+                for msg in future.result():
+                    log.info("%s", msg)
+                    if managed and server.cfg.log_level.upper() in ("WARNING", "ERROR"):
+                        print(msg, flush=True)
+            except Exception as exc:
+                log.error("Console command failed: %s", exc)
+
+    def run_reader():
+        try:
+            console_reader()
+        finally:
+            if private_pipe:
+                os.dup2(stream.fileno(), 0)
+                stream.close()
+
+    threading.Thread(target=run_reader, name="voidmc-console", daemon=True).start()
+
+
 def main(argv=None):
     a = parse_args(argv)
     try:
@@ -353,6 +430,16 @@ def main(argv=None):
             print(f"Wrote default configuration to {path}")
             return 0
         app_cfg = _resolve_app_config(argv)
+        limit_kind = None
+        if a.verdant:
+            from . import verdant
+            explicit = vars(_build_parser(use_defaults=False).parse_args(argv))
+            app_cfg, difficulty = verdant.configure(app_cfg, explicit, a.allocated_mem)
+            if a.allocated_mem:
+                from .process_limit import limit_process_memory
+                limit_kind = limit_process_memory(int(a.allocated_mem[:-1]) << 30)
+        elif a.allocated_mem is not None:
+            raise ValueError("--allocated-mem requires --verdant")
         cfg = app_cfg.server
         setup_logging(cfg.log_level, cfg.log_dir, cfg.file_log_level)
         server = Server(cfg)
@@ -366,33 +453,14 @@ def main(argv=None):
         )
 
         async def run_demo():
+            panel = verdant.attach(server, difficulty, limit_kind) if a.verdant else None
             await runtime.prepare()
-            commands = server.service("commands")
-            if commands is not None and sys.stdin is not None and sys.stdin.isatty():
-                loop = asyncio.get_running_loop()
-                log = get_logger("console")
-                log.info("Console ready: type 'op <player>', 'deop <player>', 'help', or 'stop'")
-
-                def console_reader() -> None:
-                    while not server._closing:
-                        try:
-                            line = sys.stdin.readline()
-                        except Exception:
-                            break
-                        if not line:
-                            break
-                        line = line.strip()
-                        if not line:
-                            continue
-                        fut = asyncio.run_coroutine_threadsafe(commands.execute_console(line), loop)
-                        try:
-                            for msg in fut.result(timeout=5.0):
-                                log.info("%s", msg)
-                        except Exception as exc:
-                            log.error("Console command failed: %s", exc)
-
-                threading.Thread(target=console_reader, name="voidmc-console", daemon=True).start()
-            await server.run()
+            await server.start()
+            try:
+                _start_console(server, managed=a.verdant, panel=panel)
+                await server.wait_closed()
+            finally:
+                await server.shutdown()
 
         asyncio.run(run_demo())
     except KeyboardInterrupt:

@@ -171,6 +171,26 @@ class CreeperTCPTests(unittest.IsolatedAsyncioTestCase):
         self.creeper_handle = self.server.install(self.creepers)
         self.vitals.difficulty = 1
 
+    async def test_ocelot_stops_path_search_but_not_explicit_ignition(self):
+        from mcserver.modules.taming import TamingModule
+        from mcserver.modules.player_inventory import PlayerInventoryModule
+        inventory = PlayerInventoryModule()
+        self.server.install(inventory)
+        self.server.install(TamingModule(inventory, self.entities, auto_tick=False))
+        actor = await self.creeper((5.,64.,.5))
+        await self.client()
+        self.entities.create(self.world,'ocelot',(4.,64.,.5))
+        await self.advance(1)
+        brain = self.creepers._brains[actor]
+        self.assertIsNone(brain.search)
+        self.assertEqual(brain.escape,(1.,0.))
+        self.creepers.drive(actor)
+        self.assertGreater(actor.velocity[0],0.)
+        self.assertTrue(await self.creepers.ignite(actor))
+        await self.advance(2)
+        self.assertIsNone(brain.escape)
+        self.assertGreater(brain.fuse.elapsed,0)
+
     async def creeper(self, pos=(2.5,64.,.5)):
         actor = self.entities.create(self.world,'creeper',pos)
         self.creepers.track(actor)

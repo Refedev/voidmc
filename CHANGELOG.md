@@ -2,8 +2,17 @@
 
 [VoidMC](README.md) · [Sürüm politikası](RELEASE_POLICY.md) · [Bilinen eksikler](GAMEPLAY_ROADMAP.md)
 
-## Henüz yayımlanmayan değişiklikler
+## 0.12.0 — 2027-01-01
 
+- [Verdant desteği](docs/verdant.md) eklendi. `--verdant` ile panelden sunucuyu yönetebilir, dünya ve oyuncu bilgilerini izleyebilir, işlem belleğini sınırlayabilir ve kayıt onayından sonra yedek alabilirsiniz.
+- Windows’ta panel komut beklerken chunk işçilerinin başlamasını engelleyen sorun giderildi. İlk chunk grubu panelden komut gelmeden de yükleniyor.
+- `Player.latency_ms` son keep-alive yanıtının gidiş dönüş süresini milisaniye cinsinden verir. İlk yanıta kadar değeri `None` olur. `await server.wait_closed()` modüllerin ve işçilerin kapanmasını bekler.
+- [Kedi, oselot ve kurtlar](docs/gameplay.md#kedi-oselot-ve-kurtların-düşmanlara-etkisi) yakınlarındaki düşmanların davranışını etkiliyor. Kaçış yönünü hesaplarken yalnızca ilgili chunk’lar taranıyor. Kedinin sabah hediyesi için yer kalmadığında uyku kuyruğu çalışmaya devam ediyor.
+- [Allay](docs/gameplay.md#allay-ile-eşya-toplama) topladığı yığını oyuncuya veya nota bloğuna uçarak geri getiriyor. Eşyanın ömrü ve kapasitedeki yeri korunuyor. Evcil hayvanların otomatik hareketi oyuncusuz dünyalarda duruyor.
+- Allay kısa engelleri aşabiliyor. Geçit bulamazsa yükünü duvarın önünde bırakıyor.
+- [Aksolotllar](docs/gameplay.md#aksolotllar) yakındaki avları arıyor. Avına yardım ettiğiniz aksolotl artık Yenilenme süresini uzatıyor. Kovadan bırakırken su ve eşya kaybına yol açabilen kapasite hatası düzeltildi.
+- Etki kapasitesi dolduğunda iksir oyuncuda kalıyor ve diğer yemek işlemleri devam ediyor.
+- Totem etkileri tek işlemde uygulanıyor. Durum etkileri için yer kalmadığında totem yine kurtarıyor, canlı saldırıları ve su kanalı işlemleri devam ediyor.
 - Yay artık spektral ve iksirli ok atabiliyor. Sonsuzluk büyüsü yalnızca normal mühimmatı koruyor. Geçersiz süreli iksirler içilmeden veya atılmadan önce reddediliyor.
 - Patlayıcı iksirlerin hasarı, iyileştirmesi ve etki süresi artık hedefe uzaklığa göre azalıyor. Husk ve iskelet at gibi eksik türlerde iyileştirme ile hasarın ters çalışması düzeltildi.
 - [Kalıcı iksirler](docs/gameplay.md#kalıcı-iksirler) çarptıkları yerde iksirin renginde, giderek küçülen bir bulut oluşturuyor. Alana sonradan giren oyuncular da bulutu görüyor ve etkilenebiliyor.

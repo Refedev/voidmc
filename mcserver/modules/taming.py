@@ -17,9 +17,14 @@ from ..events import (
     PlayerFlightEvent,
     PlayerLeaveEvent,
     PlayerPositionEvent,
+    PlayerViewEvent,
     PlayerWorldResetEvent,
 )
 from ..game_data import game_data
+from ..player import Player
+from ..potions import POTION_CONTENTS
+from ..world.navigation import flight_clear, flight_detour
+from ..world.block_ray import BlockRay
 from ..interaction_data import interaction_data
 from ..protocol.packets.effects import NamedSound
 from ..protocol.packets.entities import EntityMetadata
@@ -37,7 +42,7 @@ from ..protocol.packets.protocol_extra import OpenHorseWindow, SetPassengers
 from ..protocol.packets.vitals import EntityStatus
 from ..protocol.state import State
 from ..world.durability import damage_stack
-from .block_interaction import broadcast_changes
+from .block_interaction import publish_changes
 from .inventory import InventoryClicks, copy_inventory, snapshot
 
 _WOLF_MEATS = frozenset((
@@ -54,9 +59,10 @@ _FOX_BERRIES = frozenset(("sweet_berries", "glow_berries"))
 _HORSE_KINDS = frozenset(("horse", "donkey", "mule", "llama", "camel"))
 _HORSE_FOODS = frozenset(("sugar", "wheat", "apple", "golden_carrot", "golden_apple", "hay_block"))
 _CAMEL_FOODS = frozenset(("cactus",))
+# 26.1 gameplay/cat_morning_gift: six weights of 10, then 2 for membrane.
 _MORNING_GIFTS = (
-    "rabbit_foot", "rabbit_hide", "string", "rotten_flesh",
-    "feather", "chicken", "phantom_membrane",
+    "rabbit_hide", "rabbit_foot", "chicken", "feather",
+    "rotten_flesh", "string", "phantom_membrane",
 )
 _AQUATIC_HOSTILES = frozenset((
     "drowned", "guardian", "elder_guardian", "squid", "glow_squid",
@@ -83,7 +89,7 @@ class _PetState:
     sitting: bool = False
     saddled: bool = False
     target: object = None
-    next_bite_at: float = 0.0
+    next_action_at: float = 0.0
     collar_color: int = 14
     variant: int = 0
     armor: ItemStack | None = None
@@ -93,8 +99,27 @@ class _PetState:
     strength: int = 3
     held_item: ItemStack | None = None
     trusted: list = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class _AllayState(_PetState):
     note_block_pos: tuple | None = None
     note_block_until: float = 0.0
+    cargo: object = None
+    waypoints: tuple = ()
+    blocked: int = 0
+    ignored_item: int = 0
+    ignore_until: float = 0.
+
+    def drop(self, destination=None):
+        if self.cargo is None:
+            return False
+        cargo, self.cargo = self.cargo, None
+        self.waypoints = ()
+        self.blocked = 0
+        if self.entity.instance is not cargo.item.instance:
+            destination = cargo.item.position
+        return cargo.release(self.entity.position if destination is None else destination)
 
 
 @dataclass(slots=True)
@@ -186,10 +211,10 @@ class TamingModule:
         self.server = None
         self._active = False
         self._pets: dict[object, _PetState] = {}
+        self._detours_left = 0
         self._owners: dict[object, set[object]] = {}
         self._shoulders: dict[object, list[tuple[int, object]]] = {}  # player -> [(variant, name/None)]
         self._mount_sessions: dict[object, _MountSession] = {}
-        self._axolotl_hits: dict[object, tuple[object, float]] = {}
 
         self._saddle_id = -1
         self._bone_id = -1
@@ -197,6 +222,7 @@ class TamingModule:
         self._wolf_armor_id = -1
         self._scute_id = -1
         self._shears_id = -1
+        self._bucket_id = -1
         self._water_bucket_id = -1
         self._axolotl_bucket_id = -1
         self._unbreaking = -1
@@ -236,6 +262,7 @@ class TamingModule:
         self._wolf_armor_id = _try("wolf_armor")
         self._scute_id = _try("armadillo_scute")
         self._shears_id = _try("shears")
+        self._bucket_id = _try("bucket")
         self._water_bucket_id = _try("water_bucket")
         self._axolotl_bucket_id = _try("axolotl_bucket")
         self._dye_ids = {idx: iid for idx, col in enumerate(_DYE_COLORS) if (iid := _try(f"{col}_dye")) >= 0}
@@ -274,6 +301,7 @@ class TamingModule:
         context.on(PlayerAttackEvent, self.on_player_attack, priority=20)
         context.on(PlayerDamageEvent, self.on_player_damage, priority=20)
         context.on(PlayerPositionEvent, self.on_player_position, priority=30)
+        context.on(PlayerViewEvent, self._on_view)
         context.on(PlayerFlightEvent, self.on_player_flight)
         context.on(EntityDeathEvent, self.on_entity_death, priority=20)
         context.on(PlayerLeaveEvent, self._on_owner_leave)
@@ -286,17 +314,21 @@ class TamingModule:
         self._removers.clear()
         if self.server is not None and getattr(self.server, "_taming", None) is self:
             delattr(self.server, "_taming")
+        for pet in self._pets.values():
+            if isinstance(pet, _AllayState):
+                pet.drop()
         self._pets.clear()
         self._owners.clear()
         self._shoulders.clear()
         self._mount_sessions.clear()
-        self._axolotl_hits.clear()
         self.server = None
         self._context = None
 
     def _forget_entity(self, ent) -> None:
         pet = self._pets.pop(ent, None)
         if pet is not None:
+            if isinstance(pet, _AllayState):
+                pet.drop()
             bucket = self._owners.get(pet.owner_uuid)
             if bucket is not None:
                 bucket.discard(ent)
@@ -308,7 +340,6 @@ class TamingModule:
         for other in self._pets.values():
             if other.target is ent:
                 other.target = None
-        self._axolotl_hits.pop(ent, None)
 
     def _remove_instance(self, inst) -> None:
         for ent in tuple(self._pets):
@@ -320,6 +351,8 @@ class TamingModule:
         self._mount_sessions.pop(p, None)
         self._shoulders.pop(p, None)
         for pet in self._pets.values():
+            if isinstance(pet, _AllayState) and pet.owner_uuid == p.uuid:
+                pet.drop()
             if pet.target is p:
                 pet.target = None
 
@@ -334,20 +367,52 @@ class TamingModule:
         return _HORSE_ARMOR_POINTS.get(name, 0.0)
 
     def repel_vector(self, entity) -> tuple[float, float] | None:
-        """Direction away from nearest cat within 6 blocks (for Creepers & Phantoms)."""
-        inst = entity.instance
-        ex, ey, ez = entity.position
-        best_dx, best_dz, best_d2 = 0.0, 0.0, 36.0
-        for ent in tuple(self.entities._entities.values()):
-            if ent.instance is not inst or ent.dead or ent.kind.name != "cat":
-                continue
-            dx, dy, dz = ex - ent.position[0], ey - ent.position[1], ez - ent.position[2]
-            d2 = dx * dx + dy * dy + dz * dz
-            if d2 < best_d2 and d2 > 1e-6:
-                best_d2 = d2
-                d = math.hypot(dx, dz) or 1.0
-                best_dx, best_dz = dx / d, dz / d
-        return (best_dx, best_dz) if best_d2 < 36.0 else None
+        """Local 26.1 cat, ocelot and wolf avoidance. Wild animals count too."""
+        kind = entity.kind.name
+        flying = kind == "phantom"
+        if flying:
+            threats = ("cat",)
+        elif kind == "creeper":
+            threats = ("cat", "ocelot")
+        elif kind == "skeleton":
+            threats = ("wolf",)
+        else:
+            return None
+        world = entity.instance
+        x, y, z = entity.position
+        # PhantomSweepAttackGoal uses the body expanded by 16 on each axis.
+        radius = 16. + entity.width * .5 + .5 if flying else 6.
+        nearest = None
+        best = math.inf
+        for cx in range(math.floor(x-radius)//16, math.floor(x+radius)//16+1):
+            for cz in range(math.floor(z-radius)//16, math.floor(z+radius)//16+1):
+                for identity in self.entities._cells.get((world, cx, cz), ()):
+                    actor = self.entities.get(identity)
+                    if actor is None or actor.kind.name not in threats or actor.dead:
+                        continue
+                    ax, ay, az = actor.position
+                    dx, dy, dz = x-ax, y-ay, z-az
+                    squared = dx*dx + dy*dy + dz*dz
+                    if squared > best or (squared == best and identity > nearest.entity_id):
+                        continue
+                    if flying:
+                        extent = 16. + (entity.width + actor.width)*.5
+                        if (abs(dx) >= extent or abs(dz) >= extent or dy >= 16. + actor.height
+                                or -dy >= 16. + entity.height):
+                            continue
+                    else:
+                        if squared > 36. or dy >= 3. + actor.height or -dy >= 3. + entity.height:
+                            continue
+                        origin = (x, y + entity.height*.85, z)
+                        ray = (-dx, ay + actor.height*.85 - origin[1], -dz)
+                        if BlockRay.projectile_block(world, origin, ray) is not None:
+                            continue
+                    nearest, best = actor, squared
+        if nearest is None:
+            return None
+        dx, dz = x-nearest.position[0], z-nearest.position[2]
+        length = math.hypot(dx, dz)
+        return (dx/length, dz/length) if length > 1e-8 else (1., 0.)
 
     async def on_player_wake_dawn(self, player) -> None:
         """Cats near sleeping owners drop morning gifts on dawn wake."""
@@ -355,22 +420,29 @@ class TamingModule:
             return
         for ent in tuple(self._owners.get(player.uuid, ())):
             pet = self._pets.get(ent)
-            if pet is not None and pet.species == "cat" and not pet.sitting and ent.instance is player.instance:
+            if pet is not None and pet.species == "cat" and not pet.sitting and not ent.dead and ent.instance is player.instance:
                 if math.dist(ent.position, player.position) <= 10.0 and self.rng.random() < 0.7:
-                    gname = self.rng.choice(_MORNING_GIFTS)
+                    gname = _MORNING_GIFTS[self.rng.randrange(62) // 10]
                     try:
                         gid = self.inventory.data.item_id(gname)
+                        gift = self.items.reserve(ent.instance, ((ItemStack(gid), ent.position, (0., .15, 0.)),))
                     except ValueError:
                         continue
-                    await self.items.spawn(ent.instance, ItemStack(gid, 1), ent.position, (0.0, 0.15, 0.0))
+                    except MemoryError:
+                        return
+                    with gift:
+                        gift.commit()
+                        await gift.publish()
 
     async def on_note_block_played(self, world, pos: tuple[int, int, int]) -> None:
-        until = self.clock() + 30.0
+        now = self.clock()
+        center = (pos[0] + .5, pos[1] + .5, pos[2] + .5)
         for ent, pet in self._pets.items():
-            if pet.species == "allay" and ent.instance is world and math.dist(ent.position, pos) <= 16.0:
+            if (pet.species == "allay" and ent.instance is world and math.dist(ent.position, center) <= 16.
+                    and (now >= pet.note_block_until or pet.note_block_pos == pos)):
                 pet.note_block_pos = pos
-                pet.note_block_until = until
-                await self.entities.refresh_metadata(ent)
+                pet.note_block_until = now + 30.
+                pet.next_action_at = now
 
     def _metadata(self, entity) -> tuple:
         pet = self._pets.get(entity)
@@ -398,8 +470,6 @@ class TamingModule:
             return ((18, 1, pet.variant), (19, 0, 1 if pet.sitting else 0), (20, 13, t0), (21, 13, t1))
         if sp == "axolotl":
             return ((18, 1, pet.variant), (19, 8, False), (20, 8, True))
-        if sp == "allay":
-            return ((16, 8, pet.note_block_until > self.clock()),)
         return ()
 
     def _equipment_pairs(self, entity) -> tuple:
@@ -427,21 +497,20 @@ class TamingModule:
             pet.armor = worn
             if amount > 0 and entity.health > 0:
                 entity._health = min(entity._max_health, entity._health + amount * 0.85)
-        if attacker is not None and not attacker.dead and hasattr(attacker, "kind"):
-            if any(p.species == "axolotl" for p in self._pets.values()):
-                for p in self._pets.values():
-                    if p.species == "axolotl" and p.target is attacker:
-                        self._axolotl_hits[attacker] = (p.entity, self.clock())
-                        break
+
+    def _on_view(self, event: PlayerViewEvent) -> None:
+        if self._pets and self._worker is None:
+            self._ensure_worker()
 
     def _needs_worker(self) -> bool:
-        return any(
-            (not pet.sitting and pet.species in ("wolf", "cat", "parrot", "fox", "allay", "axolotl"))
-            for pet in self._pets.values()
-        )
+        for pet in self._pets.values():
+            if not pet.sitting and pet.entity.instance.players and pet.species in (
+                    "wolf", "cat", "parrot", "fox", "allay", "axolotl"):
+                return True
+        return False
 
     def _ensure_worker(self) -> None:
-        if not (self._active and self.auto_tick and self._needs_worker() and self._worker is None):
+        if not (self._active and self.auto_tick and self._worker is None and self._needs_worker()):
             return
         try:
             loop = asyncio.get_running_loop()
@@ -488,7 +557,8 @@ class TamingModule:
     def _register_pet(self, entity, owner, species: str, *, saddled: bool = False) -> _PetState:
         pet = self._pets.get(entity)
         if pet is None:
-            pet = _PetState(entity=entity, owner_uuid=owner.uuid if owner is not None else None, species=species, saddled=saddled)
+            state = _AllayState if species == "allay" else _PetState
+            pet = state(entity=entity, owner_uuid=owner.uuid if owner is not None else None, species=species, saddled=saddled)
             self._pets[entity] = pet
         else:
             pet.owner_uuid = owner.uuid if owner is not None else pet.owner_uuid
@@ -575,6 +645,38 @@ class TamingModule:
             except (ConnectionError, OSError):
                 pass
 
+    def _release_axolotl(self, player, inv, slot, item, pos):
+        """Commit the animal, water and bucket together before publishing any of them."""
+        world = player.instance
+        if (player.game_mode not in (0, 1) or not self.inventory._active_in(player, world)
+                or self.inventory.inventories.get(player) is not inv or self._bucket_id < 0
+                or len(self._pets) >= self.max_pets or not self.inventory.in_view(player, pos)):
+            return False, None
+        old = world.get_block(*pos)
+        water = interaction_data().by_name["water"].default
+        if old not in (0, water):
+            return False, None
+        x, y, z = pos
+        try:
+            ent = self.entities.create(world, "axolotl", (x + .5, float(y), z + .5))
+        except MemoryError:
+            return False, None
+        if old == 0:
+            try:
+                changed = world.set_block(*pos, water, fluid=True)
+            except MemoryError:
+                changed = False
+            if not changed:
+                self.entities._retire(ent)
+                return False, None
+        pet = self._register_pet(ent, player, "axolotl")
+        pet.variant = item.axolotl_variant or 0
+        if player.game_mode == 0:
+            inv.slots[slot] = ItemStack(self._bucket_id)
+            inv.bump()
+        self._ensure_worker()
+        return True, water if old == 0 else None
+
     async def on_mount_packet(self, event: InventoryPacketEvent) -> None:
         if event.handled or not self._active:
             return
@@ -584,26 +686,22 @@ class TamingModule:
         if isinstance(pkt, UseItemOn) and pkt.hand in (0, 1) and self._axolotl_bucket_id >= 0:
             slot = 45 if pkt.hand else 36 + inv.selected
             item = inv.slots[slot]
-            if item is not None and item.item_id == self._axolotl_bucket_id and self.inventory.reachable(player, pkt.location):
+            if item is not None and item.item_id == self._axolotl_bucket_id:
                 event.handled = True
-                faces = ((0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0))
-                fx, fy, fz = faces[pkt.face] if 0 <= pkt.face < 6 else (0, 1, 0)
-                apos = (pkt.location[0] + fx, pkt.location[1] + fy, pkt.location[2] + fz)
                 world = player.instance
-                water_st = interaction_data().by_name["water"].default
-                old = world.get_block(*apos)
-                if old == 0 and world.set_block(*apos, water_st):
-                    await broadcast_changes(world, {apos: water_st}, previous={apos: old})
-                ent = await self.entities.spawn(world, "axolotl", (apos[0] + 0.5, float(apos[1]), apos[2] + 0.5))
-                pet = self._register_pet(ent, player, "axolotl")
-                if item.axolotl_variant is not None:
-                    pet.variant = item.axolotl_variant
-                await self.entities.refresh_metadata(ent)
-                self._ensure_worker()
-                if player.game_mode == 0 and self._water_bucket_id >= 0:
-                    inv.slots[slot] = ItemStack(self._water_bucket_id, 1)
-                    inv.bump()
-                    await self.inventory.sync_player_slot(player, slot)
+                faces = ((0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0))
+                if 0 <= pkt.face < len(faces) and pkt.sequence >= 0 and self.inventory.reachable(player, pkt.location):
+                    dx, dy, dz = faces[pkt.face]
+                    x, y, z = pkt.location
+                    pos = (x + dx, y + dy, z + dz)
+                    released, water = self._release_axolotl(player, inv, slot, item, pos)
+                    if not released:
+                        await self.inventory.correct(player, pos)
+                    else:
+                        if water is not None:
+                            await publish_changes(world, {pos: water}, {pos: 0})
+                        await self.entities.refresh(instance=world)
+                await self.inventory.sync_player_slot(player, slot)
                 if pkt.sequence >= 0:
                     await player.connection.send(BlockAck(pkt.sequence))
                 return
@@ -819,37 +917,49 @@ class TamingModule:
                 variant = pet.variant if pet is not None else 0
                 bucket = ItemStack(self._axolotl_bucket_id, 1).with_axolotl_variant(variant)
                 inv = self.inventory.inventories.get(player)
-                if inv is not None:
-                    slot = 45 if event.hand else 36 + inv.selected
-                    inv.slots[slot] = bucket
-                    inv.bump()
-                    await self.inventory.sync_player_slot(player, slot)
-                await self.entities.remove(ent)
+                if inv is None or ent.instance is not player.instance or event.hand not in (0, 1):
+                    return
+                slot = 45 if event.hand else 36 + inv.selected
+                if inv.slots[slot] != item or not self.entities._retire(ent):
+                    return
+                inv.slots[slot] = bucket
+                inv.bump()
+                await self.inventory.sync_player_slot(player, slot)
+                await self.entities.refresh(instance=ent.instance)
             elif item is not None and pet is None and len(self._pets) < self.max_pets:
                 self._register_pet(ent, player, "axolotl")
                 self._ensure_worker()
             return
 
-        # 6. Allay: hand item to gather matching drops or retrieve
+        # Giving and returning the sample never needs a free ground-item slot.
         if species == "allay":
-            event.handled = True
-            if pet is None:
-                if len(self._pets) >= self.max_pets:
+            inv = self.inventory.inventories.get(player)
+            if (inv is None or event.hand not in (0, 1) or ent.instance is not player.instance
+                    or player.game_mode not in (0, 1) or not player.can_interact):
+                return
+            slot = 45 if event.hand else 36 + inv.selected
+            if inv.slots[slot] != item:
+                return
+            if item is not None:
+                if pet is not None or len(self._pets) >= self.max_pets:
                     return
                 pet = self._register_pet(ent, player, "allay")
-            if item is not None and pet.held_item is None:
-                pet.owner_uuid = player.uuid
-                self._owners.setdefault(player.uuid, set()).add(ent)
                 pet.held_item = item.with_count(1)
-                await self._consume(player, event.hand, item)
-                await self.entities.refresh(instance=ent.instance)
+                event.handled = True
                 self._ensure_worker()
-            elif item is None and pet.held_item is not None and pet.owner_uuid == player.uuid:
-                ret = pet.held_item
-                pet.held_item = None
-                await self.entities.refresh(instance=ent.instance)
-                if self.items is not None and self.items._active:
-                    await self.items.spawn(ent.instance, ret, player.position, (0.0, 0.1, 0.0))
+                await self._consume(player, event.hand, item)
+            elif pet is not None and pet.held_item is not None and pet.owner_uuid == player.uuid:
+                event.handled = True
+                inv.slots[slot] = pet.held_item
+                inv.bump()
+                released = pet.drop()
+                self._forget_entity(ent)
+                if released:
+                    await self.items.refresh(instance=ent.instance)
+                await self.inventory.refresh_inventory(player)
+            else:
+                return
+            await self.entities.refresh(instance=ent.instance)
             return
 
         # 7. Horse / Donkey / Mule / Llama / Camel: tame, saddle, chest, shift-UI, mount
@@ -962,15 +1072,48 @@ class TamingModule:
         if event.flying and event.player in self._shoulders:
             await self.dismount_shoulders(event.player)
 
+    async def _axolotl_support(self, target, player):
+        # 26.1 Axolotl.onStopAttacking checks the current target and a 20-block
+        # expansion of the axolotl's bounding box. No hit history is required.
+        effects = self.effects
+        if (effects is None or not effects._active or not isinstance(player, Player)
+                or player.instance is not target.instance or not effects.vitals.can_act(player)):
+            return
+        x, y, z = player.position
+        data = effects.vitals._data
+        helpers = 0
+        for pet in self._pets.values():
+            if pet.species != "axolotl" or pet.target is not target:
+                continue
+            ent = pet.entity
+            if ent.dead or ent.instance is not target.instance or not self.entities.contains(ent):
+                continue
+            ax, ay, az = ent.position
+            reach = 20. + (ent.width + data["player_width"]) * .5
+            if (abs(x-ax) < reach and abs(z-az) < reach
+                    and y + data["player_height"] > ay - 20. and y < ay + ent.height + 20.):
+                helpers += 1
+        if not helpers:
+            return
+        current = effects.get(player, "regeneration")
+        remaining = 0
+        if current is not None:
+            remaining = (math.ceil((current.expires - effects.vitals.clock()) * 20 - 1e-6)
+                         if math.isfinite(current.expires) else 2400)
+        additions = ()
+        if remaining < 2400:
+            duration = min(2400, max(0, remaining) + 100 * helpers)
+            additions = (("regeneration", 0, duration, 6),)
+        await effects.try_update(player, additions, remove=("mining_fatigue",))
+
     async def on_entity_death(self, event: EntityDeathEvent) -> None:
         ent = event.entity
-        hit_info = self._axolotl_hits.pop(ent, None)
-        if hit_info is not None and isinstance(event.attacker, object) and self.clock() - hit_info[1] <= 10.0:
-            if self.effects is not None and self.effects._active and hasattr(event.attacker, "connection"):
-                await self.effects.apply(event.attacker, 9, 0, 100)
-                await self.effects.remove(event.attacker, 3)
+        if ent.kind.name in _AQUATIC_HOSTILES and self._pets:
+            await self._axolotl_support(ent, event.attacker)
 
         pet = self._pets.get(ent)
+        if isinstance(pet, _AllayState) and pet.drop():
+            await self.items.refresh(instance=ent.instance)
         if pet is not None and self.items is not None and self.items._active:
             drops: list[ItemStack] = []
             if pet.saddle is not None:
@@ -993,39 +1136,139 @@ class TamingModule:
                     break
         self._forget_entity(ent)
 
+    async def _step_allay(self, pet, owner, now):
+        ent = pet.entity
+        world = ent.instance
+        note = pet.note_block_pos
+        if note is not None and (now >= pet.note_block_until or
+                interaction_data().block(world.get_block(*note)).name != "note_block"):
+            pet.note_block_pos = note = None
+            pet.note_block_until = 0.
+        if note is not None:
+            destination = (note[0] + .5, note[1] + 1., note[2] + .5)
+        elif owner is not None and owner.instance is world and not owner.connection.closing:
+            destination = owner.position
+        else:
+            if pet.drop():
+                await self.items.refresh()
+            pet.next_action_at = now + .5
+            return
+
+        if pet.cargo is not None:
+            cargo = pet.cargo
+            distance = math.dist(ent.position, destination)
+            if (cargo.item.instance is not world or not self.items._active
+                    or self.items.clock() >= cargo.item.expires_at or distance > 64.
+                    or not world.encoder.min_y <= destination[1] < world.encoder.min_y + world.encoder.height):
+                if pet.drop():
+                    await self.items.refresh()
+            elif distance <= 1.5 and flight_clear(ent, destination):
+                pet.next_action_at = now + .5
+                if pet.drop(destination):
+                    await self.items.refresh(instance=world)
+            else:
+                await self._fly_allay(pet, destination, now)
+            return
+
+        match = None
+        distance = 16.
+        sample = pet.held_item
+        if (self.items is not None and self.items._active and sample is not None
+                and math.dist(ent.position, destination) <= 64.):
+            potion = sample._component(POTION_CONTENTS)
+            for item, dist in self.items._local_drops(world, ent.position, 16.):
+                if (item.stack.item_id != sample.item_id or dist > distance
+                        or (item.entity_id == pet.ignored_item and now < pet.ignore_until)
+                        or item.stack._component(POTION_CONTENTS) != potion
+                        or math.dist(item.position, destination) <= 1.5):
+                    continue
+                if match is None or dist < distance or item.entity_id < match.entity_id:
+                    match, distance = item, dist
+        if match is not None:
+            if distance <= 1.5 and flight_clear(ent, match.position):
+                pet.waypoints = ()
+                pet.blocked = 0
+                pet.cargo = self.items._carry(match, ent.entity_id)
+                if pet.cargo is not None:
+                    await self.items.refresh(instance=world)
+                return
+            goal = match.position
+        else:
+            distance = math.dist(ent.position, destination)
+            if distance <= 6.:
+                pet.waypoints = ()
+                pet.next_action_at = now + .5
+                return
+            goal = destination
+        await self._fly_allay(pet, goal, now, match)
+
+    async def _fly_allay(self, pet, goal, now, match=None):
+        ent = pet.entity
+        start = ent.position
+        if pet.waypoints and math.dist(start, pet.waypoints[0]) > 2.5:
+            pet.waypoints = ()
+        target = pet.waypoints[0] if pet.waypoints else goal
+        distance = math.dist(start, target)
+        if distance <= .4:
+            pos = target
+        else:
+            scale = .4 / distance
+            pos = tuple(a + (b-a)*scale for a, b in zip(start, target))
+        if flight_clear(ent, pos):
+            if pet.waypoints and distance <= .4:
+                pet.waypoints = pet.waypoints[1:]
+            pet.blocked = 0
+            await self.entities.move(ent, pos)
+            return
+        pet.waypoints = ()
+        if self._detours_left <= 0:
+            return
+        self._detours_left -= 1
+        pet.waypoints = flight_detour(ent, goal)
+        if pet.waypoints:
+            return
+        pet.blocked += 1
+        pet.next_action_at = now + .5
+        if pet.blocked >= 3:
+            failed = pet.cargo.item if pet.cargo is not None else match
+            if failed is not None:
+                # Keep only one ID. An unreachable stack must not monopolize the search.
+                pet.ignored_item = failed.entity_id
+                pet.ignore_until = now + 5.
+            pet.blocked = 0
+            if pet.drop():
+                await self.items.refresh(instance=ent.instance)
+
     async def step(self) -> int:
         if not self._active:
             return 0
         now = self.clock()
-        owners_by_uuid = {
-            p.uuid: p
-            for w in self.server.instances.values()
-            for p in w.players
-            if p.connection.play_joined and not p.connection.closing
-        }
+        owners_by_uuid = None
+        self._detours_left = 2
         acted = 0
         for ent, pet in tuple(self._pets.items()):
             if not self.entities.contains(ent) or ent.dead:
                 self._forget_entity(ent)
                 continue
-            if pet.sitting:
+            if pet.sitting or (self.auto_tick and not ent.instance.players):
                 continue
-            owner = owners_by_uuid.get(pet.owner_uuid) if pet.owner_uuid is not None else None
             acted += 1
 
             # Axolotl hunts aquatic hostiles
             if pet.species == "axolotl":
-                if pet.target is None or getattr(pet.target, "dead", True) or not self.entities.contains(pet.target):
+                if (pet.target is None or pet.target.instance is not ent.instance
+                        or not self.entities.contains(pet.target) or pet.target.dead
+                        or math.dist(ent.position, pet.target.position) > 12.):
+                    candidates = self.entities._nearby_species(ent.instance, ent.position, 12.)
                     pet.target = min(
-                        (e for e in self.entities._entities.values() if e.instance is ent.instance and e is not ent and not e.dead and e.kind.name in _AQUATIC_HOSTILES and math.dist(e.position, ent.position) <= 12.0),
-                        key=lambda e: math.dist(e.position, ent.position),
+                        (e for e in candidates if e.kind.name in _AQUATIC_HOSTILES),
+                        key=lambda e: (math.dist(e.position, ent.position), e.entity_id),
                         default=None,
                     )
                 if pet.target is not None:
                     d = math.dist(ent.position, pet.target.position)
-                    if d <= 1.6 and now >= pet.next_bite_at:
-                        pet.next_bite_at = now + 1.0
-                        self._axolotl_hits[pet.target] = (ent, now)
+                    if d <= 1.6 and now >= pet.next_action_at:
+                        pet.next_action_at = now + 1.0
                         await self.entities.damage(pet.target, 2.0, damage_type="minecraft:mob_attack", attacker=ent)
                     elif d > 1.6:
                         ex, ey, ez = ent.position
@@ -1034,35 +1277,17 @@ class TamingModule:
                         await self.entities.move(ent, (ex + (tx - ex) / d * sd, ty, ez + (tz - ez) / d * sd))
                 continue
 
-            # Allay gathers matching item entity stacks within 16 blocks and delivers
+            if pet.species == "allay" and now < pet.next_action_at:
+                continue
+            if owners_by_uuid is None and pet.owner_uuid is not None:
+                owners_by_uuid = {
+                    p.uuid: p for w in self.server.instances.values() for p in w.players
+                    if p.connection.play_joined and not p.connection.closing
+                }
+            owner = owners_by_uuid.get(pet.owner_uuid) if pet.owner_uuid is not None else None
+
             if pet.species == "allay":
-                if pet.held_item is not None and self.items is not None and self.items._active:
-                    match_it = min(
-                        (it for it in getattr(self.items, "_items", {}).values() if it.instance is ent.instance and it.stack.item_id == pet.held_item.item_id and math.dist(it.position, ent.position) <= 16.0),
-                        key=lambda it: math.dist(it.position, ent.position),
-                        default=None,
-                    )
-                    deliver_pos = (
-                        (pet.note_block_pos[0] + 0.5, pet.note_block_pos[1] + 1.0, pet.note_block_pos[2] + 0.5)
-                        if (pet.note_block_pos is not None and now < pet.note_block_until)
-                        else (owner.position if owner is not None and owner.instance is ent.instance else None)
-                    )
-                    if match_it is not None:
-                        d = math.dist(ent.position, match_it.position)
-                        if d <= 1.5 and deliver_pos is not None:
-                            gathered = match_it.stack
-                            await self.items.remove(match_it)
-                            await self.items.spawn(ent.instance, gathered, deliver_pos, (0.0, 0.1, 0.0))
-                        elif d > 1.5:
-                            ex, ey, ez = ent.position
-                            ix, iy, iz = match_it.position
-                            sd = min(0.4, d - 1.0)
-                            await self.entities.move(ent, (ex + (ix - ex) / d * sd, iy + 0.5, ez + (iz - ez) / d * sd))
-                elif owner is not None and owner.instance is ent.instance and math.dist(ent.position, owner.position) > 6.0:
-                    ex, ey, ez = ent.position
-                    ox, oy, oz = owner.position
-                    d = math.dist(ent.position, owner.position)
-                    await self.entities.move(ent, (ex + (ox - ex) / d * 0.35, oy + 1.0, ez + (oz - ez) / d * 0.35))
+                await self._step_allay(pet, owner, now)
                 continue
 
             # Wolf & Fox combat chase & bite
@@ -1077,8 +1302,8 @@ class TamingModule:
                     pet.target = None
                 else:
                     dist = math.dist(ent.position, tgt.position)
-                    if dist <= 1.8 and now >= pet.next_bite_at:
-                        pet.next_bite_at = now + 1.0
+                    if dist <= 1.8 and now >= pet.next_action_at:
+                        pet.next_action_at = now + 1.0
                         dmg = 4.0 if pet.species == "wolf" else 2.0
                         if hasattr(tgt, "kind"):
                             await self.entities.damage(tgt, dmg, damage_type="minecraft:mob_attack", attacker=ent)

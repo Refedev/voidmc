@@ -744,7 +744,7 @@ def install_vanilla_preset(
         )
     if inventory is not None and entities is not None and g.taming:
         handles['taming'] = server.install(
-            TamingModule(inventory, entities, motion=motion, vitals=vitals, items=items)
+            TamingModule(inventory, entities, motion=motion, vitals=vitals, items=items, effects=effects)
         )
     if inventory is not None and vitals is not None and g.sleeping:
         install_service('sleep', SleepModule(inventory, vitals, entities=entities, visibility=visibility))

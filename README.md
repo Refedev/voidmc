@@ -1,4 +1,4 @@
-# VoidMC 0.11.0
+# VoidMC 0.12.0
 
 **Minecraft Java 26.1 · Protokol 775 · Python 3.15+**
 
@@ -25,7 +25,7 @@ python run.py --host 127.0.0.1
 
 Minecraft Java **26.1** ile `localhost:25565` adresine bağlanın. Demo Creative modunda açılır.
 Survival için komuta `--gamemode 0`, dünya ve oyuncu kaydı için `--save-dir world-data` ekleyin.
-[Tüm başlangıç seçenekleri](docs/developer-guide.md#hemen-çalıştır)
+[Tüm başlangıç seçenekleri](docs/developer-guide.md#hemen-çalıştır) · [Verdant ile masaüstünden yönetim](docs/verdant.md)
 
 > [!IMPORTANT]
 > Demo çevrimdışı giriş kullanır. Oyuncu adları Mojang üzerinden doğrulanmaz.
@@ -48,9 +48,10 @@ asyncio.run(server.run())
 
 ## Geliştirme durumu
 
-Son etiketli sürüm [0.11.0](CHANGELOG.md#0110--2026-12-20). Bu sürümden sonra
-[hızlı uçuşta chunk aktarımı](BENCHMARK.md#seyirci-uçuşu), [canlıların doğma koşulları](docs/gameplay.md#yapı-canlıları-ve-spawnerlar)
-ve [kaplumbağa yavruları](docs/gameplay.md#kaplumbağalar-ve-yavrular) üzerinde çalışıldı.
+[0.12.0](CHANGELOG.md#0120--2027-01-01) ile [Verdant üzerinden yönetim](docs/verdant.md),
+[Allay ile eşya toplama](docs/gameplay.md#allay-ile-eşya-toplama) ve
+[aksolotl davranışları](docs/gameplay.md#aksolotllar) eklendi.
+[Hızlı uçuşta chunk aktarımı](BENCHMARK.md#seyirci-uçuşu) ve canlıların doğma koşulları iyileştirildi.
 Gerçek Minecraft istemcisindeki görsel kontrol hâlâ bekliyor.
 
 [Sürüm notları](CHANGELOG.md) · [Bilinen eksikler](GAMEPLAY_ROADMAP.md) · [Mimari](ARCHITECTURE.md) · [Protokol](PROTOCOL_COVERAGE.md) · [Sürüm politikası](RELEASE_POLICY.md)

@@ -552,8 +552,19 @@ class MobRegistryModule:
         if self._worker is None and self._brains:
             self._ensure_worker(player)
 
+    def _phantom_escape(self, entity):
+        if entity.kind.name == "phantom" and self._context is not None:
+            taming = getattr(self._context.server, "_taming", None)
+            if taming is not None and taming._active:
+                return taming.repel_vector(entity)
+        return None
+
     async def attack(self, entity, player, brain: _MobBrain) -> bool:
         if self.vitals is None or not self._eligible(entity, player, brain) or not self._near(entity, player):
+            return False
+        if self._phantom_escape(entity) is not None:
+            if self.motion is not None and self.motion.tracked(entity):
+                self.motion.wake(entity)
             return False
         now = self.vitals.clock()
         if now < brain.attack_at:
@@ -587,6 +598,7 @@ class MobRegistryModule:
                 self._brains.get(entity) is brain
                 and self._eligible(entity, player, brain)
                 and self._near(entity, player)
+                and self._phantom_escape(entity) is None
                 and self.vitals.difficulty == difficulty
                 and getattr(self.vitals, "_armor_service", None) is armor_owner
             )
@@ -678,13 +690,11 @@ class MobRegistryModule:
         if brain is None:
             return
         defn = brain.definition
-        if entity.kind.name == "phantom" and self._context is not None:
-            taming = getattr(self._context.server, "_taming", None)
-            if taming is not None and taming._active:
-                repel = taming.repel_vector(entity)
-                if repel is not None:
-                    self._steer_toward(entity, entity.position[0] + repel[0] * 6.0, entity.position[1] + 1.0, entity.position[2] + repel[1] * 6.0, defn.movement_speed * 1.4, True)
-                    return
+        repel = self._phantom_escape(entity)
+        if repel is not None:
+            x, y, z = entity.position
+            self._steer_toward(entity, x + repel[0]*6., y + 1., z + repel[1]*6., defn.movement_speed*1.4, True)
+            return
         if brain.target is not None and self._eligible(entity, brain.target, brain):
             if self._near(entity, brain.target):
                 dx = brain.target.position[0] - entity.position[0]

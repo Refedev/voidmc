@@ -258,6 +258,33 @@ class SleepTCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(('animation',animation.getvalue()),peer.packets)
         self.assertFalse(self.sleep.queue.slots)
 
+    async def test_cat_gift_capacity_does_not_interrupt_other_wakes(self):
+        from mcserver.modules.items import ItemEntitiesModule
+        from mcserver.modules.taming import TamingModule
+        items = ItemEntitiesModule(self.inventory, max_items=0, auto_tick=False, clock=self.clock)
+        self.server.install(items)
+        rng = SimpleNamespace(random=lambda: 0., randrange=lambda n: n-1)
+        taming = TamingModule(self.inventory, self.entities, items=items, rng=rng, auto_tick=False)
+        self.server.install(taming)
+        self.world.time_of_day = 18000
+        a, p = await self.connect()
+        b, q = await self.connect('Bob')
+        cat = self.entities.create(self.world, 'cat', (2.5, 64., .5))
+        taming._register_pet(cat, p, 'cat')
+        await self.click(a)
+        await self.click(b, (3,64,1))
+        self.clock.advance(5.1)
+        await self.sleep.tick()
+        await a.barrier()
+        await b.barrier()
+        self.assertIsNone(self.sleep.queue.error)
+        self.assertIsNone(self.sleep.sleeping_at(q))
+        self.assertFalse(items.items or items.reserved_count)
+        items.max_items = 1
+        await taming.on_player_wake_dawn(p)
+        gift, = items.items
+        self.assertEqual(gift.stack, self.inventory.item('phantom_membrane'))
+
     async def test_quorum_skips_one_world_and_wakes_all(self):
         self.world.time_of_day=18000
         a,p = await self.connect()

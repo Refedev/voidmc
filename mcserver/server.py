@@ -295,10 +295,14 @@ class Server:
         )
         return self._listener
 
+    async def wait_closed(self) -> None:
+        """Wait until shutdown finishes, including module and worker cleanup."""
+        await self._stopped.wait()
+
     async def run(self) -> None:
         await self.start()
         try:
-            await self._stopped.wait()
+            await self.wait_closed()
         finally:
             await self.shutdown()
 

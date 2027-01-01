@@ -1,7 +1,72 @@
-"""Small cooperative ground path search; a bounded application navigation policy."""
+"""Bounded ground path searches and short obstacle detours for flying entities."""
 import heapq
 import math
-from .item_physics import ItemPhysics
+from .block_ray import BlockRay
+from .item_physics import ItemPhysics, _SHAPE_MAX, _SHAPE_MIN
+from ..interaction_data import interaction_data
+
+
+def _intersects_flight(start, delta, origin, box, r, height):
+    # Expand each obstacle by the body relative to its feet. A tangent is safe.
+    a,b,c,d,e,f=box
+    expanded=(a-r,b-height,c-r,d+r,e-1e-8,f+r)
+    return BlockRay._ray_box(start,delta,origin,expanded,1.) is not None
+
+
+def flight_clear(entity, end, *, start=None, cache=None):
+    """Sweep the flying body over a short segment, including moving piston heads."""
+    world=entity.instance
+    if start is None:start=entity.position
+    if math.dist(start,end)>3.000001:return False
+    r=entity.width*.5-1e-8
+    height=entity.height-1e-8
+    if (not world.encoder.min_y<=end[1]<=world.encoder.min_y+world.encoder.height-height
+            or abs(end[0])+r>=29999999 or abs(end[2])+r>=29999999):
+        return False
+    delta=tuple(b-a for a,b in zip(start,end))
+    x,y,z=start
+    body=(x-r,y,z-r,x+r,y+height,z+r)
+    bounds=[(math.floor(body[i]+min(0.,delta[i])-(_SHAPE_MAX[i]-1.)),
+             math.floor(body[i+3]+max(0.,delta[i])-_SHAPE_MIN[i])) for i in range(3)]
+    for box in ItemPhysics.moving_boxes(world,bounds,sweep=(body,delta)):
+        if _intersects_flight(start,delta,(0.,0.,0.),box,r,height):return False
+    data=interaction_data()
+    low,high=min(y,end[1]),max(y,end[1])+height
+    for by in range(max(bounds[1][0],world.encoder.min_y),min(bounds[1][1]+1,world.encoder.min_y+world.encoder.height)):
+        fringe=by+1<=low or by>=high
+        for bz in range(bounds[2][0],bounds[2][1]+1):
+            for bx in range(bounds[0][0],bounds[0][1]+1):
+                if abs(bx)>=30000000 or abs(bz)>=30000000:return False
+                state=(world.get_block(bx,by,bz) if cache is None else ItemPhysics.state(world,bx,by,bz,cache))
+                if not state or (fringe and data.full_cube(state)):continue
+                for box in data.boxes(state):
+                    if _intersects_flight(start,delta,(bx,by,bz),box,r,height):return False
+    return True
+
+
+def flight_detour(entity, goal):
+    """Try up to eight short detours. Never retain sampled blocks between ticks."""
+    start=entity.position
+    distance=math.dist(start,goal)
+    if distance<1e-8:return ()
+    direction=tuple((b-a)/distance for a,b in zip(start,goal))
+    dx,dy,dz=direction
+    if abs(dy)>.8:
+        sides=((1,0,0),(-1,0,0),(0,0,1),(0,0,-1))
+    else:
+        horizontal=math.hypot(dx,dz)
+        sides=((0,1,0),(-dz/horizontal,0,dx/horizontal),(dz/horizontal,0,-dx/horizontal),(0,-1,0))
+    ahead=tuple(a+v*min(distance,2.25) for a,v in zip(start,direction))
+    cache=_ReadCache()
+    for offset in (1.,2.):
+        for side in sides:
+            first=tuple(a+v*offset for a,v in zip(start,side))
+            second=tuple(a+v*offset for a,v in zip(ahead,side))
+            if (flight_clear(entity,first,cache=cache)
+                    and flight_clear(entity,second,start=first,cache=cache)
+                    and flight_clear(entity,ahead,start=second,cache=cache)):
+                return (first,second)
+    return ()
 
 
 class _ReadCache(dict):

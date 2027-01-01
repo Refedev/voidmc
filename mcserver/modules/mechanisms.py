@@ -1002,6 +1002,9 @@ class MechanismsModule:
             pitch = 1.0
         else:
             sound_name = f"minecraft:block.note_block.{inst_name}"
+        taming = getattr(self.server, "_taming", None)
+        if taming is not None:
+            await taming.on_note_block_played(world, pos)
         await broadcast_block_sound(world, pos, (sound_name, 3, 3.0, pitch, 48.0))
         pkt = BlockAction(pos, 0, note, self._note_block_id)
         for peer in tuple(world.players):

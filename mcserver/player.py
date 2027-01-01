@@ -21,6 +21,11 @@ class Player:
         return self.connection.username
 
     @property
+    def latency_ms(self) -> int | None:
+        """Round trip of the last acknowledged keep-alive, if available."""
+        return self._handler.latency_ms
+
+    @property
     def uuid(self):
         return self.connection.uuid
 

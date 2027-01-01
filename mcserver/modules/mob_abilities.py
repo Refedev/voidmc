@@ -582,7 +582,7 @@ class MobAbilitiesModule:
         poison = diff >= 2 and self.effects is not None and self.effects._active
         if sp == "cave_spider" and poison:
             ticks = 140 if diff == 2 else 300
-            await self.effects.apply(target, 18, 0, ticks)
+            await self.effects.try_update(target, ((18, 0, ticks, 6),))
         elif sp == "bee":
             st = self._states.get(entity)
             if st is not None and not st.bee_stung:
@@ -599,7 +599,7 @@ class MobAbilitiesModule:
                         if other is not entity:
                             mob_reg.provoke(other, target)
                 if poison:
-                    await self.effects.apply(target, 18, 0, 200 if diff == 2 else 360)
+                    await self.effects.try_update(target, ((18, 0, 200 if diff == 2 else 360, 6),))
                 await self.entities.refresh_metadata(entity)
 
     def _wool_occluded(self, inst, a: tuple[float, float, float], b: tuple[float, float, float]) -> bool:
@@ -971,7 +971,7 @@ class MobAbilitiesModule:
                     st.darkness_at = now + 6.0
                     for p in tuple(inst.players):
                         if p.connection.play_joined and p.game_mode in (0, 2) and math.dist(p.position, ent.position) <= 20.0:
-                            await self.effects.apply(p, 32, 0, 260)
+                            await self.effects.try_update(p, ((32, 0, 260, 6),))
                 if now >= st.cooldown_at:
                     st.cooldown_at = now + 1.0
                     for tgt in tuple(st.anger):
@@ -1064,8 +1064,8 @@ class MobAbilitiesModule:
                     st.guardian_fatigue_at = now + 60.0
                     for p in tuple(inst.players):
                         if p.connection.play_joined and p.game_mode in (0, 2) and math.dist(p.position, ent.position) <= 50.0:
-                            await self.effects.apply(p, 3, 2, 6000)
-                            await self._send_to(p, GameEvent(10, 0.0))
+                            if await self.effects.try_update(p, ((3, 2, 6000, 6),)):
+                                await self._send_to(p, GameEvent(10, 0.0))
                 if st.laser_target is not None:
                     lt = st.laser_target
                     if lt.instance is not inst or (self.vitals is not None and not self.vitals.can_act(lt)) or math.dist(lt.position, ent.position) > 16.0:
@@ -1211,7 +1211,7 @@ class MobAbilitiesModule:
                     if self.vitals is not None and self.vitals.can_act(tgt):
                         await self.vitals.damage(tgt, 4.0, damage_type="minecraft:mob_projectile", attacker=pr.shooter)
                     if self.effects is not None and self.effects._active:
-                        await self.effects.apply(tgt, 24, 0, 200)
+                        await self.effects.try_update(tgt, ((24, 0, 200, 6),))
                     await self._broadcast_sound(inst, (pr.x, pr.y, pr.z), "minecraft:entity.shulker_bullet.hit", 6, 1.0, 1.0)
                     self._projectiles.pop(pid, None)
                     await self._sync_proj(pr, despawn=True)
@@ -1249,7 +1249,7 @@ class MobAbilitiesModule:
                             if eid == 6 and self.vitals is not None:
                                 await self.vitals.damage(p, 6.0, damage_type="minecraft:indirect_magic", attacker=pr.shooter)
                             elif self.effects is not None and self.effects._active:
-                                await self.effects.apply(p, eid, amp, dur)
+                                await self.effects.try_update(p, ((eid, amp, dur, 6),))
                 self._projectiles.pop(pid, None)
                 await self._sync_proj(pr, despawn=True)
             else:
